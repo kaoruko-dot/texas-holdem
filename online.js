@@ -1715,7 +1715,7 @@
     var bots = seats.filter(function (s) { return s.isBot; }).length;
     var qr = inviteQrSvg();
     var nearNote = room.location
-      ? '📍 근처 방 공개 중 · 반경 ' + NEARBY_RADIUS_KM + 'km 안의 친구 로비에 <b>' + esc(room.name || '이 방') + '</b>이(가) 거리와 함께 떠요'
+      ? '📍 근처 방 공개 중 · 반경 ' + NEARBY_RADIUS_KM + 'km 안 친구의 로비에 <b>' + esc(room.name || '이 방') + '</b>이 거리와 함께 떠요'
       : '📍 근처 방 공개가 꺼져 있어요(위치를 못 받았거나 직접 껐어요). 코드·QR로는 그대로 들어올 수 있어요';
     return '<div class="room-code-big">' + esc(room.code || O.roomId) + '</div>' +
       '<div class="row"><button class="mini-btn" data-act="copy-code">코드 복사</button>' +
