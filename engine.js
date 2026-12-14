@@ -135,13 +135,186 @@
   }
 
   function rankIndex(h) { // 족보표 1~10위
+    if (!h) return 0;
     if (h.cat === 8 && h.tie[0] === 14) return 1;
     return 10 - h.cat;
+  }
+
+  /* ---------- 족보 10단계 표 (분석 패널용) ---------- */
+  var TIERS = [
+    { n: 1, cat: 8, royal: true, name: '로열 스트레이트 플러시', short: '로티플', sample: '같은 무늬 A·K·Q·J·10' },
+    { n: 2, cat: 8, name: '스트레이트 플러시', short: '스트레이트 플러시', sample: '같은 무늬 5장이 이어짐' },
+    { n: 3, cat: 7, name: '포카드', short: '포카드', sample: '같은 숫자 4장' },
+    { n: 4, cat: 6, name: '풀 하우스', short: '풀 하우스', sample: '트리플 + 페어' },
+    { n: 5, cat: 5, name: '플러시', short: '플러시', sample: '같은 무늬 5장' },
+    { n: 6, cat: 4, name: '스트레이트', short: '스트레이트', sample: '숫자 5장이 이어짐' },
+    { n: 7, cat: 3, name: '트리플', short: '트리플', sample: '같은 숫자 3장' },
+    { n: 8, cat: 2, name: '투 페어', short: '투 페어', sample: '같은 숫자 두 쌍' },
+    { n: 9, cat: 1, name: '원 페어', short: '원 페어', sample: '같은 숫자 한 쌍' },
+    { n: 10, cat: 0, name: '하이카드', short: '하이카드', sample: '아무것도 안 맞음' }
+  ];
+
+  function tierOf(h) {
+    if (!h) return null;
+    if (h.cat === 8 && h.tie[0] === 14) return TIERS[0];
+    return TIERS[9 - h.cat] || TIERS[9];
+  }
+
+  // "원 페어 (A & A)", "플러시 (A 하이)" 처럼 숫자까지 붙인 이름
+  function handLabel(h) {
+    if (!h) return '';
+    var t = h.tie || [], L = rankLabel;
+    switch (h.cat) {
+      case 8:
+        return (t[0] === 14 ? '로열 스트레이트 플러시' : L(t[0]) + ' 스트레이트 플러시') +
+          ' (' + (SUIT_SYMBOL[h.suit] || '♠') + ' ' + (t[0] === 5 ? '5 하이' : L(t[0]) + ' 하이') + ')';
+      case 7: return '포카드 (' + L(t[0]) + '·' + L(t[0]) + '·' + L(t[0]) + '·' + L(t[0]) + ')';
+      case 6: return '풀 하우스 (' + L(t[0]) + '·' + L(t[0]) + '·' + L(t[0]) + ' + ' + L(t[1]) + '·' + L(t[1]) + ')';
+      case 5: return '플러시 (' + L(t[0]) + ' 하이)';
+      case 4: return '스트레이트 (' + L(t[0]) + ' 하이)';
+      case 3: return '트리플 (' + L(t[0]) + '·' + L(t[0]) + '·' + L(t[0]) + ')';
+      case 2: return '투 페어 (' + L(t[0]) + ' & ' + L(t[1]) + ')';
+      case 1: return '원 페어 (' + L(t[0]) + ' & ' + L(t[0]) + ')';
+      default: return '하이카드 (' + L(t[0]) + ' 하이)';
+    }
+  }
+
+  // 두 장(프리플랍)만으로 본 족보 — 보드가 3장 미만일 때
+  function evaluateHole(hole) {
+    if (!hole || hole.length < 2) return null;
+    var rs = hole.slice(0, 2).map(function (c) { return c.r; }).sort(function (a, b) { return b - a; });
+    var ordered = hole.slice(0, 2).sort(function (a, b) { return b.r - a.r; });
+    if (rs[0] === rs[1]) {
+      var pair = makeHand(1, [rs[0], rs[0]].concat(rs.slice(0, 0)), ordered);
+      pair.pocket = true;
+      return pair;
+    }
+    var hi = makeHand(0, rs.slice(), ordered);
+    hi.preflop = true;
+    return hi;
+  }
+
+  /* ---------- 아웃츠(다음 카드로 더 좋은 족보가 되는 장수) ---------- */
+  function comb(n, k) {
+    if (k < 0 || k > n) return 0;
+    if (k === 0 || k === n) return 1;
+    var r = 1;
+    for (var i = 1; i <= k; i++) r = r * (n - k + i) / i;
+    return r;
+  }
+
+  function outsOf(hole, board) {
+    if (!hole || hole.length < 2 || !board || board.length < 3 || board.length >= 5) return null;
+    var cur = evaluate7(hole.concat(board));
+    var used = {};
+    hole.concat(board).forEach(function (c) { used[cardId(c)] = 1; });
+    var rest = createDeck().filter(function (c) { return !used[cardId(c)]; });
+    var cards = [], groups = {};
+    rest.forEach(function (c) {
+      var h = evaluate7(hole.concat(board, [c]));
+      if (h.cat > cur.cat) {
+        cards.push(c);
+        var key = h.cat;
+        groups[key] = groups[key] || { cat: key, name: CAT_NAMES[key], n: 0, cards: [] };
+        groups[key].n++;
+        groups[key].cards.push(cardId(c));
+      }
+    });
+    var left = rest.length;                       // 남은 카드 (47 또는 46)
+    var toCome = 5 - board.length;                // 앞으로 깔릴 카드 수 (2 또는 1)
+    var miss = left - cards.length;
+    var pct = toCome === 2 ? 1 - (comb(miss, 2) / comb(left, 2)) : cards.length / left;
+    var list = Object.keys(groups).map(function (k) { return groups[k]; })
+      .sort(function (a, b) { return b.cat - a.cat; });
+    return {
+      n: cards.length, pct: Math.max(0, Math.min(1, pct)), toCome: toCome, left: left,
+      cards: cards.map(cardId), groups: list, hand: cur
+    };
+  }
+
+  /* ---------- 보드 위험 / 좋은 점 ---------- */
+  function boardThreats(hole, board, myHand) {
+    var threats = [], goods = [];
+    if (!board || board.length < 3 || !myHand) return { threats: threats, goods: goods };
+    var suitCount = {};
+    board.forEach(function (c) { suitCount[c.s] = (suitCount[c.s] || 0) + 1; });
+    Object.keys(suitCount).forEach(function (s) {
+      var n = suitCount[s];
+      if (n < 3) return;
+      var mine = (hole || []).filter(function (c) { return c.s === s; }).length;
+      if (myHand.cat >= 5) {
+        threats.push({ level: n >= 4 ? 'high' : 'mid', text: '보드 ' + SUIT_NAME[s] + ' ' + n + '장 — 상대가 더 높은 플러시면 역전' });
+      } else {
+        threats.push({ level: n >= 4 ? 'high' : 'mid', text: '보드 ' + SUIT_NAME[s] + ' ' + n + '장 — 상대 플러시 위험' + (mine ? ' (내 ' + SUIT_NAME[s] + ' ' + mine + '장)' : '') });
+      }
+    });
+    var cnt = {}, pairRanks = [];
+    board.forEach(function (c) { cnt[c.r] = (cnt[c.r] || 0) + 1; });
+    Object.keys(cnt).forEach(function (r) { if (cnt[r] >= 2) pairRanks.push(Number(r)); });
+    if (pairRanks.length) {
+      var pr = Math.max.apply(null, pairRanks);
+      if (myHand.cat >= 6) goods.push('보드 페어(' + rankLabel(pr) + ')를 내가 더 크게 씁니다');
+      else if (myHand.cat === 3 && myHand.tie[0] === pr) goods.push('보드 페어(' + rankLabel(pr) + ') + 내 트리플');
+      else threats.push({ level: cnt[pr] >= 3 ? 'high' : 'mid', text: '보드 페어(' + rankLabel(pr) + ') — 상대 트리플·풀 하우스 가능' });
+    }
+    // 보드에서 몇 장이 5칸 안에 몰려 있는지 → 스트레이트 위험
+    var set = {};
+    board.forEach(function (c) { set[c.r] = 1; });
+    if (set[14]) set[1] = 1;                      // A-2-3-4-5
+    var bestRun = 0, bestHigh = 0;
+    for (var hi = 5; hi <= 14; hi++) {
+      var run = 0;
+      for (var k = 0; k < 5; k++) if (set[hi - k]) run++;
+      if (run > bestRun) { bestRun = run; bestHigh = hi; }
+    }
+    if (bestRun >= 3) {
+      if (myHand.cat === 4 || myHand.cat === 8) goods.push('스트레이트를 내가 완성했습니다');
+      else threats.push({ level: bestRun >= 4 ? 'high' : 'mid', text: '보드 ' + bestRun + '연결 — 상대 스트레이트 위험' });
+    }
+    // 내 페어가 보드에서 몇 번째인지
+    if (myHand.cat === 1) {
+      var boardMax = Math.max.apply(null, board.map(function (c) { return c.r; }));
+      if (myHand.tie[0] >= boardMax) goods.push('탑 페어 (' + rankLabel(myHand.tie[0]) + ') — 보드에서 가장 높은 페어');
+      else threats.push({ level: 'mid', text: '내 페어(' + rankLabel(myHand.tie[0]) + ')보다 높은 카드가 보드에 있음 — 상위 페어 주의' });
+      var kicker = myHand.tie.slice(1).filter(function (r) { return r !== myHand.tie[0]; })[0];
+      if (kicker) goods.push('같은 페어끼리는 키커 승부 — 내 키커 ' + rankLabel(kicker));
+    }
+    if (myHand.cat === 0) {
+      threats.push({ level: 'low', text: '아직 아무것도 못 맞춤 — 상대 페어만으로도 밀립니다' });
+    }
+    return { threats: threats, goods: goods };
+  }
+
+  function tierBetter(h) {
+    var n = rankIndex(h);
+    if (!n) return { better: [], worse: [] };
+    return {
+      better: TIERS.filter(function (t) { return t.n < n; }),
+      worse: TIERS.filter(function (t) { return t.n > n; })
+    };
+  }
+
+  // 분석 패널용 한 번에 계산
+  function analyze(hole, board) {
+    board = board || [];
+    var stage = board.length >= 5 ? 'river' : board.length === 4 ? 'turn' : board.length === 3 ? 'flop' : 'preflop';
+    var hand = board.length >= 3 ? evaluate7((hole || []).concat(board)) : evaluateHole(hole);
+    var tier = tierOf(hand);
+    var vs = tierBetter(hand);
+    var res = {
+      stage: stage, hand: hand, tier: tier, label: handLabel(hand),
+      better: vs.better, worse: vs.worse,
+      outs: outsOf(hole, board), threats: [], goods: []
+    };
+    var bt = boardThreats(hole, board, hand);
+    res.threats = bt.threats; res.goods = bt.goods;
+    return res;
   }
 
   function describe(h) {
     if (!h) return '';
     var t = h.tie;
+    if (h.pocket) return rankNameKo(t[0]) + ' 포켓 페어';
     switch (h.cat) {
       case 8:
         if (t[0] === 14) return '로열 스트레이트 플러시';
@@ -498,6 +671,20 @@
     return events;
   }
 
+  // 중도 이탈(나가기)한 좌석을 즉시 폴드 처리하고, 그 차례였으면 바로 다음으로 넘긴다
+  function forceFold(st, i) {
+    var events = [];
+    var s = st.seats[i];
+    if (!s || s.folded) return events;
+    s.folded = true; s.acted = true; s.lastAction = 'fold';
+    events.push({ t: 'action', i: i, action: 'fold', left: true });
+    if (st.phase === 'preflop' || st.phase === 'flop' || st.phase === 'turn' || st.phase === 'river') {
+      if (liveSeats(st).length === 1) { finishByFold(st, events); return events; }
+      if (st.toAct === i) st.toAct = roundComplete(st) ? null : findNextActor(st, i);
+    }
+    return events;
+  }
+
   function firstActor(st) {
     var n = st.seats.length;
     for (var k = 1; k <= n; k++) {
@@ -661,11 +848,13 @@
     rankLabel: rankLabel, rankNameKo: rankNameKo,
     evaluate5: evaluate5, evaluate7: evaluate7, compare: compare, describe: describe,
     describeShort: describeShort, rankIndex: rankIndex, equity: equity,
-    CAT_NAMES: CAT_NAMES, SUITS: SUITS, SUIT_SYMBOL: SUIT_SYMBOL,
+    TIERS: TIERS, tierOf: tierOf, handLabel: handLabel, evaluateHole: evaluateHole,
+    outsOf: outsOf, boardThreats: boardThreats, analyze: analyze,
+    CAT_NAMES: CAT_NAMES, SUITS: SUITS, SUIT_SYMBOL: SUIT_SYMBOL, SUIT_NAME: SUIT_NAME,
     buildPots: buildPots, potOf: potOf, refundUncalled: refundUncalled,
     createTable: createTable, createTableFromSeats: createTableFromSeats, newHand: newHand, legal: legal, applyAction: applyAction,
     settle: settle, roundComplete: roundComplete, aiDecide: aiDecide, showdown: doShowdown,
-    firstActor: firstActor,
+    firstActor: firstActor, forceFold: forceFold,
     AI_STYLES: AI_STYLES, AI_NAMES: AI_NAMES, liveSeats: liveSeats
   };
   global.Holdem = api;

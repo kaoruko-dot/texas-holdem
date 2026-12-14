@@ -22,6 +22,9 @@
   };
   var ID_DOMAIN = 'allowance.app';
   var MOCK = /[?&]mock=1/.test(location.search);
+  var TURN_LIMIT_MS = 30000;        // 내 턴 제한 (연결 중)
+  var AWAY_LIMIT_MS = 60000;        // 연결이 끊긴 사람의 복귀 대기 1분
+  var AWAY_STALE_MS = 22000;        // 하트비트가 이 시간보다 오래되면 '자리 비움'으로 본다
 
   var RULES_TEXT = "match /holdem_users/{uid} {\n" +
     "  allow read, write: if request.auth != null && request.auth.uid == uid;\n" +
@@ -43,7 +46,8 @@
     unsubRoom: null, unsubHand: null, myCards: null, myCardsHand: -1,
     phase: 'none',            // none | lobby | waiting | playing
     error: '', rulesNeeded: false, busy: false,
-    engine: null, loopToken: 0, waitingSeat: null, lastPending: '', turnTimer: null,
+    engine: null, loopToken: 0, waitingSeat: null, lastPending: '', turnTimer: null, turnDeadline: null,
+    presenceTimer: null,
     authMode: 'login', authErr: '', authBusy: false,
     sentHand: -1,
     autoNext: null
@@ -350,7 +354,7 @@
     var el = $('joinCode');
     var code = String(codeArg || (el && el.value) || '').trim().toUpperCase();
     if (code.length !== 6) { O.error = '방 코드는 6자리예요.'; paintOnline(); return; }
-    if ((O.profile.chips || 0) <= 0) { O.error = '가진 칩이 없어요. 계정에서 무료 칩을 먼저 받아 주세요.'; paintOnline(); return; }
+    if ((O.profile && O.profile.chips || 0) <= 0) { O.error = '가진 칩이 없어요. 계정에서 무료 칩을 먼저 받아 주세요.'; paintOnline(); return; }
     O.busy = true; O.error = ''; paintOnline();
     O.roomId = code;
     O.backend.join(roomPath(), { uid: O.uid, name: nick(), chips: Math.min(O.profile.chips || 2000, 2000), isBot: false })
@@ -368,6 +372,7 @@
   function subscribeRoom() {
     if (O.unsubRoom) { try { O.unsubRoom(); } catch (e) { /* ignore */ } }
     O.unsubRoom = O.backend.watch(roomPath(), onRoom, function (err) { handleErr(err, '방 상태'); });
+    startPresence();
     if (O.user) {
       if (O.unsubHand) { try { O.unsubHand(); } catch (e) { /* ignore */ } }
       O.unsubHand = O.backend.watch(roomPath() + '/hands/' + O.uid, function (h) {
@@ -386,6 +391,8 @@
     var uid = O.uid;
     if (O.autoNext) { clearTimeout(O.autoNext); O.autoNext = null; }
     if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
+    O.turnDeadline = null;
+    stopPresence();
     O.loopToken++;
     if (O.unsubRoom) { try { O.unsubRoom(); } catch (e) { /* ignore */ } O.unsubRoom = null; }
     if (O.unsubHand) { try { O.unsubHand(); } catch (e) { /* ignore */ } O.unsubHand = null; }
@@ -413,6 +420,7 @@
     }
     O.room = room;
     O.isHost = room.hostUid === O.uid;
+    if (room.status === 'playing' && window.HoldemApp) window.HoldemApp.closeHome();
     var mine = (room.seats || []).filter(function (s) { return s.uid === O.uid; })[0];
     if (mine) O.myRoomSeat = mine.seat;
     if (room.status === 'ended') { toast('방장이 방을 닫았어요'); leaveRoom(true); return; }
@@ -429,15 +437,14 @@
     var om = $('onlineModal');
     if (om && !om.hidden) App.closeModal('onlineModal');
     if (O.isHost) {
-      // 나간 참가자의 자리는 봇이 이어받는다
+      // 나간 참가자(left) 자리는 즉시 폴드 → 그 사람 차례면 바로 다음 차례로 넘어간다
       if (O.engine && room.seats) {
         var alive = room.seats.map(function (x) { return x.uid; });
+        var gone = [];
         O.engine.seats.forEach(function (x) {
-          if (x.uid && alive.indexOf(x.uid) < 0) {
-            x.isBot = true; x.uid = null;
-            if (x.name.indexOf('(나감)') < 0) x.name = x.name + '(나감)';
-          }
+          if (x.uid && alive.indexOf(x.uid) < 0 && !x.left) { x.left = true; gone.push(x.i); }
         });
+        if (gone.length) { handleLeftSeats(gone); return; }
       }
       var pa = room.game && room.game.pendingAction;
       if (pa) handlePending(pa);
@@ -479,6 +486,7 @@
     updateRoomBar();
     App.setModeUI('online');
     App.closeModal('onlineModal');
+    App.closeHome();
     hostNewHand();
   }
 
@@ -530,11 +538,14 @@
       lastRaiseSize: st.lastRaiseSize,
       turnSeat: st.toAct,
       turnId: st.handNo + '|' + st.phase + '|' + st.currentBet + '|' + st.toAct,
+      turnLimit: st.turnLimit || Math.round(TURN_LIMIT_MS / 1000),
+      turnDeadline: st.toAct !== null ? O.turnDeadline : null,
+      stats: (window.HoldemApp && window.HoldemApp.getStats) ? window.HoldemApp.getStats() : [],
       seats: st.seats.map(function (s, i) {
         return {
           seat: i, name: s.name, chips: s.chips, bet: s.bet, totalBet: s.totalBet,
           folded: s.folded, allIn: s.allIn, lastAction: s.lastAction, mayRaise: s.mayRaise,
-          revealed: s.revealed, winAmount: s.winAmount,
+          revealed: s.revealed, winAmount: s.winAmount, left: !!s.left,
           handName: s.handName || null,
           cards: s.revealed ? s.cards.map(function (c) { return H.cardId(c); }) : null
         };
@@ -573,6 +584,7 @@
     if (!O.isHost || !O.engine) return;
     if (O.engine.toAct !== O.mySeat) return;
     if (!applySeatAction(O.mySeat, action)) return;
+    clearTurnDeadline();
     renderHost();
     writePublic();
     hostLoop();
@@ -594,7 +606,7 @@
     }
     O.lastPending = key;
     O.waitingSeat = null;
-    if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
+    clearTurnDeadline();
     O.backend.update(roomPath(), { 'game.pendingAction': null }).catch(function () { /* ignore */ });
     if (applySeatAction(pa.seat, { type: pa.type, to: pa.to })) {
       renderHost();
@@ -603,16 +615,82 @@
     }
   }
 
+  // 그 사람이 지금 연결 중인지(하트비트가 살아 있는지)에 따라 제한시간 결정
+  function turnLimitFor(seat) {
+    var st = O.engine;
+    var s = st && st.seats[seat];
+    if (!s || !s.uid) return TURN_LIMIT_MS;
+    var presence = (O.room && O.room.presence) || {};
+    var seen = Number(presence[s.uid] || 0);
+    if (!seen) return TURN_LIMIT_MS;
+    return (Date.now() - seen > AWAY_STALE_MS) ? AWAY_LIMIT_MS : TURN_LIMIT_MS;
+  }
+
   function armTurnTimeout() {
     if (O.turnTimer) clearTimeout(O.turnTimer);
+    if (!O.engine || O.engine.toAct === null) return;
     var seat = O.engine.toAct;
+    var limit = turnLimitFor(seat);
+    var away = limit >= AWAY_LIMIT_MS;
+    O.engine.turnLimit = Math.round(limit / 1000);
+    O.turnDeadline = Date.now() + limit;
+    O.engine.turnDeadline = O.turnDeadline;
+    writePublic();
     O.turnTimer = setTimeout(function () {
       if (!O.engine || O.engine.toAct !== seat) return;
+      // 시트를 보고 있는 중(모달·홈)이면 조금 더 기다린다
+      if (document.querySelector('.modal:not([hidden])') || (window.HoldemApp && !document.getElementById('home').hidden)) { armTurnTimeout(); return; }
       var la = H.legal(O.engine, seat);
+      var nm = O.engine.seats[seat].name;
       applySeatAction(seat, la.canCheck ? { type: 'check' } : { type: 'fold' });
-      toast(O.engine.seats[seat].name + '님이 시간 초과로 자동 처리됐어요');
+      O.turnDeadline = null;
+      toast(nm + '님이 ' + (away ? '복귀하지 않아' : '30초 안에 응답하지 않아') + ' 자동 ' + (la.canCheck ? '체크' : '폴드') + '했어요');
       renderHost(); writePublic(); hostLoop();
-    }, 30000);
+    }, limit);
+  }
+
+  /* 하트비트: 내가 아직 접속 중임을 방에 알린다 (끊기면 60초 여유) */
+  function pingPresence() {
+    if (!O.roomId || !O.uid || !O.backend) return;
+    var patch = {};
+    patch['presence.' + O.uid] = Date.now();
+    O.backend.update(roomPath(), patch).catch(function () { /* ignore */ });
+  }
+  function startPresence() {
+    stopPresence();
+    if (!O.roomId || !O.uid) return;
+    pingPresence();
+    O.presenceTimer = setInterval(pingPresence, 8000);
+  }
+  function stopPresence() {
+    if (O.presenceTimer) { clearInterval(O.presenceTimer); O.presenceTimer = null; }
+  }
+
+  function clearTurnDeadline() {
+    if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
+    O.turnDeadline = null;
+    if (O.engine) O.engine.turnDeadline = null;
+  }
+
+  // 명시적으로 나간(나가기) 참가자: 즉시 폴드 + 차례 넘김
+  function handleLeftSeats(idxs) {
+    var st = O.engine;
+    if (!st) return;
+    clearTurnDeadline();
+    O.waitingSeat = null;
+    idxs.forEach(function (i) {
+      var s = st.seats[i];
+      if (!s) return;
+      H.forceFold(st, i);
+      s.isBot = true;
+      s.uid = null;
+      s.left = true;
+      if (s.name.indexOf('(나감)') < 0) s.name = s.name + '(나감)';
+    });
+    renderHost();
+    writePublic();
+    if (st.phase === 'showdown' || st.phase === 'handover') { hostHandEnd(); return; }
+    hostLoop();
   }
 
   async function hostLoop() {
@@ -642,7 +720,7 @@
         await sleep(220);
         continue;
       }
-      if (st.toAct === O.mySeat) { renderHost(); return; }
+      if (st.toAct === O.mySeat) { renderHost(); armTurnTimeout(); return; }
       O.waitingSeat = st.toAct;
       armTurnTimeout();
       return;
@@ -652,7 +730,7 @@
   async function hostHandEnd() {
     var st = O.engine;
     if (!st) return;
-    if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
+    clearTurnDeadline();
     renderHost();
     await writePublic();
     App.showResult(st.results || { reason: 'fold', pots: [], winners: [] });
@@ -690,7 +768,7 @@
         i: k, name: s.name, chips: s.chips, bet: s.bet, totalBet: s.totalBet,
         folded: s.folded, allIn: s.allIn, lastAction: s.lastAction, mayRaise: s.mayRaise !== false,
         revealed: s.revealed, winAmount: s.winAmount || 0, handName: s.handName || null,
-        isHuman: true, cards: cards, hand: null
+        isHuman: true, cards: cards, hand: null, left: !!s.left
       };
     });
     O.mySeat = mySeat;
@@ -699,6 +777,8 @@
       community: (g.community || []).map(parseCard),
       currentBet: g.currentBet || 0, lastRaiseSize: g.lastRaiseSize || room.bb, bb: room.bb, sb: room.sb,
       toAct: g.turnSeat === undefined ? null : g.turnSeat,
+      turnDeadline: g.turnDeadline || null, turnLimit: g.turnLimit || 30,
+      stats: g.stats || null,
       results: g.result, seats: seats
     };
   }
@@ -742,6 +822,7 @@
   /* ================= 계정 UI ================= */
   function paintAccount() {
     var label = $('acctLabel'), pill = $('btnAccount');
+    if (App && App.paintHome) App.paintHome();
     if (!label) return;
     if (O.user) {
       label.textContent = nick();
@@ -1097,7 +1178,8 @@
       O: O, enter: enter, exitToSingle: exitToSingle, openAccount: openAccount,
       createRoom: createRoom, joinRoom: joinRoom, leaveRoom: leaveRoom,
       startGame: startGame, paint: paintOnline, rules: RULES_TEXT,
-      isMock: MOCK
+      isMock: MOCK,
+      debug: { turnLimitFor: turnLimitFor, armTurnTimeout: armTurnTimeout, TURN: TURN_LIMIT_MS, AWAY: AWAY_LIMIT_MS }
     };
   }
 

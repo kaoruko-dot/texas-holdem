@@ -17,8 +17,9 @@
 </head>
 <body>
 <div class="app" id="app">
+<div class="main-col">
   <header class="topbar">
-    <div class="brand">
+    <div class="brand" role="button" tabindex="0" id="btnHome" title="홈으로">
       <span class="brand-mark">♠</span>
       <span class="brand-name">텍사스 홀덤</span>
       <span class="brand-tag">가상 칩</span>
@@ -30,6 +31,7 @@
         <button type="button" data-mode="single" class="on" role="tab" aria-selected="true">싱글</button>
         <button type="button" data-mode="online" role="tab" aria-selected="false">온라인</button>
       </div>
+      <button class="tool an-toggle" id="btnAnalysis" type="button" aria-pressed="false"><i>📊</i>분석</button>
       <button class="tool" id="btnGuide" type="button"><i>📖</i>가이드</button>
       <button class="tool" id="btnRanks" type="button"><i>🏆</i>족보</button>
       <button class="tool toggle on" id="btnHelper" type="button" aria-pressed="true"><i>💡</i>도우미</button>
@@ -41,6 +43,7 @@
   <div class="roombar" id="roomBar" hidden>
     <span class="room-code">방 <b id="roomCode">—</b></span>
     <span class="room-status" id="roomStatus">연결 중…</span>
+    <span class="room-wait" id="roomWait" hidden></span>
     <button class="mini-btn" id="btnCopyRoom" type="button">링크 복사</button>
     <button class="mini-btn" id="btnLeaveRoom" type="button">나가기</button>
   </div>
@@ -58,7 +61,7 @@
     </div>
   </main>
 
-  <section class="helper on" id="helper" aria-live="polite">
+  <section class="helper on" id="helper" aria-live="polite" role="button" tabindex="0" aria-label="내 패 분석 자세히 보기">
     <div class="helper-row1">
       <span class="helper-label">내 패</span>
       <b class="helper-hand" id="helperHand">—</b>
@@ -66,12 +69,16 @@
       <span class="strength-val" id="strengthVal">—</span>
     </div>
     <div class="helper-row2" id="helperHint">게임을 시작하면 내 족보와 추천 액션을 알려드려요.</div>
+    <span class="helper-more" aria-hidden="true">분석 자세히 ›</span>
   </section>
 
   <footer class="actions" id="actions">
+    <div class="turn-chip" id="turnChip" hidden><span>남은 시간</span><b>30</b><span>초</span></div>
     <div class="raise-box" id="raiseBox">
       <div class="quick">
         <button type="button" data-q="min">최소</button>
+        <button type="button" data-q="2x">2배</button>
+        <button type="button" data-q="3x">3배</button>
         <button type="button" data-q="half">½ 팟</button>
         <button type="button" data-q="pot">팟</button>
         <button type="button" data-q="allin">올인</button>
@@ -88,6 +95,74 @@
     </div>
   </footer>
 </div>
+
+<!-- ===== 패 분석 · 순위 패널 (데스크톱 사이드 / 모바일 바텀시트) ===== -->
+<aside class="analysis" id="analysis" aria-label="내 패와 족보 분석">
+  <div class="an-top">
+    <span class="an-grip" aria-hidden="true"></span>
+    <h2 class="an-title">패 분석</h2>
+    <button class="an-close" id="anClose" type="button" aria-label="분석 닫기">✕</button>
+  </div>
+  <div class="an-scroll" id="anScroll">
+    <section class="an-block" id="anBlockHand">
+      <header class="an-head">
+        <h3>내 패 vs 족보</h3>
+        <button class="an-link" id="anRanksBtn" type="button">족보표</button>
+      </header>
+      <div class="an-hero" id="anHero"></div>
+      <div class="an-gauge" id="anGauge"></div>
+      <div class="an-vs" id="anVs"></div>
+      <div class="an-board" id="anBoard"></div>
+    </section>
+    <section class="an-block">
+      <header class="an-head">
+        <h3>승리 순위</h3>
+        <div class="an-sort" id="anSort" role="group" aria-label="순위 기준">
+          <button type="button" data-sort="chips" class="on">칩±</button>
+          <button type="button" data-sort="wins">승수</button>
+          <button type="button" data-sort="rate">승률</button>
+        </div>
+      </header>
+      <div class="an-rank-list" id="anRankList"></div>
+      <p class="an-note">이번 세션 기준 · 칩 변동은 핸드마다 누적</p>
+    </section>
+    <p class="an-foot">족보 10개 · 같은 족보는 숫자(키커)로 비교</p>
+  </div>
+</aside>
+<div class="an-backdrop" id="anBackdrop" hidden></div>
+
+<!-- ===== 홈(타이틀) 화면 ===== -->
+<section class="home" id="home" hidden aria-label="홈">
+  <div class="home-card">
+    <div class="home-emblem" aria-hidden="true"><span>♠</span></div>
+    <h1 class="home-title">텍사스 <b>홀덤</b></h1>
+    <p class="home-tag">가상 칩으로 즐기는 홀덤 · 실제 돈은 오가지 않아요</p>
+
+    <div class="home-acct" id="homeAcct"></div>
+
+    <div class="home-room" id="homeRoom" hidden>
+      <span>온라인 방 <b id="homeRoomCode">—</b> 진행 중</span>
+      <button type="button" id="homeRoomBtn">돌아가기</button>
+    </div>
+
+    <div class="home-actions">
+      <button class="home-btn primary" id="homeSolo" type="button">
+        <i>🎮</i><span class="hb-text"><span class="hb-main">혼자 하기</span><span class="hb-sub">AI 대전</span></span>
+      </button>
+      <button class="home-btn" id="homeOnline" type="button">
+        <i>🌐</i><span class="hb-text"><span class="hb-main">친구와 온라인 방</span><span class="hb-sub">방 만들기 · 코드 입장</span></span>
+      </button>
+    </div>
+
+    <div class="home-links">
+      <button type="button" data-home="guide"><i>📖</i>초보자 튜토리얼</button>
+      <button type="button" data-home="ranks"><i>🏆</i>족보표</button>
+      <button type="button" data-home="account"><i>👤</i>로그인 · 내 전적</button>
+    </div>
+
+    <p class="home-foot">칩이 0이 되면 언제든 무료로 다시 받을 수 있어요</p>
+  </div>
+</section>
 
 <!-- ===== 설정 / 시작 ===== -->
 <div class="modal" id="settingsModal" hidden>
@@ -122,6 +197,20 @@
         <button type="button" data-v="10">10 / 20</button>
         <button type="button" data-v="25">25 / 50</button>
         <button type="button" data-v="50">50 / 100</button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="field-label">애니메이션 <span class="hint">딜링 · 카드 플립 · 칩 이동</span></div>
+      <div class="seg" id="animSeg" role="group" aria-label="애니메이션">
+        <button type="button" data-v="1">켜기</button>
+        <button type="button" data-v="0">끄기 (빠르게)</button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="field-label">내 턴 제한시간 <span class="hint">30초 · 넘으면 자동 체크/폴드</span></div>
+      <div class="seg" id="turnSeg" role="group" aria-label="턴 제한시간">
+        <button type="button" data-v="1">켜기 (30초)</button>
+        <button type="button" data-v="0">끄기</button>
       </div>
     </div>
     <p class="sheet-note">가상 칩으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 칩이 0이 되면 언제든 무료로 다시 받을 수 있어요.</p>

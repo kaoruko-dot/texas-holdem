@@ -15,15 +15,35 @@
     mySeat: 0,
     count: 6, stack: 2000, sb: 10, bb: 20,
     helperOn: true,
+    anim: true,
+    turnLimitOn: true,
+    turnLimitMs: 30000,
+    localDeadline: 0,
+    localTurnKey: '',
+    autoActedFor: '',
     speed: 1,
     guideStep: 0,
     raiseValue: 0,
     seatEls: [],
     eqCache: { sig: '', eq: null, best: null },
+    anCache: { sig: '', data: null },
     lastBoardSig: '',
     loopToken: 0,
     inHand: false,
-    pendingStart: false
+    pendingStart: false,
+    stats: {},            // 좌석별 { wins, hands, delta }
+    handBase: null,       // 핸드 시작 시점 칩
+    statsHand: 0,
+    lastTotalBet: [],
+    potFlewFor: 0,
+    dealtHand: 0,
+    dealtSeats: {},
+    seenFace: {},
+    turnKeyFor: '',
+    anOpen: false,
+    anSort: 'chips',
+    anVsOpen: { better: true, worse: true },
+    deadline: null
   };
 
   /* ---------------- 설정 저장 ---------------- */
@@ -36,30 +56,65 @@
         if (o.stack) S.stack = o.stack;
         if (o.sb) { S.sb = o.sb; S.bb = o.sb * 2; }
         if (typeof o.helperOn === 'boolean') S.helperOn = o.helperOn;
+        if (typeof o.anim === 'boolean') S.anim = o.anim;
+        if (typeof o.turnLimitOn === 'boolean') S.turnLimitOn = o.turnLimitOn;
       }
     } catch (e) { /* ignore */ }
   }
   function saveSettings() {
     try {
-      localStorage.setItem('holdem_settings', JSON.stringify({ count: S.count, stack: S.stack, sb: S.sb, helperOn: S.helperOn }));
+      localStorage.setItem('holdem_settings', JSON.stringify({ count: S.count, stack: S.stack, sb: S.sb, helperOn: S.helperOn, anim: S.anim, turnLimitOn: S.turnLimitOn }));
     } catch (e) { /* ignore */ }
+  }
+  function applyAnim() {
+    document.body.classList.toggle('no-anim', !S.anim);
   }
 
   /* ---------------- 카드/좌석 DOM ---------------- */
+  /* 카드 = 슬롯(딜링 이동) > 카드(3D 뒤집기) > 앞/뒷면 */
   function cardEl(card, opts) {
     opts = opts || {};
+    var slot = document.createElement('div');
+    slot.className = 'card-slot';
     var el = document.createElement('div');
     el.className = 'card';
-    if (opts.placeholder) { el.classList.add('placeholder'); return el; }
-    if (opts.faceDown) { el.classList.add('back'); el.dataset.sig = 'back'; return el; }
-    el.classList.add(card.s === 'h' || card.s === 'd' ? 'red' : 'black');
-    var r = document.createElement('span'); r.className = 'r'; r.textContent = H.rankLabel(card.r);
-    var s = document.createElement('span'); s.className = 's'; s.textContent = H.SUIT_SYMBOL[card.s];
-    el.appendChild(r); el.appendChild(s);
-    el.dataset.card = H.cardId(card);
+    slot.appendChild(el);
+    if (opts.placeholder) { el.classList.add('placeholder'); slot.classList.add('placeholder'); return slot; }
+    var front = document.createElement('div'); front.className = 'cf';
+    var back = document.createElement('div'); back.className = 'cb';
+    el.appendChild(front); el.appendChild(back);
+    if (opts.faceDown) el.classList.add('down');
+    if (!opts.placeholder && card) {
+      el.classList.add(card.s === 'h' || card.s === 'd' ? 'red' : 'black');
+      var r = document.createElement('span'); r.className = 'r'; r.textContent = H.rankLabel(card.r);
+      var s = document.createElement('span'); s.className = 's'; s.textContent = H.SUIT_SYMBOL[card.s];
+      front.appendChild(r); front.appendChild(s);
+      el.dataset.card = H.cardId(card);
+    }
     if (opts.hl) el.classList.add('hl');
-    if (opts.pop) el.classList.add('pop');
-    return el;
+    if (opts.flip != null) {
+      el.classList.add('revealing');
+      el.style.setProperty('--flip-delay', Math.max(0, opts.flip) + 'ms');
+    }
+    if (opts.deal) {
+      slot.classList.add('dealing');
+      slot.style.setProperty('--dx', Math.round(opts.deal.dx) + 'px');
+      slot.style.setProperty('--dy', Math.round(opts.deal.dy) + 'px');
+      slot.style.setProperty('--rot', (opts.deal.rot || 0) + 'deg');
+      slot.style.setProperty('--deal-delay', Math.max(0, opts.deal.delay || 0) + 'ms');
+    }
+    return slot;
+  }
+
+  /* 덱(테이블 중앙)에서 좌석까지의 이동 벡터 */
+  function dealVec(seatEl) {
+    var wrap = $('tableWrap');
+    if (!wrap || !seatEl) return { dx: 0, dy: 0 };
+    var w = wrap.getBoundingClientRect(), s = seatEl.getBoundingClientRect();
+    return {
+      dx: (w.left + w.width / 2) - (s.left + s.width / 2),
+      dy: (w.top + w.height / 2) - (s.top + s.height / 2)
+    };
   }
 
   function buildSeats() {
@@ -76,19 +131,21 @@
       var dealer = document.createElement('div'); dealer.className = 'dealer'; dealer.textContent = 'D';
       var hole = document.createElement('div'); hole.className = 'hole';
       var plate = document.createElement('div'); plate.className = 'plate';
+      var turn = document.createElement('i'); turn.className = 'turnbar';
+      var wait = document.createElement('span'); wait.className = 'waittime';
       var av = document.createElement('div'); av.className = 'avatar'; av.textContent = seat.isHuman ? '나' : seat.name.slice(0, 1);
       var meta = document.createElement('div'); meta.className = 'meta';
       var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = seat.name;
       var ch = document.createElement('div'); ch.className = 'ch'; ch.textContent = money(seat.chips);
       meta.appendChild(nm); meta.appendChild(ch);
-      plate.appendChild(av); plate.appendChild(meta);
+      plate.appendChild(av); plate.appendChild(meta); plate.appendChild(turn); plate.appendChild(wait);
       var bet = document.createElement('div'); bet.className = 'bet';
       var win = document.createElement('div'); win.className = 'win';
 
       el.appendChild(badge); el.appendChild(dealer); el.appendChild(hole);
       el.appendChild(plate); el.appendChild(bet); el.appendChild(win);
       wrap.appendChild(el);
-      S.seatEls.push({ el: el, hole: hole, ch: ch, badge: badge, bet: bet, win: win, plate: plate });
+      S.seatEls.push({ el: el, hole: hole, ch: ch, badge: badge, bet: bet, win: win, plate: plate, turn: turn, wait: wait, nm: nm });
     });
     positionSeats();
   }
@@ -128,6 +185,25 @@
     return { hand: h, set: set };
   }
 
+  function dealOrder(st, i) {
+    var n = st.seats.length;
+    var sb = (typeof st.sbIdx === 'number') ? st.sbIdx : 0;
+    return ((i - sb + n) % n);
+  }
+
+  function recordStats(st) {
+    if (!st.results || !S.handBase || S.statsDone === st.handNo) return;
+    S.statsDone = st.handNo;
+    var winners = {};
+    (st.results.winners || []).forEach(function (w) { winners[w.i] = 1; });
+    st.seats.forEach(function (s, i) {
+      var e = S.stats[i] || (S.stats[i] = { wins: 0, hands: 0, delta: 0 });
+      if (s.cards && s.cards.length) e.hands += 1;
+      e.delta += (s.chips || 0) - (S.handBase[i] == null ? s.chips : S.handBase[i]);
+      if (winners[i]) e.wins += 1;
+    });
+  }
+
   function render() {
     var st = S.table;
     if (!st) return;
@@ -137,6 +213,15 @@
       positionSeats();
     }
     var best = bestFive();
+
+    // 새 핸드: 통계 기본값(블라인드 내기 전 칩)과 칩 애니메이션 기준점
+    if (S.statsHand !== st.handNo) {
+      S.statsHand = st.handNo;
+      S.handBase = st.seats.map(function (s) { return (s.chips || 0) + (s.totalBet || 0); });
+      S.lastTotalBet = st.seats.map(function () { return 0; });
+      S.potFlewFor = 0;
+    }
+    if (st.phase === 'showdown' || st.phase === 'handover') recordStats(st);
 
     // 내 칩
     $('myChips').innerHTML = '<span>내 칩</span><b>' + money(st.seats[mySeatIdx()].chips) + '</b>';
@@ -149,30 +234,37 @@
     var comm = $('community');
     var boardSig = st.community.map(H.cardId).join('') + '|' + st.handNo;
     if (comm.dataset.sig !== boardSig) {
-      var prevBoard = S.lastBoardSig;
+      var sameHand = comm.dataset.hand === String(st.handNo);
+      var prevCount = Number(comm.dataset.count || 0);
       comm.innerHTML = '';
       for (var k = 0; k < 5; k++) {
         var c = st.community[k];
         if (c) {
-          var isNew = prevBoard !== undefined && st.community.length > prevBoard.split('|').length - 1 && false;
-          comm.appendChild(cardEl(c, { hl: !!(best && best.set[H.cardId(c)]), pop: k >= (S.prevCount || 0) }));
+          var fresh = !sameHand || k >= prevCount;
+          var opts = { hl: !!(best && best.set[H.cardId(c)]) };
+          if (fresh && S.anim) opts.flip = (k - (sameHand ? prevCount : 0)) * 120;
+          comm.appendChild(cardEl(c, opts));
         } else {
           comm.appendChild(cardEl(null, { placeholder: true }));
         }
       }
       comm.dataset.sig = boardSig;
+      comm.dataset.hand = String(st.handNo);
+      comm.dataset.count = String(st.community.length);
       S.prevCount = st.community.length;
       S.lastBoardSig = boardSig;
     } else {
       // 하이라이트만 갱신
-      Array.prototype.forEach.call(comm.children, function (el, idx) {
+      Array.prototype.forEach.call(comm.children, function (slot, idx) {
         var c = st.community[idx];
         if (!c) return;
-        el.classList.toggle('hl', !!(best && best.set[H.cardId(c)]));
+        var el = slot.classList.contains('card') ? slot : slot.querySelector('.card');
+        if (el) el.classList.toggle('hl', !!(best && best.set[H.cardId(c)]));
       });
     }
 
     // 좌석
+    var turnKey = st.handNo + '|' + st.phase + '|' + st.toAct;
     st.seats.forEach(function (seat, i) {
       var ref = S.seatEls[i];
       if (!ref) return;
@@ -181,35 +273,196 @@
       ref.el.classList.toggle('folded', !!seat.folded);
       ref.el.classList.toggle('winner', seat.winAmount > 0);
       ref.el.classList.toggle('is-dealer', st.button === i && st.handNo > 0);
+      ref.el.classList.toggle('left', !!seat.left);
       ref.ch.textContent = money(seat.chips);
 
+      // 턴 타이머 바
+      if (isTurn) {
+        if (S.turnKeyFor !== turnKey) {
+          S.turnKeyFor = turnKey;
+          ref.turn.classList.remove('run');
+          void ref.turn.offsetWidth;
+          ref.turn.classList.add('run');
+          ref.turn.style.setProperty('--turn-ms', ((st.turnLimit || 60) * 1000) + 'ms');
+        }
+      } else {
+        ref.turn.classList.remove('run');
+        ref.wait.classList.remove('show');
+      }
+
       var showFace = i === mySeatIdx() || seat.revealed;
+      var seenKey = i + '|' + st.handNo;
       var holeSig = st.handNo + '|' + seat.cards.map(function (c) { return showFace ? H.cardId(c) : 'x'; }).join('') + '|' + (showFace ? 'f' : 'b') + '|' + (best && i === mySeatIdx() ? best.hand.cat : '');
       if (ref.hole.dataset.sig !== holeSig) {
         ref.hole.innerHTML = '';
-        seat.cards.forEach(function (c) {
+        var firstDeal = S.dealtSeats[i] !== st.handNo && seat.cards.length > 0;
+        var dv = S.anim ? dealVec(ref.el) : { dx: 0, dy: 0 };
+        var order = dealOrder(st, i);
+        seat.cards.forEach(function (c, k) {
           var hl = i === mySeatIdx() && best && best.set[H.cardId(c)];
-          ref.hole.appendChild(cardEl(c, { faceDown: !showFace, hl: hl }));
+          var o = { hl: hl };
+          if (S.anim && firstDeal) {
+            var delay = order * 85 + k * 40;
+            o.deal = { dx: dv.dx, dy: dv.dy, rot: (i % 2 ? 9 : -9), delay: delay };
+            if (showFace) o.flip = delay + 300;      // 뒷면으로 도착 → 3D 플립
+            else o.faceDown = true;
+          } else if (S.anim && showFace && !S.seenFace[seenKey]) {
+            o.flip = order * 60 + k * 60;            // 쇼다운 공개
+          } else if (!showFace) {
+            o.faceDown = true;
+          }
+          ref.hole.appendChild(cardEl(c, o));
         });
-        if (!seat.cards.length) {
-          ref.hole.style.visibility = 'hidden';
-        } else {
-          ref.hole.style.visibility = 'visible';
-        }
+        ref.hole.style.visibility = seat.cards.length ? 'visible' : 'hidden';
         ref.hole.dataset.sig = holeSig;
+        if (seat.cards.length) S.dealtSeats[i] = st.handNo;
+        if (showFace) S.seenFace[seenKey] = 1;
       }
       var badgeMap = { fold: '폴드', check: '체크', call: '콜', bet: '벳', raise: '레이즈', allin: '올인' };
-      var btxt = badgeMap[seat.lastAction] || '';
+      var btxt = seat.folded ? '' : (badgeMap[seat.lastAction] || '');
       ref.badge.textContent = btxt;
-      ref.badge.classList.toggle('show', !!btxt && !seat.folded && !(st.phase === 'showdown' || st.phase === 'handover'));
+      ref.badge.classList.toggle('show', !!btxt && !(st.phase === 'showdown' || st.phase === 'handover'));
       ref.bet.textContent = '🪙 ' + money(seat.bet);
       ref.el.classList.toggle('has-bet', seat.bet > 0);
-      ref.win.textContent = '+' + money(seat.winAmount);
+      ref.win.textContent = '👑 +' + money(seat.winAmount);
       ref.win.classList.toggle('show', seat.winAmount > 0);
     });
 
+    // 베팅 칩이 팟으로 날아가는 효과
+    if (S.anim) {
+      var potEl = $('potVal').parentNode;
+      st.seats.forEach(function (seat, i) {
+        var prev = S.lastTotalBet[i] || 0;
+        var now = seat.totalBet || 0;
+        if (now > prev && S.seatEls[i]) flyChip(S.seatEls[i].el, potEl, now - prev, 0);
+        S.lastTotalBet[i] = now;
+      });
+      // 쇼다운: 팟이 승자에게 모여 날아간다
+      if ((st.phase === 'showdown' || st.phase === 'handover') && S.potFlewFor !== st.handNo) {
+        S.potFlewFor = st.handNo;
+        st.seats.forEach(function (seat, i) {
+          if (seat.winAmount > 0 && S.seatEls[i]) {
+            for (var k = 0; k < 4; k++) flyChip(potEl, S.seatEls[i].el, k === 0 ? seat.winAmount : 0, k * 100, true);
+          }
+        });
+      }
+    } else {
+      S.lastTotalBet = st.seats.map(function (s) { return s.totalBet || 0; });
+    }
+
     renderActions();
     updateHelper(best);
+    renderAnalysis(best);
+    updateCountdown();
+  }
+
+  /* 좌석 → 팟(또는 팟 → 좌석)으로 칩이 날아가는 효과 */
+  function flyChip(fromEl, toEl, amount, delay, big) {
+    if (!S.anim || !fromEl || !toEl) return;
+    var wrap = $('tableWrap');
+    if (!wrap) return;
+    var w = wrap.getBoundingClientRect();
+    var a = fromEl.getBoundingClientRect(), b = toEl.getBoundingClientRect();
+    if (!a.width || !b.width) return;
+    var chip = document.createElement('span');
+    chip.className = 'chip-fly' + (big ? ' big' : '');
+    if (amount) chip.textContent = '+' + money(amount);
+    var ax = a.left + a.width / 2 - w.left, ay = a.top + a.height / 2 - w.top;
+    var bx = b.left + b.width / 2 - w.left, by = b.top + b.height / 2 - w.top;
+    chip.style.left = ax + 'px';
+    chip.style.top = ay + 'px';
+    wrap.appendChild(chip);
+    setTimeout(function () {
+      if (!chip.isConnected) return;
+      chip.style.transform = 'translate(' + (bx - ax) + 'px,' + (by - ay) + 'px) scale(' + (big ? 1.05 : 0.72) + ')';
+      chip.style.opacity = '0';
+    }, 24 + (delay || 0));
+    setTimeout(function () { if (chip.isConnected) chip.remove(); }, 900 + (delay || 0));
+  }
+
+  function turnKeyNow(st) { return st.handNo + '|' + st.phase + '|' + st.toAct; }
+  function isMyTurnNow(st) {
+    return st.toAct === mySeatIdx() && st.phase !== 'showdown' && st.phase !== 'handover';
+  }
+  function modalOpen() {
+    return !!document.querySelector('.modal:not([hidden])');
+  }
+
+  // 싱글: 내 턴에 30초 제한 (모달을 열어 둔 동안은 잠시 멈춤)
+  function syncLocalDeadline() {
+    var st = S.table;
+    if (!st || S.mode === 'online') return;
+    if (!isMyTurnNow(st) || !S.turnLimitOn) { S.localTurnKey = ''; S.localDeadline = 0; return; }
+    var key = turnKeyNow(st);
+    if (S.localTurnKey !== key) { S.localTurnKey = key; S.localDeadline = Date.now() + S.turnLimitMs; }
+    else if (modalOpen() || document.hidden || onHome()) S.localDeadline = Date.now() + S.turnLimitMs;
+  }
+
+  function activeDeadline(st) {
+    if (st.turnDeadline) return st.turnDeadline;
+    if (S.mode !== 'online' && isMyTurnNow(st) && S.localDeadline) return S.localDeadline;
+    return null;
+  }
+
+  function updateCountdown() {
+    var st = S.table;
+    if (!st || !S.seatEls.length) return;
+    syncLocalDeadline();
+    var dl = activeDeadline(st);
+    var secs = dl ? Math.max(0, Math.ceil((dl - Date.now()) / 1000)) : null;
+    var urgent = secs !== null && secs <= 10;
+    var awayGrace = !!(st.turnDeadline && (st.turnLimit || 30) >= 60);
+    st.seats.forEach(function (seat, i) {
+      var ref = S.seatEls[i];
+      if (!ref || !ref.wait) return;
+      var turn = st.toAct === i && st.phase !== 'showdown' && st.phase !== 'handover';
+      if (turn && secs !== null) {
+        ref.wait.textContent = (seat.left ? '나감 ' : awayGrace ? '재접속 대기 ' : '남은 시간 ') + secs + '초';
+        ref.wait.classList.add('show');
+        ref.wait.classList.toggle('urgent', urgent);
+        ref.el.classList.toggle('urgent', urgent);
+      } else {
+        ref.wait.classList.remove('show');
+        ref.el.classList.remove('urgent');
+      }
+    });
+    var chip = $('turnChip');
+    if (chip) {
+      if (isMyTurnNow(st) && secs !== null) {
+        chip.hidden = false;
+        chip.innerHTML = '<span>' + (awayGrace ? '재접속 대기' : '남은 시간') + '</span><b>' + secs + '</b><span>초</span>';
+        chip.classList.toggle('urgent', urgent);
+      } else {
+        chip.hidden = true;
+      }
+    }
+    var bar = $('roomWait');
+    if (bar) {
+      if (S.mode === 'online' && secs !== null && st.toAct !== null && st.phase !== 'showdown' && st.phase !== 'handover') {
+        var who = st.seats[st.toAct] ? (st.toAct === mySeatIdx() ? '내 턴' : st.seats[st.toAct].name) : '';
+        bar.textContent = who + ' ' + secs + '초';
+        bar.hidden = false;
+      } else {
+        bar.hidden = true;
+      }
+    }
+  }
+
+  // 0.5초마다: 카운트다운 갱신 + 싱글 모드 자동 체크/폴드
+  function tickTurn() {
+    var st = S.table;
+    if (!st) return;
+    updateCountdown();
+    if (S.mode === 'online') return;
+    if (!S.turnLimitOn || !S.localDeadline || Date.now() < S.localDeadline) return;
+    if (!isMyTurnNow(st)) return;
+    var key = turnKeyNow(st);
+    if (S.autoActedFor === key) return;
+    S.autoActedFor = key;
+    var la = H.legal(st, mySeatIdx());
+    var act = la.canCheck ? { type: 'check' } : { type: 'fold' };
+    toast('30초가 지나 자동으로 ' + (la.canCheck ? '체크' : '폴드') + '했어요');
+    humanAct(act);
   }
 
   /* ---------------- 도우미 ---------------- */
@@ -263,6 +516,257 @@
     hintEl.textContent = hint;
   }
 
+  /* ---------------- 패 분석 패널 (내 패 vs 족보 · 승리 순위) ---------------- */
+  function cardsText(cards) {
+    return (cards || []).map(function (c) { return H.rankLabel(c.r) + H.SUIT_SYMBOL[c.s]; }).join(' ');
+  }
+
+  function analysisData() {
+    var st = S.table;
+    var me = st && st.seats[mySeatIdx()];
+    if (!st || !me) return null;
+    var sig = [st.handNo, st.community.map(H.cardId).join(''), (me.cards || []).map(H.cardId).join(''), me.folded ? 1 : 0].join('|');
+    if (S.anCache.sig === sig) return S.anCache.data;
+    var data = { idle: !st.handNo || !me.cards.length, folded: !!me.folded, cards: me.cards || [], an: null, eq: null };
+    if (!data.idle) data.an = H.analyze(me.cards, st.community);
+    data.eq = S.eqCache && S.eqCache.eq != null ? S.eqCache.eq : null;
+    S.anCache = { sig: sig, data: data };
+    return data;
+  }
+
+  function statOf(i) {
+    var st = S.table;
+    var fromView = st && st.stats && st.stats[i];
+    var local = S.stats[i];
+    return fromView || local || { wins: 0, hands: 0, delta: 0 };
+  }
+
+  function heroHtml(data) {
+    if (!data) return '<div class="an-empty">게임을 시작하면 내 패와 족보 순위를 보여드려요.</div>';
+    if (data.idle) return '<div class="an-empty">카드를 받으면 내 족보·승률·아웃츠를 세세하게 분석해 드려요.</div>';
+    var an = data.an;
+    if (an.stage === 'preflop') {
+      var pk = an.hand && an.hand.pocket;
+      return '<div class="an-hero-card">' +
+        '<div class="an-hero-top"><b class="an-hand">' + cardsText(data.cards) + '</b>' +
+        '<span class="an-tier soft">프리플랍</span></div>' +
+        '<div class="an-sub">' + (pk ? '포켓 페어 — 한 장만 더 맞으면 트리플' : '아직 족보가 완성되지 않았어요. 보드 3장이 깔리면 순위가 나옵니다.') + '</div>' +
+        '</div>';
+    }
+    var tier = an.tier;
+    var tag = data.folded ? '<span class="an-tier fold">폴드</span>' : '<span class="an-tier">' + tier.n + ' / 10위</span>';
+    return '<div class="an-hero-card">' +
+      '<div class="an-hero-top"><b class="an-hand">' + an.label + '</b>' + tag + '</div>' +
+      '<div class="an-sub">' + cardsText(data.cards) + ' + 보드 ' + S.table.community.length + '장 · ' + (an.goods[0] || tier.sample) + '</div>' +
+      '</div>';
+  }
+
+  function gaugeHtml(data) {
+    if (!data || data.idle) return '';
+    var an = data.an;
+    if (an.stage === 'preflop') {
+      var eqPct = data.eq != null ? Math.round(data.eq * 100) : null;
+      if (eqPct == null) return '';
+      return '<div class="an-bar"><i style="width:' + eqPct + '%"></i></div>' +
+        '<div class="an-bar-lbl"><span>약함</span><span class="mid">지금 승률 ' + eqPct + '%</span><span>강함</span></div>';
+    }
+    var n = an.tier.n;
+    var p = Math.round(((10 - n) / 9) * 100);
+    return '<div class="an-bar"><i style="width:' + p + '%"></i><span class="an-pin" style="left:' + p + '%"></span></div>' +
+      '<div class="an-bar-lbl"><span>최강 · 로티플</span><span class="mid">10개 중 ' + n + '번째</span><span>최악 · 하이카드</span></div>';
+  }
+
+  function vsHtml(data) {
+    if (!data || data.idle) return '';
+    var an = data.an;
+    if (an.stage === 'preflop') {
+      return '<div class="an-tip">보드가 3장 깔리면 <b>나를 이기는 족보 / 내가 이기는 족보</b>가 여기에 나눠져요.</div>';
+    }
+    var hot = {};
+    if (an.outs) an.outs.groups.forEach(function (g) { hot[g.cat] = g.n; });
+    function rows(list, kind) {
+      if (!list.length) return '<li class="none">' + (kind === 'better' ? '없음 — 내가 최강이에요' : '없음') + '</li>';
+      return list.map(function (t) {
+        var h = hot[t.cat] ? '<span class="hot">가능 ' + hot[t.cat] + '장</span>' : '';
+        return '<li><span class="no">' + t.n + '</span><span class="nm">' + t.name + '</span>' +
+          '<span class="ex">' + t.sample + '</span>' + h + '</li>';
+      }).join('');
+    }
+    var openB = S.anVsOpen.better, openW = S.anVsOpen.worse;
+    return '<div class="vs-group loss' + (openB ? ' open' : '') + '">' +
+      '<button type="button" class="vs-head" data-vs="better"><b>▲ 나를 이기는 족보 <em>' + an.better.length + '</em></b><i>▾</i></button>' +
+      '<ul>' + rows(an.better, 'better') + '</ul></div>' +
+      '<div class="vs-group gain' + (openW ? ' open' : '') + '">' +
+      '<button type="button" class="vs-head" data-vs="worse"><b>▼ 내가 이기는 족보 <em>' + an.worse.length + '</em></b><i>▾</i></button>' +
+      '<ul>' + rows(an.worse, 'worse') + '</ul></div>';
+  }
+
+  function boardHtml(data) {
+    if (!data || data.idle) return '';
+    var an = data.an;
+    if (an.stage === 'preflop') return '';
+    var out = '<div class="an-sec">보드 위험</div>';
+    if (!an.threats.length) out += '<div class="an-note-line">지금 보드에서 큰 위험은 보이지 않아요.</div>';
+    else out += '<ul class="an-notes">' + an.threats.slice(0, 4).map(function (t) {
+      return '<li class="' + t.level + '"><i>⚠</i>' + t.text + '</li>';
+    }).join('') + '</ul>';
+    if (an.goods.length) {
+      out += '<ul class="an-good">' + an.goods.slice(0, 3).map(function (g) { return '<li><i>✓</i>' + g + '</li>'; }).join('') + '</ul>';
+    }
+    out += '<div class="an-sec">발전 가능성</div>';
+    var o = an.outs;
+    if (!o) {
+      out += '<div class="an-note-line">리버까지 끝났어요. 지금 족보로 승부가 갈립니다.</div>';
+    } else if (!o.n) {
+      out += '<div class="an-note-line">더 좋아질 카드가 없어요 (아웃츠 0장). 지금 족보로만 이길 수 있어요.</div>';
+    } else {
+      var pctTxt = (o.pct * 100).toFixed(o.pct < 0.1 ? 1 : 0);
+      out += '<div class="an-outs"><b>아웃츠 ' + o.n + '장</b>' +
+        '<span>' + (o.toCome === 1 ? '다음 카드 ' : '턴·리버 ') + pctTxt + '% 확률</span></div>' +
+        '<div class="an-out-chips">' + o.groups.map(function (g) {
+          return '<span>' + g.name + ' <b>' + g.n + '</b></span>';
+        }).join('') + '</div>' +
+        '<div class="an-note-line">' + (o.toCome === 2 ? '리버까지 2장 남음 · ' : '') + '남은 카드 ' + o.left + '장 중 ' + o.n + '장이 내 족보를 올려줘요.</div>';
+    }
+    return out;
+  }
+
+  function rankHtml() {
+    var st = S.table;
+    if (!st) return '';
+    var rows = st.seats.map(function (s, i) {
+      var stt = statOf(i);
+      return {
+        i: i, name: s.name, me: i === mySeatIdx(), left: !!s.left,
+        chips: s.chips || 0, wins: stt.wins || 0, hands: stt.hands || 0, delta: stt.delta || 0
+      };
+    });
+    var mode = S.anSort;
+    rows.sort(function (a, b) {
+      if (mode === 'wins') {
+        if (b.wins !== a.wins) return b.wins - a.wins;
+        var ra = a.hands ? a.wins / a.hands : -1, rb = b.hands ? b.wins / b.hands : -1;
+        if (rb !== ra) return rb - ra;
+      } else if (mode === 'rate') {
+        var xa = a.hands ? a.wins / a.hands : -1, xb = b.hands ? b.wins / b.hands : -1;
+        if (xb !== xa) return xb - xa;
+        if (b.wins !== a.wins) return b.wins - a.wins;
+      }
+      if (b.delta !== a.delta) return b.delta - a.delta;
+      return b.chips - a.chips;
+    });
+    return rows.map(function (r, k) {
+      var cls = 'an-rank' + (r.me ? ' me' : '') + (r.left ? ' gone' : '');
+      var dcls = r.delta > 0 ? 'plus' : r.delta < 0 ? 'minus' : 'zero';
+      var dtxt = (r.delta > 0 ? '+' : r.delta < 0 ? '-' : '') + money(Math.abs(r.delta));
+      var rate = r.hands ? Math.round((r.wins / r.hands) * 100) : 0;
+      return '<div class="' + cls + '">' +
+        '<span class="no">' + (k + 1) + '</span>' +
+        '<span class="who">' + r.name + meBadge(r.i, r.name) + (r.left ? '<b class="gone-tag">나감</b>' : '') + '</span>' +
+        '<span class="delta ' + dcls + '">' + dtxt + '</span>' +
+        '<span class="wl">' + r.wins + '승 <i>(' + r.hands + '판 · ' + rate + '%)</i></span>' +
+        '</div>';
+    }).join('');
+  }
+
+  function paint(el, html) {
+    if (!el) return;
+    if (el.dataset.sig === html) return;
+    el.dataset.sig = html;
+    el.innerHTML = html;
+  }
+
+  function renderAnalysis() {
+    var data = analysisData();
+    paint($('anHero'), heroHtml(data));
+    paint($('anGauge'), gaugeHtml(data));
+    paint($('anVs'), vsHtml(data));
+    paint($('anBoard'), boardHtml(data));
+    paint($('anRankList'), rankHtml());
+  }
+
+  function isWide() {
+    return window.matchMedia && window.matchMedia('(min-width:1080px)').matches;
+  }
+
+  function openAnalysis() {
+    if (isWide()) return;
+    renderAnalysis();
+    S.anOpen = true;
+    $('analysis').classList.add('open');
+    var bd = $('anBackdrop');
+    if (bd) bd.hidden = false;
+    var btn = $('btnAnalysis');
+    if (btn) btn.setAttribute('aria-pressed', 'true');
+  }
+
+  function closeAnalysis() {
+    S.anOpen = false;
+    $('analysis').classList.remove('open');
+    var bd = $('anBackdrop');
+    if (bd) bd.hidden = true;
+    var btn = $('btnAnalysis');
+    if (btn) btn.setAttribute('aria-pressed', 'false');
+  }
+
+  /* ---------------- 홈(타이틀) 화면 ---------------- */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function paintHome() {
+    var box = $('homeAcct');
+    if (!box) return;
+    var O = window.Online && window.Online.O ? window.Online.O : null;
+    var u = O && O.user;
+    var p = O && O.profile;
+    if (u) {
+      var nick = (p && p.nickname) || '나';
+      box.innerHTML = '<span class="ha-av">' + esc(String(nick).slice(0, 1).toUpperCase()) + '</span>' +
+        '<div class="ha-meta"><b>@' + esc(nick) + '</b><span>보유 칩 ' + money(p ? p.chips : 0) +
+        (p && p.handsPlayed ? ' · ' + p.handsWon + '승 / ' + p.handsPlayed + '판' : '') + '</span></div>' +
+        '<button class="ha-btn" type="button" data-home="account">내 전적</button>';
+    } else {
+      box.innerHTML = '<span class="ha-av off">?</span>' +
+        '<div class="ha-meta"><b>로그인</b><span>로그인하면 친구와 온라인 방에서 칠 수 있어요</span></div>' +
+        '<button class="ha-btn" type="button" data-home="account">로그인</button>';
+    }
+    var solo = $('homeSolo');
+    if (solo) {
+      var resumable = S.table && S.table.handNo > 0 && S.mode !== 'online';
+      solo.innerHTML = resumable
+        ? '<i>▷</i><span class="hb-text"><span class="hb-main">이어하기</span><span class="hb-sub">' + S.table.seats.length + '인 테이블 · ' + S.table.handNo + '번째 핸드</span></span>'
+        : '<i>🎮</i><span class="hb-text"><span class="hb-main">혼자 하기</span><span class="hb-sub">AI 대전 · 설정 후 바로 시작</span></span>';
+    }
+    var room = $('homeRoom');
+    if (room) {
+      var inRoom = window.Online && window.Online.O && window.Online.O.room;
+      room.hidden = !inRoom;
+      if (inRoom) $('homeRoomCode').textContent = window.Online.O.room.code || window.Online.roomId || '';
+    }
+  }
+
+  function openHome() {
+    var h = $('home');
+    if (!h) return;
+    paintHome();
+    h.hidden = false;
+    document.body.classList.add('on-home');
+    closeAnalysis();
+    closeModal('settingsModal');
+    closeModal('guideModal');
+  }
+
+  function closeHome() {
+    var h = $('home');
+    if (h) h.hidden = true;
+    document.body.classList.remove('on-home');
+  }
+
+  function onHome() { var h = $('home'); return !!(h && !h.hidden); }
+
   /* ---------------- 액션 영역 ---------------- */
   function renderActions() {
     var st = S.table;
@@ -309,6 +813,8 @@
     var pot = H.potOf(st);
     var target = la.minTo;
     if (kind === 'min') target = la.minTo;
+    else if (kind === '2x') target = (st.currentBet || st.bb) * 2;
+    else if (kind === '3x') target = (st.currentBet || st.bb) * 3;
     else if (kind === 'half') target = st.currentBet + Math.round((pot + la.toCall) * 0.5);
     else if (kind === 'pot') target = st.currentBet + Math.round(pot + la.toCall);
     else if (kind === 'allin') target = la.maxTo;
@@ -325,9 +831,14 @@
     S.table = H.createTable({ playerCount: S.count, stack: S.stack, sb: S.sb, bb: S.bb });
     S.table.button = S.count - 1;
     S.eqCache = { sig: '', eq: null, best: null };
+    S.anCache = { sig: '', data: null };
+    S.stats = {}; S.statsHand = 0; S.statsDone = 0; S.handBase = null;
+    S.dealtSeats = {}; S.seenFace = {}; S.lastTotalBet = []; S.potFlewFor = 0;
     S.prevCount = 0;
     S.raiseValue = 0;
     S.inHand = false;
+    closeAnalysis();
+    closeHome();
     buildSeats();
     render();
     closeModal('settingsModal');
@@ -361,64 +872,103 @@
     }
   }
 
+  function seatName(i) {
+    var st = S.table;
+    var s = st && st.seats[i];
+    return s ? s.name : '';
+  }
+
+  function meBadge(i, name) {
+    return (i === mySeatIdx() && name !== '나') ? '<b class="me-tag">나</b>' : '';
+  }
+
+  function handNets(st) {
+    var base = S.handBase || st.seats.map(function (s) { return (s.chips || 0) + (s.totalBet || 0); });
+    return st.seats.map(function (s, i) {
+      var b = base[i] == null ? (s.chips || 0) : base[i];
+      return { i: i, seat: s, net: (s.chips || 0) - b };
+    });
+  }
+
+  function netTxt(n) {
+    if (!n) return '0';
+    return (n > 0 ? '+' : '-') + money(Math.abs(n));
+  }
+
   function showResult(res) {
     var st = S.table;
-    $('resultTitle').textContent = res.reason === 'fold' ? '모두 폴드!' : '쇼다운';
+    $('resultTitle').textContent = res.reason === 'fold' ? '모두 폴드' : '쇼다운 결과';
     var body = $('resultBody');
     body.innerHTML = '';
+    var nets = handNets(st);
+    var myNet = nets[mySeatIdx()] ? nets[mySeatIdx()].net : 0;
+    var winList = (res.winners || []).slice().sort(function (a, b) { return b.amount - a.amount; });
+    var winSet = {};
+    winList.forEach(function (w) { winSet[w.i] = 1; });
+
+    // 1) 보드
     if (st.community.length) {
       var bd = document.createElement('div'); bd.className = 'res-board';
       st.community.forEach(function (c) { bd.appendChild(cardEl(c)); });
       body.appendChild(bd);
     }
-    var potInfo = document.createElement('div'); potInfo.className = 'res-pot';
-    var potCount = res.pots.length;
-    potInfo.textContent = potCount > 1 ? '메인팟 + 사이드팟 ' + potCount + '개' : '팟 ' + money(res.pots[0] ? res.pots[0].amount : 0);
-    body.appendChild(potInfo);
 
-    res.pots.forEach(function (pot, idx) {
-      if (res.pots.length > 1) {
-        var ph = document.createElement('div'); ph.className = 'res-pot';
-        ph.textContent = (idx === 0 ? '메인팟' : '사이드팟 ' + idx) + ' · ' + money(pot.amount);
-        body.appendChild(ph);
-      }
-      pot.winners.forEach(function (w) {
-        var line = document.createElement('div');
-        line.className = 'res-line win' + (w.i === mySeatIdx() ? ' me' : '');
-        var nm = document.createElement('span'); nm.className = 'res-name';
-        nm.textContent = (w.i === mySeatIdx() ? '나' : st.seats[w.i].name);
-        var hd = document.createElement('span'); hd.className = 'res-hand';
-        hd.textContent = w.hand || (res.reason === 'fold' ? '상대 폴드' : '');
-        var am = document.createElement('span'); am.className = 'res-amt'; am.textContent = '+' + money(w.amount);
-        line.appendChild(nm); line.appendChild(hd); line.appendChild(am);
-        body.appendChild(line);
-      });
-    });
-
-    var myLine = document.createElement('div'); myLine.className = 'res-myhand';
-    var me = st.seats[mySeatIdx()];
-    if (me.folded) myLine.innerHTML = '이번 핸드는 <b>폴드</b>했어요.';
-    else if (me.hand || me.handName) myLine.innerHTML = '내 패: <b>' + (me.hand ? H.describe(me.hand) : me.handName) + '</b>';
-    else myLine.innerHTML = '다음 핸드도 화이팅!';
-    body.appendChild(myLine);
-
-    // 남은 참가자들의 패 (쇼다운일 때)
-    if (res.reason === 'showdown') {
-      var others = st.seats.filter(function (s) { return !s.folded && s.i !== mySeatIdx() && (s.hand || s.handName); });
-      var winSet = {};
-      res.winners.forEach(function (w) { winSet[w.i] = true; });
-      others = others.filter(function (s) { return !winSet[s.i]; });
-      if (others.length) {
-        var head = document.createElement('div'); head.className = 'res-pot';
-        head.textContent = '다른 참가자';
-        body.appendChild(head);
-        others.forEach(function (s) {
-          var row = document.createElement('div'); row.className = 'res-live';
-          row.innerHTML = '<b>' + s.name + '</b><span>' + (s.hand ? H.describe(s.hand) : s.handName) + '</span>';
-          body.appendChild(row);
-        });
-      }
+    // 2) 승자 히어로
+    var hero = document.createElement('div');
+    hero.className = 'res-hero' + (winSet[mySeatIdx()] ? ' mine' : '');
+    if (winList.length) {
+      var top = winList[0];
+      var topSeat = st.seats[top.i];
+      var handName = top.hand || (topSeat && (topSeat.hand ? H.describe(topSeat.hand) : topSeat.handName)) || (res.reason === 'fold' ? '상대 전원 폴드' : '');
+      var topNet = nets[top.i] ? nets[top.i].net : top.amount;
+      var potTotal = (res.pots || []).reduce(function (a, p) { return a + (p.amount || 0); }, 0);
+      hero.innerHTML = '<div class="res-crown">👑</div>' +
+        '<div class="res-winner">' + esc(seatName(top.i)) + ' <b>승리!</b></div>' +
+        '<div class="res-prize">' + (topNet > 0 ? '+' : '') + money(topNet) + ' 칩</div>' +
+        (winList.length > 1 ? '<div class="res-split">공동 승리 ' + winList.length + '명 · ' + winList.map(function (w) { return esc(seatName(w.i)); }).join(' · ') + '</div>' : '') +
+        (handName ? '<div class="res-handname">' + esc(handName) + '</div>' : '') +
+        (potTotal && potTotal !== topNet ? '<div class="res-pot">이번 판 팟 ' + money(potTotal) + ' 칩</div>' : '');
+    } else {
+      hero.innerHTML = '<div class="res-crown">🃏</div><div class="res-winner">핸드 종료</div>';
     }
+    body.appendChild(hero);
+
+    // 3) 내 결과 배너
+    var banner = document.createElement('div');
+    var iWon = !!winSet[mySeatIdx()];
+    banner.className = 'res-banner ' + (iWon ? 'win' : myNet < 0 ? 'lose' : 'even');
+    banner.innerHTML = iWon
+      ? '🎉 <b>내가 이겼어요!</b> ' + netTxt(myNet) + ' 칩 획득'
+      : myNet < 0
+        ? '😢 아쉬워요 · 내 손익 <b>' + netTxt(myNet) + '</b>'
+        : '이번 판은 본전이에요 · <b>' + netTxt(myNet) + '</b>';
+    body.appendChild(banner);
+
+    // 4) 전원 순위표(영수증)
+    var rows = nets.slice().sort(function (a, b) {
+      if (b.net !== a.net) return b.net - a.net;
+      return (b.seat.chips || 0) - (a.seat.chips || 0);
+    });
+    var table = document.createElement('div');
+    table.className = 'res-receipt';
+    var head = document.createElement('div');
+    head.className = 'res-rhead';
+    head.innerHTML = '<span>순위</span><span>이름</span><span>최종 패</span><span>손익</span>';
+    table.appendChild(head);
+    rows.forEach(function (r, k) {
+      var s = r.seat;
+      var dealt = s.cards && s.cards.length;
+      var handTxt = s.folded ? '폴드' : (dealt ? (s.hand ? H.describe(s.hand) : (s.handName || '')) : '—');
+      if (!s.folded && !handTxt) handTxt = res.reason === 'fold' ? '상대 폴드' : '—';
+      var row = document.createElement('div');
+      row.className = 'res-row' + (r.i === mySeatIdx() ? ' me' : '') + (winSet[r.i] ? ' won' : '') + (s.folded ? ' folded' : '');
+      row.innerHTML = '<span class="rno">' + (winSet[r.i] ? '👑' : '') + (k + 1) + '</span>' +
+        '<span class="rname">' + esc(seatName(r.i)) + meBadge(r.i, seatName(r.i)) + '</span>' +
+        '<span class="rhand">' + esc(handTxt || '') + '</span>' +
+        '<span class="rnet ' + (r.net > 0 ? 'plus' : r.net < 0 ? 'minus' : 'zero') + '">' + netTxt(r.net) + '</span>';
+      table.appendChild(row);
+    });
+    body.appendChild(table);
 
     openModal('resultModal');
   }
@@ -502,7 +1052,11 @@
   }
 
   /* ---------------- 모달 ---------------- */
-  function openModal(id) { var m = $(id); if (m) m.hidden = false; }
+  function openModal(id) {
+    var m = $(id);
+    if (m) m.hidden = false;
+    if (id !== 'onlineModal' && !isWide()) closeAnalysis();
+  }
   function closeModal(id) { var m = $(id); if (m) m.hidden = true; }
 
   function syncSegs() {
@@ -514,6 +1068,12 @@
     });
     Array.prototype.forEach.call($('blindSeg').children, function (b) {
       b.classList.toggle('sel', Number(b.dataset.v) === S.sb);
+    });
+    Array.prototype.forEach.call($('animSeg').children, function (b) {
+      b.classList.toggle('sel', (b.dataset.v === '1') === !!S.anim);
+    });
+    Array.prototype.forEach.call($('turnSeg').children, function (b) {
+      b.classList.toggle('sel', (b.dataset.v === '1') === !!S.turnLimitOn);
     });
   }
 
@@ -704,6 +1264,68 @@
     $('btnGuide').addEventListener('click', function () { openGuide(0); });
     $('btnOpenGuide').addEventListener('click', function () { openGuide(0); });
     $('btnRanks').addEventListener('click', function () { renderRanks(); openModal('ranksModal'); });
+
+    // 홈 화면
+    $('btnHome').addEventListener('click', openHome);
+    $('btnHome').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openHome(); }
+    });
+    $('homeSolo').addEventListener('click', function () {
+      closeHome();
+      if (S.table && S.table.handNo > 0 && S.mode !== 'online') { render(); return; }
+      openSettings('게임 설정');
+      syncSegs();
+    });
+    $('homeOnline').addEventListener('click', function () {
+      closeHome();
+      setMode('online');
+      if (window.Online) window.Online.enter();
+      else toast('온라인 기능을 불러오지 못했어요.');
+    });
+    $('homeRoomBtn').addEventListener('click', function () { closeHome(); });
+    $('home').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-home]');
+      if (!b) return;
+      var what = b.dataset.home;
+      if (what === 'guide') openGuide(0);
+      else if (what === 'ranks') { renderRanks(); openModal('ranksModal'); }
+      else if (what === 'account') {
+        if (window.Online) window.Online.openAccount();
+        else toast('계정 기능을 불러오지 못했어요.');
+      }
+    });
+
+    // 패 분석 패널
+    $('btnAnalysis').addEventListener('click', function () {
+      if (onHome()) return;
+      if (isWide()) {
+        document.body.classList.toggle('an-hidden');
+        positionSeats();
+      } else if (S.anOpen) closeAnalysis();
+      else openAnalysis();
+    });
+    $('anClose').addEventListener('click', closeAnalysis);
+    $('anBackdrop').addEventListener('click', closeAnalysis);
+    $('anRanksBtn').addEventListener('click', function () { renderRanks(); openModal('ranksModal'); });
+    $('anSort').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-sort]');
+      if (!b) return;
+      S.anSort = b.dataset.sort;
+      Array.prototype.forEach.call($('anSort').children, function (x) { x.classList.toggle('on', x === b); });
+      renderAnalysis();
+    });
+    $('analysis').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-vs]');
+      if (!b) return;
+      var k = b.dataset.vs === 'better' ? 'better' : 'worse';
+      S.anVsOpen[k] = !S.anVsOpen[k];
+      renderAnalysis();
+    });
+    var helperEl = $('helper');
+    helperEl.addEventListener('click', function () { if (!isWide() && !onHome()) openAnalysis(); });
+    helperEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAnalysis(); }
+    });
     $('btnSettings').addEventListener('click', function () {
       if (S.mode === 'online') { toast('온라인 방에서는 방장이 다음 핸드를 시작해요'); return; }
       openSettings('게임 설정');
@@ -748,6 +1370,22 @@
     $('blindSeg').addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
       S.sb = Number(b.dataset.v); S.bb = S.sb * 2; syncSegs();
+    });
+    $('animSeg').addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      S.anim = b.dataset.v === '1';
+      applyAnim();
+      syncSegs();
+      saveSettings();
+      toast(S.anim ? '애니메이션을 켰어요' : '애니메이션을 껐어요 (빠르게 진행)');
+    });
+    $('turnSeg').addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      S.turnLimitOn = b.dataset.v === '1';
+      S.localTurnKey = ''; S.localDeadline = 0;
+      syncSegs();
+      saveSettings();
+      toast(S.turnLimitOn ? '내 턴 제한 30초를 켰어요' : '턴 제한시간을 껐어요');
     });
     $('btnStart').addEventListener('click', function () { saveSettings(); startGame(); });
 
@@ -803,11 +1441,15 @@
 
     window.addEventListener('resize', function () { positionSeats(); });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { positionSeats(); });
+    setInterval(function () {
+      if (S.table && S.table.handNo) tickTurn();
+    }, 500);
   }
 
   /* ---------------- 시작 ---------------- */
   function init() {
     loadSettings();
+    applyAnim();
     $('helper').classList.toggle('on', S.helperOn);
     var hb = $('btnHelper');
     hb.classList.toggle('on', S.helperOn);
@@ -825,7 +1467,12 @@
       newHand: newHand,
       isMyTurn: isMyTurn,
       setSpeed: function (v) { S.speed = v || 1; },
-      act: humanAct
+      act: humanAct,
+      analysis: analysisData,
+      openAnalysis: openAnalysis,
+      closeAnalysis: closeAnalysis,
+      setAnim: function (v) { S.anim = !!v; applyAnim(); },
+      getStats: function () { return S.stats; }
     };
 
     window.HoldemApp = {
@@ -834,6 +1481,18 @@
       openModal: openModal, closeModal: closeModal, showResult: showResult,
       mySeatIdx: mySeatIdx, isMyTurn: isMyTurn, setMode: setMode,
       startGame: startGame, newHand: newHand, openSettings: openSettings, openRefill: openRefill,
+      renderAnalysis: renderAnalysis, closeAnalysis: closeAnalysis,
+      openHome: openHome, closeHome: closeHome, paintHome: paintHome,
+      getStats: function () {
+        var out = [];
+        var st = S.table;
+        if (!st) return out;
+        st.seats.forEach(function (s, i) {
+          var e = S.stats[i] || { wins: 0, hands: 0, delta: 0 };
+          out.push({ seat: i, wins: e.wins, hands: e.hands, delta: e.delta });
+        });
+        return out;
+      },
       setTable: function (view) {
         var sameCount = S.seatEls.length === (view.seats || []).length;
         S.table = view;
@@ -857,10 +1516,7 @@
       }
     };
 
-    var seen = null;
-    try { seen = localStorage.getItem('holdem_tutorial_seen'); } catch (e) { /* ignore */ }
-    openSettings('게임 설정');
-    if (!seen) openGuide(0);
+    openHome();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
