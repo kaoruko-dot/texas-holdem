@@ -631,15 +631,21 @@
     if (!O.engine || O.engine.toAct === null) return;
     var seat = O.engine.toAct;
     var limit = turnLimitFor(seat);
-    var away = limit >= AWAY_LIMIT_MS;
+    var armedAt = Date.now();
     O.engine.turnLimit = Math.round(limit / 1000);
-    O.turnDeadline = Date.now() + limit;
+    O.turnDeadline = armedAt + limit;
     O.engine.turnDeadline = O.turnDeadline;
     writePublic();
     O.turnTimer = setTimeout(function () {
       if (!O.engine || O.engine.toAct !== seat) return;
       // 시트를 보고 있는 중(모달·홈)이면 조금 더 기다린다
       if (document.querySelector('.modal:not([hidden])') || (window.HoldemApp && !document.getElementById('home').hidden)) { armTurnTimeout(); return; }
+      // 30초를 기다리는 사이 하트비트가 끊겼다면 '복귀 대기 60초'로 연장
+      if (limit < AWAY_LIMIT_MS && turnLimitFor(seat) >= AWAY_LIMIT_MS && (Date.now() - armedAt) < AWAY_LIMIT_MS - 1500) {
+        armTurnTimeout();
+        return;
+      }
+      var away = limit >= AWAY_LIMIT_MS;
       var la = H.legal(O.engine, seat);
       var nm = O.engine.seats[seat].name;
       applySeatAction(seat, la.canCheck ? { type: 'check' } : { type: 'fold' });
@@ -1179,7 +1185,12 @@
       createRoom: createRoom, joinRoom: joinRoom, leaveRoom: leaveRoom,
       startGame: startGame, paint: paintOnline, rules: RULES_TEXT,
       isMock: MOCK,
-      debug: { turnLimitFor: turnLimitFor, armTurnTimeout: armTurnTimeout, TURN: TURN_LIMIT_MS, AWAY: AWAY_LIMIT_MS }
+      debug: { turnLimitFor: turnLimitFor, armTurnTimeout: armTurnTimeout, TURN: TURN_LIMIT_MS, AWAY: AWAY_LIMIT_MS,
+        setLimits: function (n, a, stale) {
+          if (n) TURN_LIMIT_MS = n;
+          if (a) AWAY_LIMIT_MS = a;
+          if (stale) AWAY_STALE_MS = stale;
+        } }
     };
   }
 
