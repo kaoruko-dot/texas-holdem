@@ -15,13 +15,20 @@
   --ccw:clamp(28px, 5.2vw, 60px);   /* 커뮤니티 카드 폭 */
   --radius:16px;
   --shadow:0 8px 24px rgba(0,0,0,.45);
+  /* 안전 영역(노치·상태바·홈 인디케이터) — 테스트에서는 이 변수를 덮어쓸 수 있다 */
+  --safe-top:env(safe-area-inset-top, 0px);
+  --safe-right:env(safe-area-inset-right, 0px);
+  --safe-bottom:env(safe-area-inset-bottom, 0px);
+  --safe-left:env(safe-area-inset-left, 0px);
+  --statusbar-bg:#0a1611;
+  color-scheme:dark;
 }
 @media (min-width:760px){ :root{ --ccw:clamp(44px, 6.4vw, 78px); } }
 
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
 html,body{height:100%}
 body{
-  margin:0; background:radial-gradient(120% 90% at 50% 0%, #0b2018 0%, #06110d 55%, #040c09 100%);
+  margin:0; background-color:#0a1611; background-image:radial-gradient(120% 90% at 50% 0%, #0b2018 0%, #06110d 55%, #040c09 100%);
   color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;
   -webkit-font-smoothing:antialiased;
@@ -34,7 +41,9 @@ b{font-weight:800}
 .main-col{display:flex; flex-direction:column; flex:1 1 auto; min-width:0; min-height:0; height:100%;}
 
 /* ---------- 상단 ---------- */
-.topbar{display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:8px 10px 6px;}
+.topbar{display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;
+  padding:calc(8px + var(--safe-top)) calc(10px + var(--safe-right)) 6px calc(10px + var(--safe-left));
+  background:linear-gradient(180deg,#0a1611 0%, rgba(10,22,17,.92) 100%);}
 .brand{display:flex; align-items:center; gap:6px; margin-right:auto}
 .brand-mark{
   width:26px;height:26px;border-radius:8px; display:grid;place-items:center;
@@ -371,7 +380,7 @@ body.on-home .leave-pill{display:none}
 }
 
 /* ---------- 액션 ---------- */
-.actions{flex:0 0 auto; padding:6px 10px calc(8px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:6px; width:100%; max-width:620px; margin:0 auto;}
+.actions{flex:0 0 auto; padding:6px 10px calc(8px + var(--safe-bottom)); display:flex; flex-direction:column; gap:6px; width:100%; max-width:620px; margin:0 auto;}
 .raise-box{display:flex; flex-direction:column; gap:5px; transition:opacity .2s}
 .raise-box.off{opacity:.4; pointer-events:none}
 .quick{display:grid; grid-template-columns:repeat(6,1fr); gap:5px}
@@ -582,7 +591,7 @@ body.on-home .leave-pill{display:none}
 
 /* 토스트 */
 .toast{
-  position:fixed; left:50%; top:calc(96px + env(safe-area-inset-top)); transform:translateX(-50%);
+  position:fixed; left:50%; top:calc(96px + var(--safe-top)); transform:translateX(-50%);
   background:rgba(10,30,22,.96); border:1px solid rgba(239,203,131,.4); color:#f0e3c4;
   padding:8px 16px; border-radius:999px; font-size:12px; z-index:80; box-shadow:var(--shadow);
   max-width:90%; text-align:center;
@@ -738,7 +747,7 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after{
   border-radius:20px 20px 0 0;
   box-shadow:0 -20px 50px rgba(0,0,0,.62);
   transform:translateY(103%); transition:transform .32s cubic-bezier(.2,.8,.25,1);
-  padding-bottom:env(safe-area-inset-bottom);
+  padding-bottom:var(--safe-bottom);
 }
 .analysis.open{transform:none}
 .an-top{display:flex; align-items:center; padding:9px 12px 5px; position:relative; flex:0 0 auto}
@@ -873,17 +882,19 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after{
    ============================================================ */
 .home{
   position:fixed; inset:0; z-index:45; overflow:auto; -webkit-overflow-scrolling:touch;
-  background:
+  background-color:#0a1611;
+  background-image:
     radial-gradient(85% 55% at 6% -12%, rgba(23,122,89,.34), transparent 62%),
     radial-gradient(60% 42% at 100% 108%, rgba(239,203,131,.10), transparent 62%),
-    linear-gradient(180deg,#08140f 0%,#050e0a 58%,#040b08 100%);
+    linear-gradient(180deg,#0a1611 0%,#06110d 58%,#040b08 100%);
   color:#eef4ef;
+  padding-top:var(--safe-top);
 }
 .home[hidden]{display:none}
 body.on-home{overflow:hidden}
 .home-wrap{
   min-height:100%; max-width:1320px; margin:0 auto;
-  padding:clamp(10px,1.6vw,20px) clamp(12px,2.2vw,26px) calc(14px + env(safe-area-inset-bottom));
+  padding:clamp(10px,1.6vw,20px) calc(clamp(12px,2.2vw,26px) + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(clamp(12px,2.2vw,26px) + var(--safe-left));
   display:flex; flex-direction:column; gap:clamp(10px,1.4vw,16px);
 }
 
