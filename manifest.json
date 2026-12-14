@@ -1,0 +1,26 @@
+{
+  "name": "텍사스 홀덤",
+  "short_name": "홀덤",
+  "description": "실제 돈 없이 가상 칩으로 즐기는 텍사스 홀덤 — 최대 8인 테이블, 초보자 튜토리얼과 족보표",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#06110d",
+  "theme_color": "#07110d",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

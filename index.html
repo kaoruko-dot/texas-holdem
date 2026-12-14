@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>텍사스 홀덤 · 가상 칩</title>
+<meta name="description" content="실제 돈 없이 가상 칩으로 즐기는 텍사스 홀덤. 최대 8인 테이블, 초보자 튜토리얼과 족보표, 친구와 온라인 방." />
+<meta name="theme-color" content="#07110d" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="홀덤" />
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+<link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
+<link rel="manifest" href="./manifest.json" />
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">♠</span>
+      <span class="brand-name">텍사스 홀덤</span>
+      <span class="brand-tag">가상 칩</span>
+    </div>
+    <div class="my-chips" id="myChips"><span>내 칩</span><b>2,000</b></div>
+    <button class="acct-pill" id="btnAccount" type="button"><span class="acct-dot" id="acctDot"></span><span id="acctLabel">로그인</span></button>
+    <nav class="tools">
+      <div class="modes" id="modeSeg" role="tablist" aria-label="게임 모드">
+        <button type="button" data-mode="single" class="on" role="tab" aria-selected="true">싱글</button>
+        <button type="button" data-mode="online" role="tab" aria-selected="false">온라인</button>
+      </div>
+      <button class="tool" id="btnGuide" type="button"><i>📖</i>가이드</button>
+      <button class="tool" id="btnRanks" type="button"><i>🏆</i>족보</button>
+      <button class="tool toggle on" id="btnHelper" type="button" aria-pressed="true"><i>💡</i>도우미</button>
+      <button class="tool" id="btnSettings" type="button"><i>⚙️</i>설정</button>
+      <button class="tool" id="btnNew" type="button"><i>🔄</i>새 게임</button>
+    </nav>
+  </header>
+
+  <div class="roombar" id="roomBar" hidden>
+    <span class="room-code">방 <b id="roomCode">—</b></span>
+    <span class="room-status" id="roomStatus">연결 중…</span>
+    <button class="mini-btn" id="btnCopyRoom" type="button">링크 복사</button>
+    <button class="mini-btn" id="btnLeaveRoom" type="button">나가기</button>
+  </div>
+
+  <main class="stage">
+    <div class="table-wrap" id="tableWrap">
+      <div class="felt"><div class="felt-rim"></div><div class="felt-line"></div><div class="felt-mark"><span class="sp">♠</span><span class="tx">TEXAS HOLD'EM</span></div></div>
+      <div class="center">
+        <div class="pot-pill"><span class="pot-dot"></span><span>팟</span><b id="potVal">0</b></div>
+        <div class="community" id="community"></div>
+        <div class="phase-line" id="phaseLine">프리플랍</div>
+      </div>
+      <div class="seats" id="seats"></div>
+      <div class="table-note" id="tableNote"></div>
+    </div>
+  </main>
+
+  <section class="helper on" id="helper" aria-live="polite">
+    <div class="helper-row1">
+      <span class="helper-label">내 패</span>
+      <b class="helper-hand" id="helperHand">—</b>
+      <span class="strength"><i id="strengthBar"></i></span>
+      <span class="strength-val" id="strengthVal">—</span>
+    </div>
+    <div class="helper-row2" id="helperHint">게임을 시작하면 내 족보와 추천 액션을 알려드려요.</div>
+  </section>
+
+  <footer class="actions" id="actions">
+    <div class="raise-box" id="raiseBox">
+      <div class="quick">
+        <button type="button" data-q="min">최소</button>
+        <button type="button" data-q="half">½ 팟</button>
+        <button type="button" data-q="pot">팟</button>
+        <button type="button" data-q="allin">올인</button>
+      </div>
+      <div class="slider-row">
+        <input type="range" id="raiseSlider" min="0" max="100" value="0" aria-label="레이즈 금액" />
+        <span class="raise-amt" id="raiseAmt">0</span>
+      </div>
+    </div>
+    <div class="main-row">
+      <button class="act fold" id="btnFold" type="button">폴드</button>
+      <button class="act call" id="btnCall" type="button">체크</button>
+      <button class="act raise" id="btnRaise" type="button">레이즈</button>
+    </div>
+  </footer>
+</div>
+
+<!-- ===== 설정 / 시작 ===== -->
+<div class="modal" id="settingsModal" hidden>
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2 id="settingsTitle">게임 설정</h2>
+      <button class="icon-x" type="button" data-close="settingsModal" aria-label="닫기">✕</button>
+    </div>
+    <div class="field">
+      <div class="field-label">테이블 인원 <span class="hint">나 포함 2~8명</span></div>
+      <div class="seg" id="countSeg" role="group" aria-label="테이블 인원">
+        <button type="button" data-n="2">2</button>
+        <button type="button" data-n="3">3</button>
+        <button type="button" data-n="4">4</button>
+        <button type="button" data-n="5">5</button>
+        <button type="button" data-n="6">6</button>
+        <button type="button" data-n="7">7</button>
+        <button type="button" data-n="8">8</button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="field-label">시작 칩</div>
+      <div class="seg" id="stackSeg" role="group" aria-label="시작 칩">
+        <button type="button" data-v="1000">1,000</button>
+        <button type="button" data-v="2000">2,000</button>
+        <button type="button" data-v="5000">5,000</button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="field-label">블라인드 <span class="hint">SB / BB</span></div>
+      <div class="seg" id="blindSeg" role="group" aria-label="블라인드">
+        <button type="button" data-v="10">10 / 20</button>
+        <button type="button" data-v="25">25 / 50</button>
+        <button type="button" data-v="50">50 / 100</button>
+      </div>
+    </div>
+    <p class="sheet-note">가상 칩으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 칩이 0이 되면 언제든 무료로 다시 받을 수 있어요.</p>
+    <div class="sheet-actions">
+      <button class="btn ghost" type="button" id="btnOpenGuide">튜토리얼 보기</button>
+      <button class="btn primary" type="button" id="btnStart">게임 시작</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 튜토리얼 ===== -->
+<div class="modal" id="guideModal" hidden>
+  <div class="sheet guide">
+    <div class="sheet-head">
+      <h2>초보자 가이드</h2>
+      <button class="icon-x" type="button" data-close="guideModal" aria-label="닫기">✕</button>
+    </div>
+    <div class="guide-body" id="guideBody"></div>
+    <div class="guide-foot">
+      <div class="dots" id="guideDots"></div>
+      <div class="guide-nav">
+        <button class="btn ghost" type="button" id="guidePrev">이전</button>
+        <button class="btn primary" type="button" id="guideNext">다음</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 족보표 ===== -->
+<div class="modal" id="ranksModal" hidden>
+  <div class="sheet ranks">
+    <div class="sheet-head">
+      <h2>족보표 <span class="head-sub">강한 순서</span></h2>
+      <button class="icon-x" type="button" data-close="ranksModal" aria-label="닫기">✕</button>
+    </div>
+    <div class="ranks-list" id="ranksList"></div>
+    <p class="sheet-note">같은 족보일 때는 숫자(키커)가 높은 쪽이 이겨요. A가 가장 높고, 스트레이트에서는 A-2-3-4-5가 가장 낮아요.</p>
+  </div>
+</div>
+
+<!-- ===== 계정 ===== -->
+<div class="modal" id="authModal" hidden>
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2>계정 <span class="head-sub">홀덤 전적 · 칩</span></h2>
+      <button class="icon-x" type="button" data-close="authModal" aria-label="닫기">✕</button>
+    </div>
+    <div class="auth-body" id="authBody"></div>
+  </div>
+</div>
+
+<!-- ===== 온라인 ===== -->
+<div class="modal" id="onlineModal" hidden>
+  <div class="sheet online">
+    <div class="sheet-head">
+      <h2 id="onlineTitle">온라인 방</h2>
+      <button class="icon-x" type="button" data-close="onlineModal" aria-label="닫기">✕</button>
+    </div>
+    <div class="online-body" id="onlineBody"></div>
+  </div>
+</div>
+
+<!-- ===== 핸드 결과 ===== -->
+<div class="modal" id="resultModal" hidden>
+  <div class="sheet result">
+    <h2 id="resultTitle">핸드 결과</h2>
+    <div class="result-body" id="resultBody"></div>
+    <div class="sheet-actions">
+      <button class="btn primary wide" type="button" id="btnNextHand">다음 핸드</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 칩 리필 ===== -->
+<div class="modal" id="refillModal" hidden>
+  <div class="sheet result">
+    <h2>칩이 모두 떨어졌어요</h2>
+    <p class="result-text">걱정 마세요. 가상 칩은 무료로 다시 받을 수 있어요.</p>
+    <div class="sheet-actions">
+      <button class="btn primary wide" type="button" id="btnRefill">무료 칩 받기</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="./engine.js"></script>
+<script src="./app.js"></script>
+<script src="./online.js"></script>
+</body>
+</html>

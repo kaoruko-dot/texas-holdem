@@ -1,0 +1,29 @@
+# Firestore 규칙 (온라인 방·계정)
+
+Firebase 콘솔 → **Firestore Database → 규칙**에서 기존 `service cloud.firestore { match /databases/{database}/documents { ... } }` **안에** 아래 두 블록을 추가하고 **게시**하세요. (기존 규칙은 지우지 마세요.)
+
+```
+match /holdem_users/{uid} {
+  allow read, write: if request.auth != null && request.auth.uid == uid;
+}
+
+match /holdem_rooms/{roomId} {
+  allow read: if request.auth != null;
+  allow create: if request.auth != null;
+  allow update, delete: if request.auth != null;
+
+  match /hands/{uid} {
+    // 내 홀카드만 읽을 수 있다 (남의 패 훔쳐보기 방지)
+    allow read: if request.auth != null && request.auth.uid == uid;
+    // 방장이 딜링해야 하므로 쓰기는 로그인 사용자에게 허용
+    allow write: if request.auth != null;
+  }
+}
+```
+
+## 참고
+
+- `holdem_users/{uid}`: 본인 문서만 읽고 쓸 수 있습니다.
+- `holdem_rooms/{roomId}`: 로그인한 참가자면 읽고 쓸 수 있습니다(방장이 상태를 갱신하고, 참가자는 `game.pendingAction`만 기록).
+- `holdem_rooms/{roomId}/hands/{uid}`: **읽기는 본인만**. 쓰기는 방장이 각 참가자의 패를 배분해야 해서 로그인 사용자 전체에 열려 있습니다. (친구끼리 가상 칩으로 노는 용도라 이 정도로 두었습니다. 더 엄격하게 하려면 방장 uid를 방 문서의 `hostUid`와 비교하는 조건을 추가하면 됩니다.)
+- 규칙 게시 전에는 방 만들기/입장 시 `permission-denied`가 나며, 앱이 안내 문구와 함께 이 규칙을 복사할 수 있게 보여 줍니다.
