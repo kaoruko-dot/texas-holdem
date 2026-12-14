@@ -1035,7 +1035,57 @@
     return { type: 'fold' };
   }
 
+  /* ================= 근처 방 (위치) ================= */
+  var EARTH_M = 6371000;
+  function toRad(d) { return d * Math.PI / 180; }
+  // 두 좌표 사이 거리(m). 좌표가 없거나 이상하면 Infinity
+  function haversine(a, b) {
+    if (!a || !b) return Infinity;
+    var lat1 = Number(a.lat), lng1 = Number(a.lng), lat2 = Number(b.lat), lng2 = Number(b.lng);
+    if (!isFinite(lat1) || !isFinite(lng1) || !isFinite(lat2) || !isFinite(lng2)) return Infinity;
+    if (Math.abs(lat1) > 90 || Math.abs(lat2) > 90) return Infinity;
+    var dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
+    var h = Math.pow(Math.sin(dLat / 2), 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.pow(Math.sin(dLng / 2), 2);
+    return 2 * EARTH_M * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  // 프라이버시: 소수 3자리(약 110m)까지만 남긴다
+  function roundCoord(v, digits) {
+    var n = Number(v);
+    if (!isFinite(n)) return null;
+    var f = Math.pow(10, digits == null ? 3 : digits);
+    return Math.round(n * f) / f;
+  }
+  function distLabel(meters) {
+    var m = Number(meters);
+    if (!isFinite(m)) return '';
+    if (m < 1000) return '약 ' + Math.max(10, Math.round(m / 10) * 10) + 'm 앞';
+    return '약 ' + (Math.round(m / 100) / 10).toFixed(1) + 'km 앞';
+  }
+  /* 반경 안의 대기 중인 방을 가까운 순으로. rooms: holdem_rooms 문서 배열, pos: {lat,lng} */
+  function nearbyRooms(rooms, pos, radiusKm, opts) {
+    opts = opts || {};
+    var limit = (radiusKm == null ? 5 : radiusKm) * 1000;
+    var needPos = opts.requirePosition !== false;
+    if (needPos && !pos) return [];
+    var out = [];
+    (rooms || []).forEach(function (r) {
+      if (!r || !r.location) return;
+      if (r.status && r.status !== 'waiting') return;
+      if (opts.excludeId && (r.code === opts.excludeId || r.id === opts.excludeId)) return;
+      var seats = (r.seats || []).filter(function (s) { return s && !s.left; });
+      if (!seats.length) return;
+      if (seats.length >= (r.maxPlayers || 8)) return;
+      var d = pos ? haversine(pos, r.location) : 0;
+      if (!isFinite(d) || d > limit) return;
+      out.push({ room: r, dist: d, label: distLabel(d) });
+    });
+    out.sort(function (a, b) { return a.dist - b.dist; });
+    return out;
+  }
+
   var api = {
+    haversine: haversine, roundCoord: roundCoord, distLabel: distLabel, nearbyRooms: nearbyRooms,
     createDeck: createDeck, shuffle: shuffle, cardId: cardId, suitSymbol: suitSymbol,
     rankLabel: rankLabel, rankNameKo: rankNameKo,
     evaluate5: evaluate5, evaluate7: evaluate7, compare: compare, describe: describe,

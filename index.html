@@ -233,6 +233,7 @@
       <span class="invite-lbl">친구에게 이 주소를 보내면 같이 대전할 수 있습니다</span>
       <code class="invite-url" id="inviteUrl">kaoruko-dot.github.io/texas-holdem/</code>
       <button class="invite-copy" id="inviteCopy" type="button">복사</button>
+      <button class="invite-qr" id="inviteQr" type="button" aria-label="QR 코드로 초대">📱 QR</button>
     </div>
 
   </div>
@@ -412,9 +413,21 @@
   </div>
 </div>
 
+<!-- ===== QR 초대 ===== -->
+<div class="modal" id="qrModal" hidden>
+  <div class="sheet qr-sheet">
+    <div class="sheet-head">
+      <h2>📱 QR로 초대</h2>
+      <button class="icon-x" type="button" data-close="qrModal" aria-label="닫기">✕</button>
+    </div>
+    <div class="qr-body" id="qrBody"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast" hidden></div>
 <script src="./engine.js"></script>
 <script src="./app.js"></script>
+<script src="./qr.js"></script>
 <script src="./online.js"></script>
 </body>
 </html>

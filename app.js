@@ -946,6 +946,20 @@
     if (dot) dot.hidden = list.length > 0;
   }
 
+  /* QR 초대 시트 (대기실·홈 초대 영역에서 공용) */
+  function openQr() {
+    var box = $('qrBody');
+    var url = (window.Online && window.Online.inviteUrl) ? window.Online.inviteUrl() : (location.origin + location.pathname);
+    var svg = (window.Online && window.Online.qrSvg) ? window.Online.qrSvg() : '';
+    if (box) {
+      box.innerHTML = '<div class="qr-box big">' + svg + '</div>' +
+        '<p class="qr-cap">옆에 있는 친구가 폰 카메라로 이 QR을 찍으면 코드 입력 없이 바로 들어와요.</p>' +
+        '<code class="qr-url">' + esc(url) + '</code>' +
+        '<button class="btn primary block" type="button" data-qr-copy="1">주소 복사</button>';
+    }
+    openModal('qrModal');
+  }
+
   function openCoupons() {
     paintCouponBox();
     var msg = $('couponMsg');
@@ -1030,17 +1044,27 @@
         (playing
           ? '<button class="lc-primary" type="button" data-room-act="table">테이블로 돌아가기</button>'
           : '<button class="lc-primary" type="button" data-room-act="waiting">대기실 열기</button>') +
+        '<button class="lc-ghost" type="button" data-room-act="qr">📱 QR로 초대</button>' +
         '<button class="lc-ghost" type="button" data-room-act="leave">방 나가기</button>' +
         '</div>';
     }
-    if (O.lobbyState === 'loading' || O.lobbyState === 'idle') {
-      out += '<div class="lc-note">열린 방을 찾는 중…</div>';
-    } else if (O.lobbyState === 'error') {
-      out += '<div class="lc-note">방 목록을 불러오지 못했어요. 코드로 입장하거나 새 방을 만들어 주세요.</div>';
-    } else if (!rooms.length) {
-      out += '<div class="lc-note">지금 열린 방이 없어요. 새 방을 열고 친구를 초대해 보세요.</div>';
+    if (O.nearbyMode) {
+      var items = (window.Online && window.Online.nearbyList) ? window.Online.nearbyList() : [];
+      out += '<div class="near-head"><b>📍 내 주변 ' + ((window.Online && window.Online.nearbyRadiusKm) || 5) + 'km</b>' +
+        '<button type="button" class="near-toggle" data-nearby="off">전체 방 보기</button></div>' +
+        ((window.Online && window.Online.nearbyRowsHtml) ? window.Online.nearbyRowsHtml() : '');
+      if (items.length) out += '<div class="lc-note">가까운 순으로 보여줘요. 방 이름을 누르지 않고도 <b>입장</b> 한 번이면 들어가요.</div>';
     } else {
-      out += rooms.map(lobbyRow).join('');
+      if (O.lobbyState === 'loading' || O.lobbyState === 'idle') {
+        out += '<div class="lc-note">열린 방을 찾는 중…</div>';
+      } else if (O.lobbyState === 'error') {
+        out += '<div class="lc-note">방 목록을 불러오지 못했어요. 코드로 입장하거나 새 방을 만들어 주세요.</div>';
+      } else if (!rooms.length) {
+        out += '<div class="lc-note">지금 열린 방이 없어요. 새 방을 열고 친구를 초대해 보세요.</div>';
+      } else {
+        out += rooms.map(lobbyRow).join('');
+      }
+      out += '<button class="lc-ghost near-btn" type="button" data-nearby="on">📍 근처 방 찾기</button>';
     }
     return out + codeRowHtml() + '<button class="lc-ghost" type="button" data-create="1">새 방 만들기</button>';
   }
@@ -1074,9 +1098,10 @@
     var chip = $('homeNick');
     if (chip) chip.classList.toggle('on', !!u);
     var live = !!(u && O.sdk === 'ready');
+    var retry = live && O && O.net === 'retry';
     var liveEl = $('homeLive');
-    if (liveEl) liveEl.classList.toggle('off', !live);
-    setText('homeLiveText', live ? '실시간 연결됨' : '오프라인');
+    if (liveEl) { liveEl.classList.toggle('off', !live); liveEl.classList.toggle('retry', !!retry); }
+    setText('homeLiveText', !live ? '오프라인' : (retry ? '연결 재시도 중…' : '실시간 연결됨'));
 
     var rec = myRecord();
     setText('homeRecordText', rec.hands ? '전적 ' + Math.round((rec.wins / rec.hands) * 100) + '%' : '전적 —');
@@ -2084,6 +2109,13 @@
       if (window.Online && window.Online.copyInvite) window.Online.copyInvite();
       else toast('복사하지 못했어요');
     });
+    var iq = $('inviteQr');
+    if (iq) iq.addEventListener('click', openQr);
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('[data-qr-copy]')) return;
+      if (window.Online && window.Online.copyInvite) window.Online.copyInvite();
+      else toast('복사하지 못했어요');
+    });
     $('home').addEventListener('click', function (e) {
       var joinBtn = e.target.closest('[data-join]');
       if (joinBtn) {
@@ -2097,12 +2129,20 @@
         return;
       }
       if (e.target.closest('[data-create]')) { openOnlineLobby('create'); return; }
+      var nearBtn = e.target.closest('[data-nearby]');
+      if (nearBtn) {
+        if (!window.Online) { toast('온라인 기능을 불러오지 못했어요.'); return; }
+        if (nearBtn.dataset.nearby === 'off') window.Online.hideNearby();
+        else window.Online.findNearby();
+        return;
+      }
       var roomBtn = e.target.closest('[data-room-act]');
       if (roomBtn) {
         var act = roomBtn.dataset.roomAct;
         if (act === 'leave' && window.Online) { window.Online.leaveRoom(false); toast('방에서 나왔어요'); }
         else if (act === 'table') closeHome();
         else if (act === 'waiting' && window.Online) window.Online.openLobby();
+        else if (act === 'qr') openQr();
         return;
       }
       var b = e.target.closest('[data-home]');
@@ -2353,6 +2393,7 @@
       startGame: startGame, newHand: newHand, openSettings: openSettings, openRefill: openRefill,
       renderAnalysis: renderAnalysis, closeAnalysis: closeAnalysis,
       openHome: openHome, closeHome: closeHome, paintHome: paintHome,
+      openQr: openQr,
       openLeaveConfirm: function () { openModal('leaveModal'); }, leaveToHome: leaveToHome,
       getStats: function () {
         var out = [];
