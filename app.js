@@ -1817,7 +1817,7 @@
   /* ---------------- 모달 ---------------- */
   function openModal(id) {
     var m = $(id);
-    if (m) m.hidden = false;
+    if (m) { m.hidden = false; }
     if (id !== 'onlineModal' && !isWide()) closeAnalysis();
   }
   function closeModal(id) { var m = $(id); if (m) m.hidden = true; }
@@ -2216,19 +2216,28 @@
       saveSettings();
     });
 
-    // 모달 닫기
+    // 모달 닫기: ✕ 버튼 · 배경 탭 · Esc — 어떤 화면에서든 확실하게 닫힌다
     document.querySelectorAll('[data-close]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var id = b.dataset.close;
-        closeModal(id);
-        if (id === 'settingsModal' && !S.table) openSettings('게임 설정');
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (b.dataset.close) closeModal(b.dataset.close);
       });
     });
-    // 배경 클릭 닫기 (설정은 게임 전이면 유지)
-    ['guideModal', 'ranksModal', 'leaveModal'].forEach(function (id) {
-      $(id).addEventListener('click', function (e) {
-        if (e.target === $(id)) closeModal(id);
-      });
+    // 배경(오버레이) 탭으로 닫기 — 결과·리필 창은 '다음 핸드'로만 닫힌다
+    ['settingsModal', 'guideModal', 'ranksModal', 'leaveModal', 'onlineModal', 'authModal', 'couponModal', 'qrModal'].forEach(function (id) {
+      var m = $(id);
+      if (!m) return;
+      m.addEventListener('click', function (e) { if (e.target === m) closeModal(id); });
+    });
+    // Esc 로 닫기 (위에 열려 있는 창부터)
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' && e.key !== 'Esc') return;
+      var order = ['qrModal', 'couponModal', 'authModal', 'onlineModal', 'ranksModal', 'guideModal', 'leaveModal', 'settingsModal'];
+      for (var i = 0; i < order.length; i++) {
+        var m = $(order[i]);
+        if (m && !m.hidden) { closeModal(order[i]); return; }
+      }
     });
 
     // 설정 세그먼트

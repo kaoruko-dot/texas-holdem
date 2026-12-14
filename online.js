@@ -530,6 +530,29 @@
         '<button class="ljoin" type="button" data-join="' + esc(code) + '">입장</button></div>';
     }).join('');
   }
+  /* 빠른 경로: 문서의 특정 필드만 원자적으로 덮어쓴다(읽기 없음).
+   *  Firestore 의 update 는 주어진 경로만 바꾸므로 다른 사람이 쓴 필드(하트비트·pendingAction)를 건드리지 않는다.
+   *  일시 장애·경합은 지수 백오프로 다시 시도. */
+  function commitFields(patch, what, attempt) {
+    if (!O.roomId || !O.backend) return Promise.resolve(null);
+    var tries = attempt || 0;
+    return O.backend.update(roomPath(), patch).then(function () {
+      netOk();
+      return true;
+    }).catch(function (err) {
+      var code = String((err && (err.code || err.message)) || err);
+      var transient = /CONFLICT|unavailable|network|failed to fetch|timeout|deadline|HTTP 5|internal|aborted/i.test(code);
+      if (transient && tries < ACTION_BACKOFF.length) {
+        netRetry();
+        return sleep(ACTION_BACKOFF[Math.min(tries, ACTION_BACKOFF.length - 1)])
+          .then(function () { return commitFields(patch, what, tries + 1); });
+      }
+      netRetry();
+      if (!transient) handleErr(err, what || '저장');
+      return null;
+    });
+  }
+
   /* 방 문서를 트랜잭션으로 고친다: 실패·충돌·방장 상실을 한 곳에서 처리 */
   function commitRoom(fn, what) {
     if (!O.roomId || !O.backend) return Promise.resolve(null);
@@ -984,19 +1007,16 @@
 
   function writePublic() {
     if (!O.roomId || !O.engine) return Promise.resolve();
+    // 다른 사람이 방장이 되었으면 진행을 멈춘다(위임 직후의 늦은 쓰기 방지)
+    if (O.room && O.room.hostUid && O.room.hostUid !== O.uid) { dropHostEngine(); return Promise.resolve(); }
     var g = publicState();
-    var order = O.order;
-    return commitRoom(function (data) {
-      if (!data) return null;
-      if (data.hostUid && data.hostUid !== O.uid) throw new Error('HOST_LOST');
-      var patch = { status: 'playing', order: order, updatedAt: Date.now() };
-      Object.keys(g).forEach(function (k) {
-        if (k === 'pendingAction') return;          // 참가자가 쓰는 필드는 건드리지 않는다
-        patch['game.' + k] = g[k];
-      });
-      patch['game.lastActionSeq'] = O.appliedSeq || 0;
-      return patch;
-    }, '게임 상태 저장');
+    var patch = { status: 'playing', order: O.order, updatedAt: Date.now() };
+    Object.keys(g).forEach(function (k) {
+      if (k === 'pendingAction') return;          // 참가자가 쓰는 필드는 건드리지 않는다
+      patch['game.' + k] = g[k];
+    });
+    patch['game.lastActionSeq'] = O.appliedSeq || 0;
+    return commitFields(patch, '게임 상태 저장');
   }
 
   function applySeatAction(seatIndex, action) {
@@ -1414,19 +1434,16 @@
   function sendAction(attempt) {
     var payload = O.pendingPayload;
     if (!payload || !O.roomId) return;
-    commitRoom(function (data) {
-      if (!data) return null;
-      var game = data.game || {};
-      // 이미 반영됐거나 더 새 액션이 있으면 그대로 둔다 (중복 적용 방지)
-      if (Number(game.lastActionSeq || 0) >= Number(payload.seq)) return null;
-      var cur = game.pendingAction;
-      if (cur && String(cur.turnId) === String(payload.turnId) && Number(cur.seq || 0) >= Number(payload.seq)) return null;
-      // 지금 내 턴이 아니면 보내지 않는다
-      if (game.turnSeat !== payload.seat) return null;
-      if (game.turnId && payload.turnId && String(game.turnId) !== String(payload.turnId)) return null;
-      return { 'game.pendingAction': payload };
-    }, '행동 전송').then(function (res) {
-      if (res == null) {
+    var game = (O.room && O.room.game) || {};
+    if (Number(game.lastActionSeq || 0) >= Number(payload.seq)) { O.pendingPayload = null; return; }
+    var cur = game.pendingAction;
+    if (cur && String(cur.turnId) === String(payload.turnId) && Number(cur.seq || 0) > Number(payload.seq)) {
+      O.pendingPayload = null;
+      return;
+    }
+    if (game.turnSeat !== payload.seat) return;              // 아직 내 차례가 아니면 기다린다
+    commitFields({ 'game.pendingAction': payload }, '행동 전송').then(function (ok) {
+      if (ok === null) {
         if (attempt < ACTION_TRIES - 1) return retrySend(attempt);
         O.error = '행동을 보내지 못했어요. 연결을 확인하고 다시 눌러 주세요.';
         paintOnline();
