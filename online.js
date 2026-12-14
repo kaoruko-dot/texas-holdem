@@ -50,7 +50,11 @@
     presenceTimer: null,
     authMode: 'login', authErr: '', authBusy: false,
     sentHand: -1,
-    autoNext: null
+    autoNext: null,
+    lobby: null,              // 대시보드: 대기 중인 공개 방 목록
+    lobbyState: 'idle',       // idle | loading | ready | error
+    lobbyUnsub: null,
+    resultTimer: null
   };
 
   /* ================= Firebase 로딩 / 인증 ================= */
@@ -113,6 +117,8 @@
     if (O.profileUnsub) { try { O.profileUnsub(); } catch (e) { /* ignore */ } O.profileUnsub = null; }
     if (!u) {
       O.profile = null; O.uid = null;
+      stopLobbyWatch();
+      O.lobby = null; O.lobbyState = 'idle';
       paintAccount(); paintOnline();
       return;
     }
@@ -120,6 +126,12 @@
     if (!O.backend) O.backend = new FirestoreBackend();
     var nickname = nickFromEmail(u.email);
     O.profile = { nickname: nickname, chips: 10000, handsPlayed: 0, handsWon: 0, refills: 0 };
+    if (MOCK || O.db) startLobbyWatch();
+    if (O.pendingJoin) {
+      var wanted = O.pendingJoin;
+      O.pendingJoin = null;
+      setTimeout(function () { if (O.user) joinByCode(wanted); }, 700);
+    }
     var ref = O.db ? O.db.collection('holdem_users').doc(u.uid) : null;
     if (!ref) { paintAccount(); paintOnline(); return; }
     ref.get().then(function (snap) {
@@ -235,6 +247,21 @@
       });
     });
   };
+  /* 대기 중인 방 목록 (대시보드 로비) — 규칙상 로그인 사용자면 훑어볼 수 있는 공개 정보만 읽는다 */
+  FirestoreBackend.prototype.list = function (coll, field, value, cb, err) {
+    if (!O.db) { if (err) err(new Error('no-db')); return function () { }; }
+    var unsub = O.db.collection(coll).where(field, '==', value).limit(30).onSnapshot(function (snap) {
+      var out = [];
+      snap.forEach(function (d) {
+        var o = d.data() || {};
+        o.id = d.id;
+        if (!o.code) o.code = d.id;
+        out.push(o);
+      });
+      cb(out);
+    }, function (e) { if (err) err(e); });
+    return function () { try { unsub(); } catch (e) { /* ignore */ } };
+  };
 
   function HttpBackend(base) { this.base = base; this.timers = {}; this.versions = {}; }
   HttpBackend.prototype._fetch = function (url, opts) {
@@ -265,6 +292,22 @@
   };
   HttpBackend.prototype.leave = function (path, uid) {
     return this._fetch('/leave', { method: 'POST', body: JSON.stringify({ path: path, uid: uid }) }).then(function (j) { return j.data; });
+  };
+  HttpBackend.prototype.list = function (coll, field, value, cb, err) {
+    var self = this, stop = false, sig = '', reported = false;
+    function loop() {
+      if (stop) return;
+      self._fetch('/list?coll=' + encodeURIComponent(coll) + '&field=' + encodeURIComponent(field) + '&value=' + encodeURIComponent(value))
+        .then(function (j) {
+          var data = j.data || [];
+          sig = JSON.stringify(data.map(function (d) { return (d.code || d.id) + ':' + (d.seats || []).length + ':' + d.status; }));
+          cb(data);
+        }).catch(function (e) {
+          if (!reported && err) { reported = true; err(e); }
+        }).then(function () { if (!stop) setTimeout(loop, 2500); });
+    }
+    loop();
+    return function () { stop = true; };
   };
 
   /* ================= 유틸 ================= */
@@ -299,6 +342,74 @@
   }
   function inviteLink() {
     return location.origin + location.pathname + '?room=' + roomCode();
+  }
+  function copyInvite() {
+    var url = location.origin + location.pathname + (O.room ? '?room=' + roomCode() : '');
+    copyText(url, '초대 주소를 복사했어요');
+  }
+
+  /* ================= 대시보드 로비: 대기 중인 방 목록 ================= */
+  function startLobbyWatch() {
+    stopLobbyWatch();
+    if (!O.user || !O.backend) return;
+    O.lobbyState = 'loading';
+    var reported = false;
+    try {
+      O.lobbyUnsub = O.backend.list('holdem_rooms', 'status', 'waiting', function (rooms) {
+        O.lobby = rooms || [];
+        O.lobbyState = 'ready';
+        if (App && App.paintHome) App.paintHome();
+      }, function (e) {
+        if (permDenied(e)) O.rulesNeeded = true;
+        if (!reported) { reported = true; O.lobbyState = 'error'; if (App && App.paintHome) App.paintHome(); }
+      });
+    } catch (e) {
+      O.lobbyState = 'error';
+    }
+    if (App && App.paintHome) App.paintHome();
+  }
+  function stopLobbyWatch() {
+    if (O.lobbyUnsub) { try { O.lobbyUnsub(); } catch (e) { /* ignore */ } O.lobbyUnsub = null; }
+  }
+
+  /* 홈 대시보드에서 로비 시트 열기 (create | join | undefined) */
+  function openLobby(tab) {
+    initFirebase();
+    App.setModeUI('online');
+    if (O.phase === 'playing' && O.room) {
+      App.closeModal('onlineModal');
+      updateRoomBar();
+      return;
+    }
+    O.phase = O.room ? O.phase : 'lobby';
+    paintOnline();
+    App.openModal('onlineModal');
+    setTimeout(function () {
+      var el = tab === 'join' ? $('joinCode') : tab === 'create' ? $('roomName') : null;
+      if (el) { try { el.focus(); el.scrollIntoView({ block: 'center' }); } catch (e) { /* ignore */ } }
+    }, 80);
+  }
+
+  function joinByCode(code) {
+    var c = String(code == null ? '' : code).trim().toUpperCase();
+    if (!c) { toast('방 코드를 넣어 주세요'); return; }
+    if (c.length !== 6) { toast('방 코드는 6자리예요'); return; }
+    initFirebase();
+    if (!O.user) {
+      O.pendingJoin = c;
+      openAccount();
+      toast('로그인하면 ' + c + ' 방으로 들어갈게요');
+      return;
+    }
+    joinRoom(c);
+  }
+
+  function refill() {
+    if (!O.user || !O.profile) { openAccount(); return; }
+    if ((O.profile.chips || 0) > 0) { openAccount(); return; }
+    saveProfile({ chips: 10000, refills: (O.profile.refills || 0) + 1 });
+    toast('무료 칩 10,000을 받았어요');
+    if (App && App.paintHome) App.paintHome();
   }
 
   /* ================= 방 만들기 / 입장 / 나가기 ================= */
@@ -366,6 +477,7 @@
         subscribeRoom();
         try { history.replaceState(null, '', location.pathname + '?room=' + code); } catch (e) { /* ignore */ }
         paintOnline();
+        App.openModal('onlineModal');
       }).catch(function (err) { O.busy = false; O.roomId = null; handleErr(err, '방 입장'); });
   }
 
@@ -718,12 +830,12 @@
       if (st.toAct === null || !st.seats[st.toAct]) continue;
       var seat = st.seats[st.toAct];
       if (seat.isBot) {
-        await sleep(700 + Math.random() * 900);
+        await sleep(800 + Math.random() * 600);
         if (token !== O.loopToken) return;
         if (st.toAct === null || !st.seats[st.toAct]) continue;
         applySeatAction(st.toAct, H.aiDecide(st, st.toAct));
         renderHost();
-        await sleep(220);
+        await sleep(280);
         continue;
       }
       if (st.toAct === O.mySeat) { renderHost(); armTurnTimeout(); return; }
@@ -739,6 +851,8 @@
     clearTurnDeadline();
     renderHost();
     await writePublic();
+    await sleep(1050);                    // 카드 공개 · 팟 이동을 테이블에서 먼저 보여준다
+    if (!O.engine || O.engine !== st) return;
     App.showResult(st.results || { reason: 'fold', pots: [], winners: [] });
     var btn = $('btnNextHand');
     if (btn) { btn.disabled = false; btn.textContent = '다음 핸드'; }
@@ -798,16 +912,24 @@
     if (view.toAct !== O.mySeat) O.sentHand = -1;
     App.setTable(view);
     updateRoomBar();
-    // 결과 표시
+    // 결과 표시 (쇼다운 공개를 본 뒤 띄운다)
     var res = view.results;
     if (res && view.handNo !== O.lastResultHand && (view.phase === 'showdown' || view.phase === 'handover')) {
       O.lastResultHand = view.handNo;
-      App.showResult(res);
-      var btn = $('btnNextHand');
-      if (btn) { btn.disabled = true; btn.textContent = '방장이 다음 핸드를 시작해요'; }
+      if (O.resultTimer) { clearTimeout(O.resultTimer); O.resultTimer = null; }
+      O.resultTimer = setTimeout(function () {
+        O.resultTimer = null;
+        if (!O.room || !O.room.game || O.room.game.handNo !== view.handNo) return;
+        App.showResult(res);
+        var btn = $('btnNextHand');
+        if (btn) { btn.disabled = true; btn.textContent = '방장이 다음 핸드를 시작해요'; }
+      }, 1050);
     }
     if (view.phase === 'preflop' && view.handNo !== O.lastResultHand) App.hideResult();
-    if (O.lastResultHand !== view.handNo) App.hideResult();
+    if (O.lastResultHand !== view.handNo) {
+      if (O.resultTimer) { clearTimeout(O.resultTimer); O.resultTimer = null; }
+      App.hideResult();
+    }
   }
 
   function guestAction(action) {
@@ -862,10 +984,13 @@
         '<div class="stat"><b>' + (p && p.handsPlayed || 0) + '</b><span>플레이</span></div>' +
         '<div class="stat"><b>' + (p && p.handsWon || 0) + '</b><span>우승</span></div></div>' +
         ((p && p.chips <= 0) ? '<button class="btn primary block" data-act="refill">무료 칩 10,000 받기' + ((p.refills || 0) ? ' (리필 ' + p.refills + '회)' : '') + '</button>' : '') +
+        '<div class="field-mini">닉네임 <span style="color:#8ea396">방·테이블에서 이 이름으로 보여요</span></div>' +
+        '<div class="row"><input class="input" id="nickInput" maxlength="12" value="' + esc(p ? p.nickname : nick()) + '">' +
+        '<button class="btn ghost" data-act="save-nick">저장</button></div>' +
         '<button class="btn primary block" data-act="enter-online">온라인 방 열기</button>' +
         rulesBlock +
         '<button class="btn ghost block" data-act="signout">로그아웃</button>' +
-        '<div class="note">닉네임은 아이디(@' + ID_DOMAIN + ')로 정해져요. 칩은 온라인 방에서 쓰이고, 실제 돈은 오가지 않아요.</div>';
+        '<div class="note">닉네임은 2~12자로 바꿀 수 있고, 이미 들어간 방에는 다음 입장부터 적용돼요. 칩은 온라인 방에서 쓰이고, 실제 돈은 오가지 않아요.</div>';
       return;
     }
     var head = O.sdk === 'failed'
@@ -974,6 +1099,7 @@
   }
 
   function paintOnline() {
+    if (App && App.paintHome) App.paintHome();
     var body = $('onlineBody');
     if (!body) return;
     var title = $('onlineTitle');
@@ -1151,6 +1277,15 @@
         renderAuthBody();
         return;
       }
+      if (act === 'save-nick') {
+        var nEl = $('nickInput');
+        var nv = nEl ? String(nEl.value || '').replace(/[<>&"']/g, '').trim() : '';
+        if (nv.length < 2 || nv.length > 12) { toast('닉네임은 2~12자로 해주세요'); return; }
+        saveProfile({ nickname: nv });
+        toast('닉네임을 "' + nv + '" 로 바꿨어요');
+        renderAuthBody();
+        return;
+      }
       if (act === 'enter-online') { App.closeModal('authModal'); enter(); return; }
       if (act === 'copy-rules') { copyText(RULES_TEXT, '규칙을 복사했어요'); return; }
     });
@@ -1184,6 +1319,7 @@
       O: O, enter: enter, exitToSingle: exitToSingle, openAccount: openAccount,
       createRoom: createRoom, joinRoom: joinRoom, leaveRoom: leaveRoom,
       startGame: startGame, paint: paintOnline, rules: RULES_TEXT,
+      openLobby: openLobby, joinByCode: joinByCode, refill: refill, copyInvite: copyInvite,
       isMock: MOCK,
       debug: { turnLimitFor: turnLimitFor, armTurnTimeout: armTurnTimeout, TURN: TURN_LIMIT_MS, AWAY: AWAY_LIMIT_MS,
         setLimits: function (n, a, stale) {

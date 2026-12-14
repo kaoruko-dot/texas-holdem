@@ -131,36 +131,102 @@
 </aside>
 <div class="an-backdrop" id="anBackdrop" hidden></div>
 
-<!-- ===== 홈(타이틀) 화면 ===== -->
+<!-- ===== 홈(로비) 화면 — 대시보드 3단 ===== -->
 <section class="home" id="home" hidden aria-label="홈">
-  <div class="home-card">
-    <div class="home-emblem" aria-hidden="true"><span>♠</span></div>
-    <h1 class="home-title">텍사스 <b>홀덤</b></h1>
-    <p class="home-tag">가상 칩으로 즐기는 홀덤 · 실제 돈은 오가지 않아요</p>
+  <div class="home-wrap">
 
-    <div class="home-acct" id="homeAcct"></div>
-
-    <div class="home-room" id="homeRoom" hidden>
-      <span>온라인 방 <b id="homeRoomCode">—</b> 진행 중</span>
-      <button type="button" id="homeRoomBtn">돌아가기</button>
-    </div>
-
-    <div class="home-actions">
-      <button class="home-btn primary" id="homeSolo" type="button">
-        <i>🎮</i><span class="hb-text"><span class="hb-main">혼자 하기</span><span class="hb-sub">AI 대전</span></span>
+    <!-- 상단 헤더 -->
+    <header class="home-top">
+      <div class="home-brand">
+        <span class="home-logo" aria-hidden="true">♠</span>
+        <span class="home-name">텍사스 홀덤</span>
+        <span class="home-sub">가상 칩</span>
+      </div>
+      <button class="nick-chip" id="homeNick" type="button" data-home="account" aria-label="계정 · 닉네임 바꾸기">
+        <span class="nick-av" id="homeNickAv">?</span>
+        <b id="homeNickName">로그인</b>
+        <i id="homeNickAct">변경</i>
       </button>
-      <button class="home-btn" id="homeOnline" type="button">
-        <i>🌐</i><span class="hb-text"><span class="hb-main">친구와 온라인 방</span><span class="hb-sub">방 만들기 · 코드 입장</span></span>
-      </button>
+      <div class="home-tools">
+        <span class="pill live off" id="homeLive"><span class="live-dot"></span><span id="homeLiveText">오프라인</span></span>
+        <button class="pill" id="homeRecord" type="button" data-home="account"><span id="homeRecordText">전적 —</span></button>
+        <button class="pill" type="button" data-home="ranks">족보표</button>
+        <button class="pill" type="button" data-home="guide">게임 방법</button>
+        <button class="pill" type="button" id="homeSettings">설정</button>
+      </div>
+    </header>
+
+    <!-- 메인 3단 -->
+    <div class="home-grid">
+
+      <!-- 왼쪽: 내 칩 · 전적 -->
+      <section class="hcard chips-card" aria-label="내 칩과 전적">
+        <div class="cc-top">
+          <span class="cc-label">내 보유 칩</span>
+          <span class="cc-tag" id="chipsTag">연습</span>
+        </div>
+        <div class="cc-amount"><b id="chipsValue">2,000</b><span>칩</span></div>
+        <div class="cc-record" id="chipsRecord">0승 0패</div>
+        <div class="cc-spacer" aria-hidden="true"></div>
+        <button class="cc-manage" id="chipsManage" type="button"><span id="chipsManageText">계정 연동</span><i aria-hidden="true">›</i></button>
+      </section>
+
+      <!-- 가운데: 모드 선택 2×2 -->
+      <section class="modes-grid" aria-label="게임 모드">
+        <button class="mode-card m-online" id="homeOnline" type="button">
+          <span class="mtag">멀티</span>
+          <span class="art" aria-hidden="true">
+            <i class="pc indigo"><span class="rk">A</span><span class="su">♠</span></i>
+            <i class="pc slate"><span class="rk">K</span><span class="su">♠</span></i>
+          </span>
+          <span class="mbody"><b class="mtitle">온라인 방 만들기</b><span class="msub">새 방 열고 친구 초대</span></span>
+        </button>
+
+        <button class="mode-card m-join" id="homeJoin" type="button">
+          <span class="mtag">코드</span>
+          <span class="art" aria-hidden="true">
+            <i class="pc wine"><span class="rk">A</span><span class="su">♥</span></i>
+            <i class="pc rose"><span class="rk">Q</span><span class="su">♥</span></i>
+          </span>
+          <span class="mbody"><b class="mtitle">코드로 방 입장</b><span class="msub">6자리 코드로 바로 참여</span></span>
+        </button>
+
+        <button class="mode-card m-solo" id="homeSolo" type="button">
+          <span class="mtag">혼자</span>
+          <span class="art" aria-hidden="true">
+            <i class="pc teal"><span class="rk">7</span><span class="su">♣</span></i>
+            <i class="pc mint"><span class="rk">7</span><span class="su">♦</span></i>
+          </span>
+          <span class="mbody"><b class="mtitle">AI와 연습모드</b><span class="msub">2~8명 AI와 자유롭게 연습</span></span>
+        </button>
+
+        <button class="mode-card m-quick" id="homeQuick" type="button">
+          <span class="mtag" id="quickTag">빠른 시작</span>
+          <span class="art" aria-hidden="true">
+            <i class="pc amber"><span class="rk">J</span><span class="su">♠</span></i>
+            <i class="pc indigo"><span class="rk">10</span><span class="su">♠</span></i>
+          </span>
+          <span class="mbody"><b class="mtitle" id="quickTitle">빠른 8인 대전</b><span class="msub" id="quickSub">설정 없이 바로 한 판 시작</span></span>
+        </button>
+      </section>
+
+      <!-- 오른쪽: 현재 열린 방 · 접속 현황 -->
+      <section class="hcard lobby-card" aria-label="현재 열린 방">
+        <header class="lc-head">
+          <h2 id="lobbyTitle">온라인 로비</h2>
+          <span class="lc-badge" id="lobbyCount">0</span>
+        </header>
+        <div class="lc-body" id="lobbyBody"></div>
+      </section>
     </div>
 
-    <div class="home-links">
-      <button type="button" data-home="guide"><i>📖</i>초보자 튜토리얼</button>
-      <button type="button" data-home="ranks"><i>🏆</i>족보표</button>
-      <button type="button" data-home="account"><i>👤</i>로그인 · 내 전적</button>
+    <!-- 하단 초대 주소 -->
+    <div class="invite" id="inviteBar">
+      <span class="invite-lbl">친구에게 이 주소를 보내면 같이 대전할 수 있습니다</span>
+      <code class="invite-url" id="inviteUrl">kaoruko-dot.github.io/texas-holdem/</code>
+      <button class="invite-copy" id="inviteCopy" type="button">복사</button>
     </div>
 
-    <p class="home-foot">칩이 0이 되면 언제든 무료로 다시 받을 수 있어요</p>
   </div>
 </section>
 
@@ -211,6 +277,14 @@
       <div class="seg" id="turnSeg" role="group" aria-label="턴 제한시간">
         <button type="button" data-v="1">켜기 (30초)</button>
         <button type="button" data-v="0">끄기</button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="field-label">진행 속도 <span class="hint">AI 생각 시간 · 카드 · 칩 애니메이션</span></div>
+      <div class="seg" id="tempoSeg" role="group" aria-label="진행 속도">
+        <button type="button" data-v="slow">느리게</button>
+        <button type="button" data-v="normal">보통 (추천)</button>
+        <button type="button" data-v="fast">빠르게</button>
       </div>
     </div>
     <p class="sheet-note">가상 칩으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 칩이 0이 되면 언제든 무료로 다시 받을 수 있어요.</p>
