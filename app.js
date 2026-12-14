@@ -910,6 +910,7 @@
     paintHome();
     h.hidden = false;
     document.body.classList.add('on-home');
+    updateLeaveBtn();
     closeAnalysis();
     closeModal('settingsModal');
     closeModal('guideModal');
@@ -919,12 +920,56 @@
     var h = $('home');
     if (h) h.hidden = true;
     document.body.classList.remove('on-home');
+    updateLeaveBtn();
   }
 
   function onHome() { var h = $('home'); return !!(h && !h.hidden); }
 
+  /* ---------------- 나가기 ---------------- */
+  function inOnlineRoom() {
+    var O = onlineState();
+    return !!(O && O.roomId);
+  }
+
+  // 게임 중(또는 방에 있을 때만) 상단 나가기 버튼을 보여 준다
+  function updateLeaveBtn() {
+    var b = $('btnLeave');
+    if (!b) return;
+    var inGame = !!(S.table && S.table.handNo > 0) || inOnlineRoom();
+    b.hidden = !inGame || onHome();
+  }
+
+  function clearTableForHome() {
+    S.table = null;
+    S.mode = 'single';
+    S.mySeat = 0;
+    S.inHand = false;
+    S.raiseValue = 0;
+    S.turnKey = null;
+    S.turnKeyFor = null;
+    S.stats = {}; S.statsHand = 0; S.statsDone = 0; S.handBase = null;
+    closeModal('resultModal');
+    closeModal('refillModal');
+  }
+
+  function leaveToHome() {
+    closeModal('leaveModal');
+    if (inOnlineRoom()) {
+      if (window.Online) {
+        window.Online.leaveRoom(false);
+        toast('방에서 나왔어요');
+      }
+      clearTableForHome();
+    } else {
+      toast('홈으로 돌아왔어요 · 이어하기로 이어서 할 수 있어요');
+    }
+    openHome();
+    updateLeaveBtn();
+  }
+
   /* ---------------- 액션 영역 ---------------- */
   function renderActions() {
+    updateLeaveBtn();
     var st = S.table;
     var me = st.seats[mySeatIdx()];
     var myTurn = st.toAct === mySeatIdx() && st.phase !== 'showdown' && st.phase !== 'handover';
@@ -945,27 +990,98 @@
     if (la.toCall <= 0) { bCall.textContent = '체크'; bCall.classList.add('check'); }
     else { bCall.textContent = (la.allInCall ? '올인 콜 ' : '콜 ') + money(la.toCall); bCall.classList.remove('check'); }
 
-    var slider = $('raiseSlider');
     var turnKey = st.handNo + '|' + st.phase + '|' + st.currentBet + '|' + st.toAct;
     if (S.turnKey !== turnKey) { S.turnKey = turnKey; S.raiseValue = 0; }
-    slider.min = String(la.minTo);
-    slider.max = String(la.maxTo);
-    slider.step = String(Math.max(1, Math.min(st.bb, Math.max(1, la.maxTo - la.minTo))));
-    if (S.raiseValue < la.minTo || S.raiseValue > la.maxTo) S.raiseValue = la.minTo;
-    slider.value = String(S.raiseValue);
-    var label = (st.currentBet === 0 ? '벳 ' : '레이즈 ') + money(S.raiseValue);
+    if (!isFinite(S.raiseValue) || S.raiseValue < la.minTo || S.raiseValue > la.maxTo) S.raiseValue = la.minTo;
+    var stepUnit = raiseUnit(la, st);
     $('raiseAmt').textContent = money(S.raiseValue);
+    var label = (st.currentBet === 0 ? '벳 ' : '레이즈 ') + money(S.raiseValue);
     bRaise.textContent = la.canRaise ? label : '레이즈 불가';
 
-    // 퀵버튼 비활성 표시
+    // 스텝 버튼: 최소 베팅 단위(BB) 기준 라벨 · 한계에서 비활성
+    Array.prototype.forEach.call($('raiseBox').querySelectorAll('[data-dir]'), function (b) {
+      var dir = Number(b.dataset.dir) < 0 ? -1 : 1;
+      var amt = Math.min(stepUnit * (Number(b.dataset.mult) || 1), Math.max(1, la.maxTo - la.minTo));
+      var num = b.querySelector('.step-num');
+      if (num) num.textContent = (dir > 0 ? '+' : '−') + money(amt);
+      b.setAttribute('aria-label', money(amt) + ' 칩 ' + (dir > 0 ? '늘리기' : '줄이기'));
+      b.disabled = !la.canRaise || (dir < 0 ? S.raiseValue <= la.minTo : S.raiseValue >= la.maxTo);
+    });
+
+    // 퀵 프리셋: 비활성 표시 + 지금 고른 금액이면 활성 하이라이트
     Array.prototype.forEach.call($('raiseBox').querySelectorAll('[data-q]'), function (b) {
       b.disabled = !la.canRaise;
-      b.style.opacity = la.canRaise ? '1' : '.5';
+      var on = la.canRaise && quickTarget(b.dataset.q, st, la) === S.raiseValue;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
   }
 
-  function computeQuick(kind) {
-    var st = S.table, la = H.legal(st, mySeatIdx());
+  // 스텝 한 칸 = 최소 베팅 단위(빅 블라인드), 레이즈 가능 범위보다 크면 범위에 맞춤
+  function raiseUnit(la, st) {
+    var span = Math.max(1, la.maxTo - la.minTo);
+    return Math.max(1, Math.min(st.bb || 1, span));
+  }
+
+  function setRaiseValue(v) {
+    var st = S.table; if (!st) return;
+    var la = H.legal(st, mySeatIdx());
+    var unit = raiseUnit(la, st);
+    if (v >= la.maxTo) v = la.maxTo;
+    else if (v <= la.minTo) v = la.minTo;
+    else {
+      v = Math.round(v / unit) * unit;
+      v = Math.max(la.minTo, Math.min(la.maxTo, v));
+    }
+    S.raiseValue = v;
+    renderActions();
+  }
+
+  function stepRaise(dir, mult) {
+    var st = S.table; if (!st) return;
+    if (st.toAct !== mySeatIdx() || st.phase === 'showdown' || st.phase === 'handover') return;
+    var la = H.legal(st, mySeatIdx());
+    if (!la.canRaise) return;
+    var amt = Math.min(raiseUnit(la, st) * (mult || 1), Math.max(1, la.maxTo - la.minTo));
+    setRaiseValue(S.raiseValue + (dir < 0 ? -amt : amt));
+  }
+
+  // 스텝 버튼: 짧게 누르면 한 칸, 0.4초 이상 누르면 계속 증감
+  function bindStepRepeat(btn) {
+    var delay = null, rep = null;
+    function stop() {
+      if (delay) { clearTimeout(delay); delay = null; }
+      if (rep) { clearInterval(rep); rep = null; }
+      btn.classList.remove('holding');
+    }
+    function fire() {
+      if (btn.disabled) { stop(); return; }
+      stepRaise(Number(btn.dataset.dir), Number(btn.dataset.mult));
+    }
+    function start() {
+      stop();
+      fire();
+      delay = setTimeout(function () {
+        btn.classList.add('holding');
+        rep = setInterval(fire, 90);
+      }, 380);
+    }
+    btn.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      start();
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) {
+      btn.addEventListener(ev, stop);
+    });
+    btn.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); fire(); }
+    });
+    btn.addEventListener('blur', stop);
+  }
+
+  function quickTarget(kind, st, la) {
     var pot = H.potOf(st);
     var target = la.minTo;
     if (kind === 'min') target = la.minTo;
@@ -974,8 +1090,14 @@
     else if (kind === 'half') target = st.currentBet + Math.round((pot + la.toCall) * 0.5);
     else if (kind === 'pot') target = st.currentBet + Math.round(pot + la.toCall);
     else if (kind === 'allin') target = la.maxTo;
-    target = Math.max(la.minTo, Math.min(la.maxTo, Math.round(target / st.bb) * st.bb));
-    S.raiseValue = target;
+    return Math.max(la.minTo, Math.min(la.maxTo, Math.round(target / st.bb) * st.bb));
+  }
+
+  function computeQuick(kind) {
+    var st = S.table; if (!st) return;
+    var la = H.legal(st, mySeatIdx());
+    if (!la.canRaise) return;
+    S.raiseValue = quickTarget(kind, st, la);
     renderActions();
   }
 
@@ -1307,7 +1429,7 @@
           '<div class="step-item"><span class="kbd" style="color:#ffc6c6">폴드</span> 이번 판을 포기하고 빠집니다. 낸 칩은 돌아오지 않아요.</div>' +
           '<div class="step-item"><span class="kbd">체크</span> 돈을 내지 않고 차례를 넘깁니다. <b>아무도 베팅하지 않았을 때만</b> 가능해요.</div>' +
           '<div class="step-item"><span class="kbd">콜</span> 앞사람이 낸 금액만큼 똑같이 냅니다.</div>' +
-          '<div class="step-item"><span class="kbd" style="color:#f6d99b">레이즈</span> 금액을 올립니다. 최소 레이즈부터 올인까지, 슬라이더나 ½팟·팟 버튼으로 빠르게 정할 수 있어요.</div>' +
+          '<div class="step-item"><span class="kbd" style="color:#f6d99b">레이즈</span> 금액을 올립니다. 최소 레이즈부터 올인까지, ½팟·팟 같은 프리셋으로 크게 잡고 −·+ 버튼으로 미세 조정해요.</div>' +
           '<div class="step-item"><span class="kbd">올인</span> 가진 칩을 전부 겁니다. 지면 끝이에요!</div>' +
           '</div></div>';
       }
@@ -1353,7 +1475,7 @@
       title: '⑦ 준비 완료!',
       html: function () {
         return '<p>이제 시작해 볼까요? 처음엔 <b>6명 테이블</b>이 연습하기 좋아요. 설정에서 최대 8명까지 늘릴 수 있습니다.</p>' +
-          '<ul><li>내 차례가 되면 아래 버튼이 켜져요.</li><li>레이즈는 슬라이더 또는 <b>½팟 · 팟</b> 버튼으로 빠르게.</li><li>칩이 0이 되면 무료로 다시 받을 수 있어요.</li></ul>' +
+          '<ul><li>내 차례가 되면 아래 버튼이 켜져요.</li><li>레이즈는 <b>½팟 · 팟</b> 프리셋으로 크게 잡고 <b>− · +</b> 버튼으로 맞춰요.</li><li>칩이 0이 되면 무료로 다시 받을 수 있어요.</li></ul>' +
           '<div class="demo"><div class="demo-row">' + mcCard('A', '♠') + mcCard('A', '♥') + '<span class="arrow">+</span>' + mcCard('A', '♦') + mcCard('K', '♣') + mcCard('9', '♠') + '<span class="arrow">=</span><b style="color:#efcb83;font-size:11px">트리플</b></div></div>';
       }
     }
@@ -1555,6 +1677,13 @@
       if (S.mode === 'online') { toast('온라인 방을 나가려면 방 나가기를 눌러 주세요'); return; }
       openSettings('새 게임');
     });
+    // 나가기: 싱글은 바로 홈으로(이어하기 가능), 온라인은 짧은 확인 후 방 이탈
+    $('btnLeave').addEventListener('click', function () {
+      if (inOnlineRoom()) { openModal('leaveModal'); return; }
+      leaveToHome();
+    });
+    $('btnLeaveCancel').addEventListener('click', function () { closeModal('leaveModal'); });
+    $('btnLeaveConfirm').addEventListener('click', function () { leaveToHome(); });
     $('btnHelper').addEventListener('click', function (e) {
       S.helperOn = !S.helperOn;
       $('helper').classList.toggle('on', S.helperOn);
@@ -1573,7 +1702,7 @@
       });
     });
     // 배경 클릭 닫기 (설정은 게임 전이면 유지)
-    ['guideModal', 'ranksModal'].forEach(function (id) {
+    ['guideModal', 'ranksModal', 'leaveModal'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {
         if (e.target === $(id)) closeModal(id);
       });
@@ -1648,10 +1777,7 @@
       if (S.raiseValue >= la.maxTo) humanAct({ type: 'allin' });
       else humanAct({ type: 'raise', to: S.raiseValue });
     });
-    $('raiseSlider').addEventListener('input', function (e) {
-      S.raiseValue = Number(e.target.value);
-      renderActions();
-    });
+    Array.prototype.forEach.call(document.querySelectorAll('#raiseBox [data-dir]'), function (b) { bindStepRepeat(b); });
     $('raiseBox').addEventListener('click', function (e) {
       var b = e.target.closest('[data-q]'); if (!b) return;
       computeQuick(b.dataset.q);
@@ -1719,6 +1845,7 @@
       startGame: startGame, newHand: newHand, openSettings: openSettings, openRefill: openRefill,
       renderAnalysis: renderAnalysis, closeAnalysis: closeAnalysis,
       openHome: openHome, closeHome: closeHome, paintHome: paintHome,
+      openLeaveConfirm: function () { openModal('leaveModal'); }, leaveToHome: leaveToHome,
       getStats: function () {
         var out = [];
         var st = S.table;

@@ -42,7 +42,25 @@ b{font-weight:800}
   border:1px solid var(--line); font-size:15px; box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
 }
 .brand-name{font-size:14px; font-weight:800; letter-spacing:-.2px}
-.brand-tag{font-size:9px; color:var(--gold); border:1px solid var(--line); padding:1px 5px; border-radius:999px; opacity:.9}
+.brand-tag{display:none; font-size:9px; color:var(--gold); border:1px solid var(--line); padding:1px 5px; border-radius:999px; opacity:.9}
+@media (min-width:1300px){ .brand-tag{display:inline} }
+/* 나가기: 테이블 화면에서 늘 눈에 띄게 */
+.leave-pill{
+  display:inline-flex; align-items:center; gap:4px; flex:0 0 auto; order:-1;
+  font-size:11.5px; font-weight:800; letter-spacing:-.2px; white-space:nowrap; line-height:1;
+  padding:7px 12px 7px 10px; border-radius:999px; color:#fff3ef;
+  background:linear-gradient(180deg,#e0604c,#b33a2c);
+  border:1px solid rgba(255,166,148,.55);
+  box-shadow:0 2px 10px rgba(192,57,43,.38), inset 0 1px 0 rgba(255,255,255,.22);
+  transition:transform .1s, filter .15s;
+}
+.leave-pill[hidden]{display:none}
+.leave-pill .lp-arrow{font-size:13px; line-height:1; opacity:.9}
+.leave-pill:hover{filter:brightness(1.08)}
+.leave-pill:active{transform:scale(.96)}
+body.on-home .leave-pill{display:none}
+@media (min-width:760px){ .leave-pill{font-size:12.5px; padding:8px 14px 8px 11px} }
+@media (max-width:430px){ .brand-name{font-size:13.5px} }
 .my-chips{display:flex; align-items:center; gap:5px; font-size:11px; Color:var(--muted); background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.06); padding:4px 9px; border-radius:999px}
 .my-chips b{color:var(--gold); font-size:12px}
 .tools{display:flex; gap:5px; width:100%; order:3}
@@ -301,28 +319,49 @@ b{font-weight:800}
 .actions{flex:0 0 auto; padding:6px 10px calc(8px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:6px; width:100%; max-width:620px; margin:0 auto;}
 .raise-box{display:flex; flex-direction:column; gap:5px; transition:opacity .2s}
 .raise-box.off{opacity:.4; pointer-events:none}
-.quick{display:grid; grid-template-columns:repeat(3,1fr); gap:5px}
+.quick{display:grid; grid-template-columns:repeat(6,1fr); gap:5px}
 .quick button{
   font-size:11px; font-weight:700; padding:7px 2px; min-height:32px; border-radius:9px;
   background:rgba(255,255,255,.055);
   border:1px solid rgba(255,255,255,.09); color:#d8e6dd;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  transition:background .12s, border-color .12s, color .12s, transform .08s;
 }
 .quick button:active{background:rgba(239,203,131,.2); transform:scale(.98)}
 .quick button[data-q="allin"]{color:#ffe1b8; border-color:rgba(239,203,131,.32)}
+.quick button:disabled{opacity:.4}
+.quick button.on{
+  background:linear-gradient(180deg, rgba(239,203,131,.34), rgba(239,203,131,.15));
+  border-color:rgba(239,203,131,.78); color:#ffeaba;
+  box-shadow:0 0 0 1px rgba(239,203,131,.3) inset, 0 2px 8px rgba(239,203,131,.16);
+}
 @media (min-width:760px){
-  .quick{grid-template-columns:repeat(6,1fr)}
-  .quick button{font-size:12px; padding:8px 4px}
+  .quick button{font-size:12.5px; padding:8px 4px; min-height:34px}
 }
-.slider-row{display:flex; align-items:center; gap:8px}
-.slider-row input[type=range]{
-  flex:1; appearance:none; height:4px; border-radius:3px; background:rgba(255,255,255,.15); outline:none;
+.step-row{display:grid; grid-template-columns:1fr 1fr minmax(78px, 1.3fr) 1fr 1fr; gap:5px; align-items:stretch}
+.step{
+  min-height:34px; border-radius:9px; font-size:12px; font-weight:800; letter-spacing:-.2px;
+  display:flex; align-items:center; justify-content:center;
+  font-variant-numeric:tabular-nums;
+  background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.11); color:#e2eee6;
+  transition:background .12s, border-color .12s, transform .08s;
 }
-.slider-row input[type=range]::-webkit-slider-thumb{
-  appearance:none; width:18px; height:18px; border-radius:50%;
-  background:linear-gradient(160deg,#ffe6ad,#d5a950); border:1px solid #8b6d2c; box-shadow:0 1px 4px rgba(0,0,0,.5);
+.step:active{background:rgba(239,203,131,.22); transform:scale(.97)}
+.step.holding{background:rgba(239,203,131,.26); border-color:rgba(239,203,131,.55); color:#ffeaba}
+.step:disabled{opacity:.32; filter:grayscale(.35)}
+.step-amt{
+  display:flex; align-items:baseline; justify-content:center; gap:3px; padding:0 6px;
+  border-radius:9px;
+  background:linear-gradient(180deg, rgba(239,203,131,.16), rgba(239,203,131,.05));
+  border:1px solid rgba(239,203,131,.3);
 }
-.raise-amt{min-width:52px; text-align:right; font-size:12px; font-weight:800; color:var(--gold); font-variant-numeric:tabular-nums}
+.step-amt b{font-size:15px; font-weight:900; color:var(--gold); letter-spacing:-.4px; font-variant-numeric:tabular-nums; line-height:1.9}
+.step-amt i{font-style:normal; font-size:9.5px; font-weight:700; color:var(--muted)}
+@media (min-width:760px){
+  .step{min-height:40px; font-size:13.5px}
+  .step-amt b{font-size:17px; line-height:2.1}
+  .step-amt i{font-size:10.5px}
+}
 .main-row{display:grid; grid-template-columns:1fr 1.45fr 1fr; gap:7px}
 .act{
   height:44px; border-radius:13px; font-size:13.5px; font-weight:800; letter-spacing:-.2px;
@@ -376,6 +415,7 @@ b{font-weight:800}
 }
 .btn.primary{background:linear-gradient(180deg,#f6d99b,#d5a950); color:#24190a; border-color:#8b6d2c}
 .btn.ghost{background:rgba(255,255,255,.04)}
+.btn.danger{background:linear-gradient(180deg,#e0604c,#b33a2c); color:#fff3ef; border-color:rgba(255,166,148,.5)}
 .btn.wide{width:100%}
 .btn:active{transform:scale(.99)}
 
@@ -488,10 +528,10 @@ b{font-weight:800}
 .modes button{font-size:10px; padding:4px 7px; border-radius:8px; color:#b9cbc0; font-weight:700}
 .modes button.on{background:rgba(239,203,131,.9); color:#241a05}
 .tool i{display:none; font-style:normal; margin-right:2px}
-@media (min-width:760px){ .tool i{display:inline} }
+/* 게임 중 상단 바는 한 줄 유지: 아이콘은 숨겨 글자만 보여 준다 */
 .tools{gap:4px}
 .tool{padding:6px 2px; font-size:9.8px}
-@media (min-width:760px){ .tool{font-size:12px; padding:7px 11px} }
+@media (min-width:760px){ .tool{font-size:12px; padding:7px 10px} }
 
 /* ---------- 방 상태 바 ---------- */
 .roombar{

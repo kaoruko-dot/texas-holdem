@@ -19,6 +19,7 @@
 <div class="app" id="app">
 <div class="main-col">
   <header class="topbar">
+    <button class="leave-pill" id="btnLeave" type="button" aria-label="게임에서 나가기"><span class="lp-arrow" aria-hidden="true">←</span>나가기</button>
     <div class="brand" role="button" tabindex="0" id="btnHome" title="홈으로">
       <span class="brand-mark">♠</span>
       <span class="brand-name">텍사스 홀덤</span>
@@ -83,9 +84,12 @@
         <button type="button" data-q="pot">팟</button>
         <button type="button" data-q="allin">올인</button>
       </div>
-      <div class="slider-row">
-        <input type="range" id="raiseSlider" min="0" max="100" value="0" aria-label="레이즈 금액" />
-        <span class="raise-amt" id="raiseAmt">0</span>
+      <div class="step-row" role="group" aria-label="레이즈 금액 조절">
+        <button class="step" type="button" data-dir="-1" data-mult="5" aria-label="100 칩 줄이기"><span class="step-num">−100</span></button>
+        <button class="step" type="button" data-dir="-1" data-mult="1" aria-label="20 칩 줄이기"><span class="step-num">−20</span></button>
+        <div class="step-amt"><b id="raiseAmt">0</b><i>칩</i></div>
+        <button class="step" type="button" data-dir="1" data-mult="1" aria-label="20 칩 늘리기"><span class="step-num">+20</span></button>
+        <button class="step" type="button" data-dir="1" data-mult="5" aria-label="100 칩 늘리기"><span class="step-num">+100</span></button>
       </div>
     </div>
     <div class="main-row">
@@ -365,6 +369,18 @@
     <p class="result-text">걱정 마세요. 가상 칩은 무료로 다시 받을 수 있어요.</p>
     <div class="sheet-actions">
       <button class="btn primary wide" type="button" id="btnRefill">무료 칩 받기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 나가기 확인 ===== -->
+<div class="modal" id="leaveModal" hidden>
+  <div class="sheet">
+    <div class="sheet-head"><h2>방에서 나갈까요?</h2></div>
+    <p class="sheet-note">나가면 이번 판은 바로 폴드되고 방 목록에서도 빠집니다. 친구에게 받은 초대 코드로 다시 들어올 수 있어요.</p>
+    <div class="sheet-actions">
+      <button class="btn ghost" type="button" id="btnLeaveCancel">계속 하기</button>
+      <button class="btn danger" type="button" id="btnLeaveConfirm">나가기</button>
     </div>
   </div>
 </div>

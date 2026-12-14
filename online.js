@@ -1295,6 +1295,7 @@
 
     $('btnCopyRoom').addEventListener('click', function () { copyText(inviteLink(), '초대 링크를 복사했어요'); });
     $('btnLeaveRoom').addEventListener('click', function () {
+      if (App && App.openLeaveConfirm) { App.openLeaveConfirm(); return; }
       leaveRoom(false);
       toast('방에서 나왔어요');
     });
