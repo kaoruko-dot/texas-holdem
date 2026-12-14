@@ -170,6 +170,9 @@
       var y = 50 + RY * Math.sin(theta);
       s.el.style.left = x.toFixed(2) + '%';
       s.el.style.top = y.toFixed(2) + '%';
+      // 폴드할 때 카드가 중앙(덱) 쪽으로 빠지는 방향
+      s.el.style.setProperty('--fx', ((50 - x) / 50).toFixed(2));
+      s.el.style.setProperty('--fy', ((50 - y) / 50).toFixed(2));
     });
     S.layout = { RX: RX, RY: RY, maxW: maxW, maxH: maxH, W: W, H: Hh };
   }

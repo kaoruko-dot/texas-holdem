@@ -200,8 +200,8 @@ b{font-weight:800}
 .seat.me .card-slot .s{font-size:calc(var(--ccw) * .32)}
 .seat .card-slot .s{font-size:calc(var(--ccw) * .27)}
 .seat.folded .hole{
-  transform:translate(calc(var(--fx,0) * 12px), calc(var(--fy,0) * 12px)) rotate(-9deg) scale(.88);
-  opacity:.22; filter:grayscale(.8) blur(.4px);
+  transform:translate(calc(var(--fx,0) * 46px), calc(var(--fy,0) * 46px)) rotate(-11deg) scale(.82);
+  opacity:.2; filter:grayscale(.85) blur(.5px);
 }
 .seat .hole{transition:transform .42s ease, opacity .42s ease, filter .42s ease}
 .seat .plate{
