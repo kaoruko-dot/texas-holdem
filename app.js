@@ -38,6 +38,10 @@
     matchHands: 10,       // 한 매치 판수 (0 = 무제한)
     matchDone: false,     // 이번 매치 결산까지 끝났는지
     walletApplied: 0,     // 이번 판에서 자산에 이미 반영한 손익 (중복 정산 방지)
+    quick: false,         // ⚡ 빠른 8인 대전 진행 중 (수익만 잔고에 적립)
+    quickBaseWallet: 0,   // 빠른 대전을 시작한 순간의 내 잔고 (W)
+    quickCreditedGain: 0, // 이번 빠른 대전에서 이미 잔고에 적립한 수익
+    quickHands: 10,       // 빠른 대전 판수 (설정이 무제한이어도 한 매치로 진행)
     handBase: null,       // 핸드 시작 시점 칩
     handBaseKey: '',      // 이 기준값이 속한 판(모드·방·핸드번호)
     statsDoneKey: '',
@@ -256,6 +260,7 @@
   function syncWallet(st) {
     st = st || S.table;
     if (!st || !st.seats) return 0;
+    if (S.quick) return syncQuickWallet(st);   // 빠른 대전은 번 만큼만 적립(손해 반영 없음)
     var i = mySeatIdx();
     var me = st.seats[i];
     if (!me || !S.handBase || S.handBase[i] == null) return 0;
@@ -274,6 +279,45 @@
     if (!st || !st.seats) return;
     syncWallet(st);
     paintHome();
+  }
+
+  /* ---------------- ⚡ 빠른 8인 대전 정산 ---------------- */
+  // 규칙: 들어가면 잔고와 상관없이 항상 2,000칩으로 시작하고,
+  //       테이블에서 (2,000칩 - 남은 칩)만큼 잃어도 내 잔고는 그대로, 번 만큼만 적립된다.
+  function resetQuick() {
+    S.quick = false;
+    S.quickBaseWallet = 0;
+    S.quickCreditedGain = 0;
+  }
+
+  // 테이블에 남아 있는 내 칩 — 판 도중 베팅으로 팟에 나간 칩은 뺀, 화면에 보이는 '내 칩'
+  function tableStack(seat) {
+    if (!seat) return 0;
+    return Math.max(0, (seat.chips || 0));
+  }
+
+  // (테이블 칩 - 2,000)이 번 만큼. 이미 적립한 금액(quickCreditedGain)과의 차이만 더하므로
+  // 여러 번 불러도 중복 가산이 없고, 잃은 만큼은 적립분에서만 돌아가 잔고가 W 밑으로 내려가지 않는다.
+  function syncQuickWallet(st) {
+    st = st || S.table;
+    if (!st || !st.seats) return 0;
+    var me = st.seats[mySeatIdx()];
+    if (!me) return 0;
+    var gain = Math.max(0, tableStack(me) - QUICK_STACK);
+    var d = gain - (S.quickCreditedGain || 0);
+    if (!d) return 0;
+    S.quickCreditedGain = gain;
+    walletAdd(d);
+    paintHome();
+    return d;
+  }
+
+  // 빠른 대전을 확정하고 접는다 (이미 적립된 수익은 그대로 남는다)
+  function endQuickSession() {
+    if (!S.quick) return;
+    if (S.table) syncQuickWallet(S.table);
+    flushWallet();
+    resetQuick();
   }
 
   function render() {
@@ -313,9 +357,9 @@
     $('potVal').textContent = money(H.potOf(st));
     var phaseNames = { idle: '대기', preflop: '프리플랍', flop: '플랍', turn: '턴', river: '리버', showdown: '쇼다운', handover: '핸드 종료' };
     var phaseTxt = phaseNames[st.phase] || '';
-    var matchOn = S.mode !== 'online' && S.matchHands > 0 && st.handNo > 0;
+    var matchOn = S.mode !== 'online' && matchLimit() > 0 && st.handNo > 0;
     $('phaseLine').innerHTML = phaseTxt + (matchOn
-      ? '<span class="match-tag">매치 ' + Math.min(st.handNo, S.matchHands) + '/' + S.matchHands + '</span>'
+      ? '<span class="match-tag">매치 ' + Math.min(st.handNo, matchLimit()) + '/' + matchLimit() + '</span>'
       : '');
 
     var comm = $('community');
@@ -862,8 +906,8 @@
   // 로그인: holdem_users/{uid}.chips · 비로그인: localStorage['holdem_chips']
   var WALLET_KEY = 'holdem_chips';
   var WALLET_BACKUP_KEY = 'holdem_chips_backup';   // 로그인 계정용 로컬 백업 { chips, at }
-  var START_CHIPS = 2000;      // 처음 받는 칩
-  var FREE_REFILL = 1000;      // 보유 칩이 0이 됐을 때 무료 리필
+  var START_CHIPS = 2000;      // 신규(처음 한 번) 받는 칩 — 파산해도 자동으로 다시 들어오지 않는다
+  var QUICK_STACK = 2000;      // ⚡ 빠른 8인 대전은 잔고와 상관없이 항상 2,000칩으로 시작
 
   function guestChips() {
     try {
@@ -1149,7 +1193,7 @@
     setText('chipsValue', money(bal));
     setText('chipsTag', u ? '계정' : '연습');
     setText('chipsRecord', rec.wins + '승 ' + Math.max(0, rec.hands - rec.wins) + '패');
-    setText('chipsManageText', bal <= 0 ? '칩 무료 리필' : (u ? '칩 관리' : '계정 연동'));
+    setText('chipsManageText', bal <= 0 ? '칩 얻기' : (u ? '칩 관리' : '계정 연동'));
 
     var inRoom = !!(O && O.room);
     var soloLive = !!(S.table && S.table.handNo > 0 && S.mode !== 'online');
@@ -1162,9 +1206,9 @@
       setText('quickTitle', '이어하기');
       setText('quickSub', S.table.seats.length + '인 테이블 · ' + S.table.handNo + '번째 핸드');
     } else {
-      setText('quickTag', '빠른 시작');
+      setText('quickTag', '손해 없음');
       setText('quickTitle', '빠른 8인 대전');
-      setText('quickSub', S.matchHands > 0 ? ('설정 없이 바로 ' + S.matchHands + '판 매치') : '설정 없이 바로 한 판 시작');
+      setText('quickSub', '2,000칩 시작 · 딴 만큼만 적립');
     }
     setText('soloSub', S.matchHands > 0 ? ('2~8명 AI와 ' + S.matchHands + '판 매치') : '2~8명 AI와 자유롭게 연습');
 
@@ -1212,6 +1256,7 @@
   }
 
   function clearTableForHome() {
+    endQuickSession();          // 빠른 대전이면 수익만 확정하고 접는다
     S.table = null;
     S.mode = 'single';
     S.mySeat = 0;
@@ -1391,16 +1436,36 @@
   }
 
   /* ---------------- 게임 흐름 ---------------- */
-  function startGame() {
+  // opts.quick = true 이면 ⚡ 빠른 8인 대전 (2,000칩 고정 시작 · 수익만 적립)
+  function startGame(opts) {
+    opts = opts || {};
+    var quick = !!opts.quick;
     // 이전 판에서 베팅한 칩까지 자산에 정산하고 새 판을 연다
-    if (S.table && S.table.handNo) { syncWallet(S.table); flushWallet(); }
+    if (S.table && S.table.handNo) {
+      if (S.quick) syncQuickWallet(S.table);
+      else syncWallet(S.table);
+      flushWallet();
+    }
     S.mode = 'single';
     S.mySeat = 0;
     S.actionHandler = null;
-    // 테이블 바이인은 내 보유 칩에서 (설정한 시작 칩까지만)
-    var bal = walletChips();
-    if (bal <= 0) { openRefill(); return; }
-    var buy = Math.min(bal, S.stack > 0 ? S.stack : 2000);
+    var buy;
+    if (quick) {
+      // 잔고와 무관하게 항상 2,000칩 — 0칩이어도 들어갈 수 있다
+      S.quick = true;
+      S.quickBaseWallet = walletChips();
+      S.quickCreditedGain = 0;
+      S.quickHands = S.matchHands > 0 ? S.matchHands : 10;
+      S.count = 8;
+      buy = QUICK_STACK;
+    } else {
+      if (S.quick) { S.table = null; }      // 이전 빠른 대전 테이블은 접는다 (수익은 이미 적립됨)
+      resetQuick();
+      // 테이블 바이인은 내 보유 칩에서 (설정한 시작 칩까지만)
+      var bal = walletChips();
+      if (bal <= 0) { openNeedChips(); return; }
+      buy = Math.min(bal, S.stack > 0 ? S.stack : QUICK_STACK);
+    }
     S.table = H.createTable({ playerCount: S.count, stack: buy, sb: S.sb, bb: S.bb });
     S.table.stack = buy;
     S.table.button = S.count - 1;
@@ -1429,12 +1494,12 @@
     var endWhy = matchEndReason(st);
     if (endWhy) { showMatchEnd(endWhy); return; }
     // 칩이 없는 AI 는 자동 리바이 (무제한 연습에서만 — 매치에서는 파산하면 탈락)
-    if (!(S.matchHands > 0)) {
+    if (!(matchLimit() > 0)) {
       st.seats.forEach(function (s) {
         if (!s.isHuman && s.chips <= 0) s.chips = st.stack || S.stack;
       });
     }
-    if (st.seats[mySeatIdx()].chips <= 0) { openRefill(); return; }
+    if (st.seats[mySeatIdx()].chips <= 0) { openNeedChips(); return; }
     H.newHand(st);
     S.inHand = true;
     S.prevCount = 0;
@@ -1444,11 +1509,14 @@
   }
 
   /* ---------------- 매치(10판) ---------------- */
+  // 이번 판의 매치 판수 — 빠른 대전은 설정이 '무제한'이어도 한 매치(기본 10판)로 친다
+  function matchLimit() { return S.quick ? (S.quickHands || 10) : S.matchHands; }
+
   // '' = 계속, 'hands' = 판수 완료, 'sweep' = 상대 전원 파산, 'bust' = 내 파산
   function matchEndReason(st) {
-    if (!st || S.mode === 'online' || !(S.matchHands > 0)) return '';
+    if (!st || S.mode === 'online' || !(matchLimit() > 0)) return '';
     if (!st.handNo) return '';                     // 아직 첫 핸드 전
-    if (st.handNo >= S.matchHands) return 'hands';
+    if (st.handNo >= matchLimit()) return 'hands';
     var me = st.seats[mySeatIdx()];
     if (me && (me.chips || 0) <= 0) return 'bust';
     var alive = st.seats.filter(function (s, i) { return i !== mySeatIdx() && (s.chips || 0) > 0; });
@@ -1479,8 +1547,8 @@
     var rows = matchStandings(st);
     var meRow = rows.filter(function (r) { return r.me; })[0] || null;
     var champ = rows[0] || null;
-    var hands = Math.min(st.handNo || 0, S.matchHands || st.handNo || 0);
-    setText('matchTitle', S.matchHands + '판 매치 결과');
+    var hands = Math.min(st.handNo || 0, matchLimit() || st.handNo || 0);
+    setText('matchTitle', matchLimit() + '판 매치 결과');
     setText('matchSub', {
       hands: hands + '판을 모두 마쳤어요',
       sweep: '상대를 모두 물리쳤어요',
@@ -1518,7 +1586,7 @@
         netTxt(meRow.net) + '칩</b> · <b>' + meRow.wins + '승</b>';
     }
     var again = $('btnMatchAgain');
-    if (again) again.textContent = S.matchHands > 0 ? ('다시 ' + S.matchHands + '판 하기') : '한 판 더 하기';
+    if (again) again.textContent = matchLimit() > 0 ? ('다시 ' + matchLimit() + '판 하기') : '한 판 더 하기';
     openModal('matchModal');
   }
 
@@ -1651,16 +1719,18 @@
     var nb = $('btnNextHand');
     if (nb) {
       var broke = S.mode !== 'online' && st.seats[mySeatIdx()] && st.seats[mySeatIdx()].chips <= 0;
-      var lastOfMatch = S.mode !== 'online' && S.matchHands > 0 && st.handNo >= S.matchHands;
+      var lastOfMatch = S.mode !== 'online' && matchLimit() > 0 && st.handNo >= matchLimit();
       nb.disabled = false;
-      nb.textContent = lastOfMatch ? '최종 결과 보기' : (broke ? '무료 칩 받고 계속하기' : '다음 핸드');
+      nb.textContent = lastOfMatch ? '최종 결과 보기'
+        : (broke && S.quick ? '파산 · 결과 보기' : (broke ? '칩 얻으러 가기' : '다음 핸드'));
     }
     var hold = $('resultHold');
     if (hold) {
       hold.hidden = S.mode === 'online';
-      hold.textContent = (S.matchHands > 0 && st.handNo >= S.matchHands)
+      hold.textContent = (matchLimit() > 0 && st.handNo >= matchLimit())
         ? '매치 마지막 판이에요 · 최종 결과를 확인해 보세요'
-        : '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요';
+        : (S.quick ? '빠른 대전 · 번 만큼만 내 잔고에 적립돼요'
+          : '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요');
     }
   }
 
@@ -2006,8 +2076,20 @@
     }
   }
 
-  function openRefill() {
+  // 보유 칩이 없을 때 — 무료 리필은 없다. 쿠폰이나 빠른 8인 대전으로 칩을 벌게 안내한다
+  function openNeedChips() {
     openModal('refillModal');
+  }
+  function openRefill() { openNeedChips(); }      // 예전 이름 호환
+
+  // 칩 부족 안내 → ⚡ 빠른 8인 대전으로 바로 (0칩이어도 2,000칩으로 시작)
+  function goQuickFromNeedChips() {
+    closeModal('refillModal');
+    var O = onlineState();
+    if (O && O.room && window.Online) window.Online.leaveRoom(false);
+    clearTableForHome();
+    openHome();
+    startGame({ quick: true });
   }
 
   /* ---------------- 튜토리얼 ---------------- */
@@ -2025,7 +2107,7 @@
           '<div class="demo"><div class="demo-cap">내 카드 2장 + 보드 5장</div>' +
           '<div class="demo-row">' + mcCard('A', '♠') + mcCard('K', '♠') + '<span class="arrow">+</span>' + mcCard('Q', '♠') + mcCard('J', '♠') + mcCard('10', '♠') + mcCard('2', '♦') + mcCard('3', '♣') + '</div>' +
           '<div class="demo-cap">→ 골드 테두리 5장이 내 최고 조합: <b style="color:#efcb83">로열 스트레이트 플러시</b></div></div>' +
-          '<p style="color:#93a89c">실제 돈은 쓰지 않아요. 전부 가상 칩으로만 놀고, 칩이 0이 되면 무료로 다시 받을 수 있어요.</p>';
+          '<p style="color:#93a89c">실제 돈은 쓰지 않아요. 전부 가상 칩으로만 놀고, 파산하면 자동으로 채워지지 않아요. 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어오면 다시 시작할 수 있어요.</p>';
       }
     },
     {
@@ -2096,7 +2178,7 @@
       title: '⑦ 준비 완료!',
       html: function () {
         return '<p>이제 시작해 볼까요? 처음엔 <b>6명 테이블</b>이 연습하기 좋아요. 설정에서 최대 8명까지 늘릴 수 있습니다.</p>' +
-          '<ul><li>내 차례가 되면 아래 버튼이 켜져요.</li><li>레이즈는 <b>½팟 · 팟</b> 프리셋으로 크게 잡고 <b>− · +</b> 버튼으로 맞춰요.</li><li>칩이 0이 되면 무료로 다시 받을 수 있어요.</li></ul>' +
+          '<ul><li>내 차례가 되면 아래 버튼이 켜져요.</li><li>레이즈는 <b>½팟 · 팟</b> 프리셋으로 크게 잡고 <b>− · +</b> 버튼으로 맞춰요.</li><li>파산하면 칩이 자동으로 들어오지 않아요. 쿠폰이나 ⚡ 빠른 8인 대전으로 칩을 마련해요.</li></ul>' +
           '<div class="demo"><div class="demo-row">' + mcCard('A', '♠') + mcCard('A', '♥') + '<span class="arrow">+</span>' + mcCard('A', '♦') + mcCard('K', '♣') + mcCard('9', '♠') + '<span class="arrow">=</span><b style="color:#efcb83;font-size:11px">트리플</b></div></div>';
       }
     }
@@ -2183,10 +2265,10 @@
     $('btnHome').addEventListener('keydown', function (e) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openHome(); }
     });
-    // 홈: AI와 연습모드 (인원·칩 설정)
+    // 홈: AI와 연습모드 (인원·칩 설정) — 내 보유 칩을 걸고 승패가 그대로 반영된다
     $('homeSolo').addEventListener('click', function () {
       closeHome();
-      if (S.table && S.table.handNo > 0 && S.mode !== 'online') { render(); return; }
+      if (S.table && S.table.handNo > 0 && S.mode !== 'online' && !S.quick) { render(); return; }
       openSettings('게임 설정');
       syncSegs();
     });
@@ -2194,7 +2276,7 @@
     $('homeOnline').addEventListener('click', function () { openOnlineLobby('create'); });
     // 홈: 코드로 방 입장
     $('homeJoin').addEventListener('click', function () { openOnlineLobby('join'); });
-    // 홈: 빠른 8인 대전 / 이어하기
+    // 홈: 빠른 8인 대전 (2,000칩 고정 시작 · 수익만 적립) / 이어하기
     $('homeQuick').addEventListener('click', function () {
       var O = onlineState();
       if (O && O.room) {
@@ -2205,18 +2287,11 @@
       }
       closeHome();
       if (S.table && S.table.handNo > 0 && S.mode !== 'online') { render(); return; }
-      S.count = 8; syncSegs(); saveSettings(); startGame();
+      S.count = 8; syncSegs(); saveSettings(); startGame({ quick: true });
     });
-    // 홈: 칩 관리 / 무료 리필 / 계정 연동
+    // 홈: 칩 관리 / 칩 얻기 / 계정 연동
     $('chipsManage').addEventListener('click', function () {
-      var O = onlineState();
-      if (walletChips() <= 0) {
-        if (O && O.user && window.Online && window.Online.refill) { window.Online.refill(); return; }
-        walletAdd(FREE_REFILL);
-        paintHome();
-        toast('무료 칩 ' + money(FREE_REFILL) + '을 받았어요!');
-        return;
-      }
+      if (walletChips() <= 0) { openNeedChips(); return; }
       if (window.Online) window.Online.openAccount();
       else toast('계정 기능을 불러오지 못했어요.');
     });
@@ -2485,9 +2560,11 @@
     var mAgain = $('btnMatchAgain');
     if (mAgain) {
       mAgain.addEventListener('click', function () {
+        // 빠른 대전은 같은 규칙(2,000칩 시작 · 수익만 적립)으로 새 매치를 연다
+        var wasQuick = S.quick;
         closeModal('matchModal');
         S.matchDone = false;
-        startGame();
+        startGame({ quick: wasQuick });
       });
     }
     var matchHome = $('btnMatchHome');
@@ -2498,15 +2575,21 @@
         openHome();
       });
     }
-    $('btnRefill').addEventListener('click', function () {
-      if (S.mode === 'online' && S.onlineRefill) { S.onlineRefill(); closeModal('refillModal'); return; }
-      var next = walletAdd(FREE_REFILL);                  // 보유 칩(자산)에 무료 리필
-      if (S.table && S.table.seats[mySeatIdx()]) S.table.seats[mySeatIdx()].chips = next;
-      closeModal('refillModal');
-      if (S.table) render();
-      toast('무료 칩 ' + money(FREE_REFILL) + '을 받았어요!');
-      if (S.table && (S.table.phase === 'showdown' || S.table.phase === 'handover' || !S.table.handNo)) newHand();
-    });
+    // 칩 부족 안내 — 리필 버튼은 없다. ⚡ 빠른 8인 대전 / 🎟 쿠폰으로만 칩을 얻는다
+    var goQuick = $('btnGoQuick');
+    if (goQuick) goQuick.addEventListener('click', goQuickFromNeedChips);
+    var goCoupon = $('btnGoCoupon');
+    if (goCoupon) {
+      goCoupon.addEventListener('click', function () {
+        closeModal('refillModal');
+        openHome();
+        openCoupons();
+      });
+    }
+    var goHome = $('btnGoHome');
+    if (goHome) {
+      goHome.addEventListener('click', function () { closeModal('refillModal'); openHome(); });
+    }
 
     window.addEventListener('resize', function () { positionSeats(); });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { positionSeats(); });
@@ -2577,6 +2660,8 @@
       matchStandings: function () { return S.table ? matchStandings(S.table) : []; },
       matchEndReason: function () { return S.table ? matchEndReason(S.table) : ''; },
       startGame: startGame, newHand: newHand, openSettings: openSettings, openRefill: openRefill,
+      openNeedChips: openNeedChips, goQuick: goQuickFromNeedChips, matchLimit: matchLimit,
+      quickInfo: function () { return { quick: S.quick, base: S.quickBaseWallet, credited: S.quickCreditedGain, hands: S.quickHands }; },
       renderAnalysis: renderAnalysis, closeAnalysis: closeAnalysis,
       openHome: openHome, closeHome: closeHome, paintHome: paintHome,
       openQr: openQr,

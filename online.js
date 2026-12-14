@@ -145,7 +145,7 @@
     O.uid = u.uid;
     if (!O.backend) O.backend = new FirestoreBackend();
     var nickname = nickFromEmail(u.email);
-    O.profile = { nickname: nickname, chips: 10000, handsPlayed: 0, handsWon: 0, refills: 0 };
+    O.profile = { nickname: nickname, chips: 2000, handsPlayed: 0, handsWon: 0, refills: 0 };
     if (MOCK || O.db) startLobbyWatch();
     if (O.pendingJoin) {
       var wanted = O.pendingJoin;
@@ -179,7 +179,7 @@
         var data = snap.data() || {};
         // 아직 서버에 닿지 않은 내 칩이 있으면 스냅샷의 예전 값으로 되돌리지 않는다
         if (O.chipsDirty || O.pendingChips != null) delete data.chips;
-        O.profile = Object.assign({ nickname: nickname, chips: (O.profile && O.profile.chips) || 10000 }, data);
+        O.profile = Object.assign({ nickname: nickname, chips: (O.profile && typeof O.profile.chips === 'number') ? O.profile.chips : 2000 }, data);
         paintAccount();
       }, function () { /* 권한 없음 → 로컬 값 유지 */ });
     } catch (e) { /* ignore */ }
@@ -646,12 +646,10 @@
     joinRoom(c);
   }
 
+  // 무료 리필은 없어졌다 — 칩은 쿠폰이나 ⚡ 빠른 8인 대전으로만 벌어온다
   function refill() {
-    if (!O.user || !O.profile) { openAccount(); return; }
-    if ((O.profile.chips || 0) > 0) { openAccount(); return; }
-    saveProfile({ chips: 1000, refills: (O.profile.refills || 0) + 1 });
-    toast('무료 칩 1,000을 받았어요');
-    if (App && App.paintHome) App.paintHome();
+    if (App && App.openNeedChips) { App.openNeedChips(); return; }
+    if (App && App.openCoupons) App.openCoupons();
   }
 
   /* ================= 방 만들기 / 입장 / 나가기 ================= */
@@ -668,7 +666,7 @@
     var maxPlayers = O.newRoomCount || 8;
     var sb = O.newRoomSb || 10;
     var stack = 2000;
-    if ((O.profile.chips || 0) <= 0) { O.error = '가진 칩이 없어요. 계정에서 무료 칩을 먼저 받아 주세요.'; paintOnline(); return; }
+    if ((O.profile.chips || 0) <= 0) { O.error = '보유 칩이 없어요. 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어온 뒤 다시 시도해 주세요.'; paintOnline(); return; }
     var myChips = Math.min(O.profile.chips || stack, stack);
     var wantNearby = O.newRoomNearby !== false;
     O.busy = true; O.error = ''; paintOnline();
@@ -716,7 +714,7 @@
     var el = $('joinCode');
     var code = String(codeArg || (el && el.value) || '').trim().toUpperCase();
     if (code.length !== 6) { O.error = '방 코드는 6자리예요.'; paintOnline(); return; }
-    if ((O.profile && O.profile.chips || 0) <= 0) { O.error = '가진 칩이 없어요. 계정에서 무료 칩을 먼저 받아 주세요.'; paintOnline(); return; }
+    if ((O.profile && O.profile.chips || 0) <= 0) { O.error = '보유 칩이 없어요. 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어온 뒤 다시 시도해 주세요.'; paintOnline(); return; }
     O.busy = true; O.error = ''; paintOnline();
     O.roomId = code;
     O.backend.join(roomPath(), { uid: O.uid, name: nick(), chips: Math.min(O.profile.chips || 2000, 2000), isBot: false })
@@ -935,14 +933,7 @@
     App.setTable(O.engine);
     App.setActionHandler(hostLocalAction);
     App.setNextHandHandler(startNextHand);
-    App.setOnlineRefill(function () {
-      if (!O.profile) return;
-      var next = (App.walletAdd ? App.walletAdd(1000) : 0);
-      saveProfile({ refills: (O.profile.refills || 0) + 1 });
-      O.engine.seats[O.mySeat].chips = Math.min(next > 0 ? next : 1000, O.room.stack);
-      renderHost(); writePublic();
-      toast('무료 칩 1,000을 받았어요. 다음 핸드부터 적용돼요.');
-    });
+    App.setOnlineRefill(null);          // 무료 리필 없음 — 칩이 0이면 그 방에서는 파산 종료
     $('roomBar').hidden = false;
     updateRoomBar();
     App.setModeUI('online');
@@ -959,9 +950,9 @@
     O.resultPendingAt = 0;
     O.stallKey = '';
     O.lastPending = '';
-    // 칩이 0인 좌석은 리바이
+    // 칩이 0인 AI 좌석만 리바이 — 사람은 파산한 채로 두고 자동 리필하지 않는다
     st.seats.forEach(function (s, i) {
-      if (s.chips <= 0) { s.chips = O.room.stack; s.rebought = true; }
+      if ((s.chips || 0) <= 0 && s.isBot) { s.chips = O.room.stack; s.rebought = true; }
     });
     H.newHand(st);
     O.sentHand = -1;
@@ -1525,7 +1516,7 @@
         '<div class="stat-row"><div class="stat"><b>' + money(p ? p.chips : 0) + '</b><span>보유 칩</span></div>' +
         '<div class="stat"><b>' + (p && p.handsPlayed || 0) + '</b><span>플레이</span></div>' +
         '<div class="stat"><b>' + (p && p.handsWon || 0) + '</b><span>우승</span></div></div>' +
-        ((p && p.chips <= 0) ? '<button class="btn primary block" data-act="refill">무료 칩 1,000 받기' + ((p.refills || 0) ? ' (리필 ' + p.refills + '회)' : '') + '</button>' : '') +
+        ((p && p.chips <= 0) ? '<div class="warn">보유 칩이 0이에요. 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어온 뒤 다시 시작해 주세요.</div>' : '') +
         '<div class="field-mini">닉네임 <span style="color:#8ea396">방·테이블에서 이 이름으로 보여요</span></div>' +
         '<div class="row"><input class="input" id="nickInput" maxlength="12" value="' + esc(p ? p.nickname : nick()) + '">' +
         '<button class="btn ghost" data-act="save-nick">저장</button></div>' +
@@ -1895,10 +1886,9 @@
         return;
       }
       if (act === 'refill') {
-        saveProfile({ chips: ((O.profile && O.profile.chips) || 0) + 1000, refills: ((O.profile && O.profile.refills) || 0) + 1 });
-        toast('무료 칩 1,000을 받았어요');
-        renderAuthBody();
-        if (App && App.paintHome) App.paintHome();
+        // 무료 리필 없음 — 쿠폰·빠른 대전 안내로만 보낸다
+        App.closeModal('authModal');
+        if (App && App.openNeedChips) App.openNeedChips();
         return;
       }
       if (act === 'save-nick') {

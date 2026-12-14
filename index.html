@@ -305,7 +305,7 @@
         <button type="button" data-v="fast">빠르게</button>
       </div>
     </div>
-    <p class="sheet-note">가상 칩으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 칩이 0이 되면 언제든 무료로 다시 받을 수 있어요.</p>
+    <p class="sheet-note">가상 칩으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 파산하면 칩이 자동으로 채워지지 않아요 — 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어오세요.</p>
     <div class="sheet-actions">
       <button class="btn ghost" type="button" id="btnOpenGuide">튜토리얼 보기</button>
       <button class="btn primary" type="button" id="btnStart">게임 시작</button>
@@ -416,13 +416,15 @@
   </div>
 </div>
 
-<!-- ===== 칩 리필 ===== -->
+<!-- ===== 칩 부족 안내 (무료 리필 없음) ===== -->
 <div class="modal" id="refillModal" hidden>
   <div class="sheet result">
-    <h2>칩이 모두 떨어졌어요</h2>
-    <p class="result-text">걱정 마세요. 가상 칩은 무료로 다시 받을 수 있어요.</p>
+    <h2>보유 칩이 부족해요!</h2>
+    <p class="result-text">파산하면 칩이 자동으로 채워지지 않아요.<br>쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어오세요.</p>
     <div class="sheet-actions">
-      <button class="btn primary wide" type="button" id="btnRefill">무료 칩 받기</button>
+      <button class="btn primary wide" type="button" id="btnGoQuick">⚡ 빠른 8인 대전</button>
+      <button class="btn ghost wide" type="button" id="btnGoCoupon">🎟 쿠폰 입력</button>
+      <button class="btn ghost wide" type="button" id="btnGoHome">홈으로</button>
     </div>
   </div>
 </div>
