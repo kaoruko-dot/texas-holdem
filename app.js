@@ -36,6 +36,8 @@
     pendingStart: false,
     stats: {},            // 좌석별 { wins, hands, delta }
     handBase: null,       // 핸드 시작 시점 칩
+    handBaseKey: '',      // 이 기준값이 속한 판(모드·방·핸드번호)
+    statsDoneKey: '',
     statsHand: 0,
     lastTotalBet: [],
     potFlewFor: 0,
@@ -100,6 +102,10 @@
       el.dataset.card = H.cardId(card);
     }
     if (opts.hl) el.classList.add('hl');
+    if (opts.strong) {
+      el.classList.add('strong');
+      if (opts.tier) el.dataset.tier = String(opts.tier);
+    }
     if (opts.flip != null) {
       el.classList.add('revealing');
       el.style.setProperty('--flip-delay', Math.max(0, opts.flip) + 'ms');
@@ -125,6 +131,14 @@
     };
   }
 
+  // 아바타 글자 — 각자 닉네임의 첫 글자 (한글·이모지 모두 안전하게)
+  function avatarChar(name) {
+    var s = String(name == null ? '' : name).trim();
+    if (!s) return '?';
+    var ch = Array.from(s)[0] || '?';
+    return ch.toUpperCase();
+  }
+
   function buildSeats() {
     var wrap = $('seats');
     wrap.innerHTML = '';
@@ -141,7 +155,7 @@
       var plate = document.createElement('div'); plate.className = 'plate';
       var turn = document.createElement('i'); turn.className = 'turnbar';
       var wait = document.createElement('span'); wait.className = 'waittime';
-      var av = document.createElement('div'); av.className = 'avatar'; av.textContent = seat.isHuman ? '나' : seat.name.slice(0, 1);
+      var av = document.createElement('div'); av.className = 'avatar'; av.textContent = avatarChar(seat.name);
       var meta = document.createElement('div'); meta.className = 'meta';
       var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = seat.name;
       var ch = document.createElement('div'); ch.className = 'ch'; ch.textContent = money(seat.chips);
@@ -196,14 +210,23 @@
     return { hand: h, set: set };
   }
 
+  // 내 패가 강조할 만큼 좋은지 (프리플랍 프리미엄 · 트리플 이상 메이드)
+  function strongInfo(best) {
+    var st = S.table;
+    var me = st && st.seats[mySeatIdx()];
+    if (!st || !me || !me.cards || me.cards.length < 2 || me.folded) return null;
+    try { return H.strongHand(me.cards, st.community, best ? best.hand : null); } catch (e) { return null; }
+  }
+
   function dealOrder(st, i) {
     var n = st.seats.length;
     var sb = (typeof st.sbIdx === 'number') ? st.sbIdx : 0;
     return ((i - sb + n) % n);
   }
 
-  function recordStats(st) {
-    if (!st.results || !S.handBase || S.statsDone === st.handNo) return;
+  function recordStats(st, hkey) {
+    if (!st.results || !S.handBase || S.statsDoneKey === hkey) return;
+    S.statsDoneKey = hkey;
     S.statsDone = st.handNo;
     var winners = {};
     (st.results.winners || []).forEach(function (w) { winners[w.i] = 1; });
@@ -213,6 +236,27 @@
       e.delta += (s.chips || 0) - (S.handBase[i] == null ? s.chips : S.handBase[i]);
       if (winners[i]) e.wins += 1;
     });
+    settleWallet(st);
+  }
+
+  // 모드·방·핸드 번호로 한 판을 구분 (방을 옮겨도 정산이 섞이지 않게)
+  function handKey(st) {
+    var O = onlineState();
+    var room = (S.mode === 'online' && O && O.roomId) ? String(O.roomId) : '';
+    return S.mode + ':' + room + ':' + (st.handNo || 0);
+  }
+
+  // 이번 판에서 얻거나 잃은 만큼을 내 보유 칩(자산)에 반영한다
+  function settleWallet(st) {
+    var i = mySeatIdx();
+    var me = st.seats[i];
+    if (!me) return;
+    var base = S.handBase[i];
+    if (base == null) return;
+    var net = (me.chips || 0) - base;
+    if (!net) { paintHome(); return; }
+    var next = walletAdd(net);
+    paintHome();
   }
 
   function render() {
@@ -224,15 +268,24 @@
       positionSeats();
     }
     var best = bestFive();
+    var strong = strongInfo(best);
+    var strongOnBoard = false;
+    if (strong && best && best.hand.cat >= 1) {
+      var meS = st.seats[mySeatIdx()];
+      var usesHole = (meS.cards || []).some(function (c) { return best.set[H.cardId(c)]; });
+      strongOnBoard = !usesHole;      // 보드만으로 완성된 패 → 보드 카드를 강조
+    }
 
     // 새 핸드: 통계 기본값(블라인드 내기 전 칩)과 칩 애니메이션 기준점
-    if (S.statsHand !== st.handNo) {
+    var hkey = handKey(st);
+    if (S.handBaseKey !== hkey) {
+      S.handBaseKey = hkey;
       S.statsHand = st.handNo;
       S.handBase = st.seats.map(function (s) { return (s.chips || 0) + (s.totalBet || 0); });
       S.lastTotalBet = st.seats.map(function () { return 0; });
       S.potFlewFor = 0;
     }
-    if (st.phase === 'showdown' || st.phase === 'handover') recordStats(st);
+    if (st.phase === 'showdown' || st.phase === 'handover') recordStats(st, hkey);
 
     // 내 칩
     $('myChips').innerHTML = '<span>내 칩</span><b>' + money(st.seats[mySeatIdx()].chips) + '</b>';
@@ -253,6 +306,7 @@
         if (c) {
           var fresh = !sameHand || k >= prevCount;
           var opts = { hl: !!(best && best.set[H.cardId(c)]) };
+          if (strongOnBoard && opts.hl && strong) { opts.strong = true; opts.tier = strong.tier; }
           if (fresh && S.anim) opts.flip = Math.round((k - (sameHand ? prevCount : 0)) * 120 * (S.tempo || 1));
           comm.appendChild(cardEl(c, opts));
         } else {
@@ -270,7 +324,12 @@
         var c = st.community[idx];
         if (!c) return;
         var el = slot.classList.contains('card') ? slot : slot.querySelector('.card');
-        if (el) el.classList.toggle('hl', !!(best && best.set[H.cardId(c)]));
+        if (!el) return;
+        var inSet = !!(best && best.set[H.cardId(c)]);
+        el.classList.toggle('hl', inSet);
+        var hot = !!(inSet && strongOnBoard);
+        el.classList.toggle('strong', hot);
+        if (hot && strong) el.dataset.tier = String(strong.tier);
       });
     }
 
@@ -303,7 +362,8 @@
 
       var showFace = i === mySeatIdx() || seat.revealed;
       var seenKey = i + '|' + st.handNo;
-      var holeSig = st.handNo + '|' + seat.cards.map(function (c) { return showFace ? H.cardId(c) : 'x'; }).join('') + '|' + (showFace ? 'f' : 'b') + '|' + (best && i === mySeatIdx() ? best.hand.cat : '');
+      var myStrong = (i === mySeatIdx() && strong) ? strong : null;
+      var holeSig = st.handNo + '|' + seat.cards.map(function (c) { return showFace ? H.cardId(c) : 'x'; }).join('') + '|' + (showFace ? 'f' : 'b') + '|' + (best && i === mySeatIdx() ? best.hand.cat : '') + '|' + (myStrong ? myStrong.tier + (strongOnBoard ? 'b' : 'h') : 0);
       if (ref.hole.dataset.sig !== holeSig) {
         ref.hole.innerHTML = '';
         var firstDeal = S.dealtSeats[i] !== st.handNo && seat.cards.length > 0;
@@ -312,6 +372,10 @@
         seat.cards.forEach(function (c, k) {
           var hl = i === mySeatIdx() && best && best.set[H.cardId(c)];
           var o = { hl: hl };
+          // 좋은 패 강조: 내 홀카드(베스트 5장에 쓰인 장)에 금빛 발광
+          if (myStrong && !strongOnBoard && (!best || best.hand.cat < 1 || best.set[H.cardId(c)])) {
+            o.strong = true; o.tier = myStrong.tier;
+          }
           var tp = (S.tempo || 1);
           if (S.anim && firstDeal) {
             var delay = Math.round((order * 85 + k * 40) * tp);
@@ -363,7 +427,7 @@
     }
 
     renderActions();
-    updateHelper(best);
+    updateHelper(best, strong);
     renderAnalysis(best);
     updateCountdown();
   }
@@ -478,17 +542,37 @@
   }
 
   /* ---------------- 도우미 ---------------- */
-  function updateHelper(best) {
+  function updateHelper(best, strong) {
     var st = S.table;
     var me = st.seats[mySeatIdx()];
     var handEl = $('helperHand'), hintEl = $('helperHint'), bar = $('strengthBar'), val = $('strengthVal');
+    var badge = $('helperStrong');
     if (!st.handNo || !me.cards.length) {
       handEl.textContent = '—'; hintEl.textContent = '게임을 시작하면 내 족보와 추천 액션을 알려드려요.';
       bar.style.width = '0%'; val.textContent = '—';
+      if (badge) badge.hidden = true;
       return;
     }
     if (best) handEl.textContent = H.describe(best.hand);
     else handEl.textContent = me.cards.map(function (c) { return H.rankLabel(c.r) + H.SUIT_SYMBOL[c.s]; }).join(' ') + ' (프리플랍)';
+
+    // 좋은 패 배지 — 티어가 바뀔 때만 팝 애니메이션을 다시 튼다
+    if (badge) {
+      if (strong && !me.folded) {
+        var label = '🔥 ' + strong.tag + '!';
+        if (badge.hidden || badge.dataset.tier !== String(strong.tier) || badge.textContent !== label) {
+          badge.hidden = false;
+          badge.dataset.tier = String(strong.tier);
+          badge.textContent = label;
+          badge.classList.remove('pop');
+          void badge.offsetWidth;
+          badge.classList.add('pop');
+        }
+      } else if (!badge.hidden) {
+        badge.hidden = true;
+        badge.dataset.tier = '';
+      }
+    }
 
     var liveOpp = st.seats.filter(function (s) { return s.i !== mySeatIdx() && !s.folded; }).length;
     var sig = [st.handNo, st.community.map(H.cardId).join(''), st.seats.map(function (s) { return s.folded ? 1 : 0; }).join(''), me.cards.map(H.cardId).join('')].join('|');
@@ -747,11 +831,129 @@
 
   function myChipBalance() {
     var O = onlineState();
-    if (O && O.user && O.profile) return O.profile.chips || 0;
-    var st = S.table;
-    var me = st && st.seats && st.seats[mySeatIdx()];
-    if (me) return me.chips || 0;
-    return S.stack || 0;
+    if (O && O.user && O.profile) return Math.max(0, O.profile.chips || 0);
+    return guestChips();
+  }
+
+  /* ---------------- 내 칩 자산 (지갑) ---------------- */
+  // 로그인: holdem_users/{uid}.chips · 비로그인: localStorage['holdem_chips']
+  var WALLET_KEY = 'holdem_chips';
+  var START_CHIPS = 2000;      // 처음 받는 칩
+  var FREE_REFILL = 1000;      // 보유 칩이 0이 됐을 때 무료 리필
+
+  function guestChips() {
+    try {
+      var v = localStorage.getItem(WALLET_KEY);
+      if (v == null || v === '' || !isFinite(Number(v))) return START_CHIPS;
+      return Math.max(0, Math.floor(Number(v)));
+    } catch (e) { return START_CHIPS; }
+  }
+
+  function walletChips() {
+    var O = onlineState();
+    if (O && O.user && O.profile) return Math.max(0, Math.floor(O.profile.chips || 0));
+    return guestChips();
+  }
+
+  function walletSet(n) {
+    n = Math.max(0, Math.floor(Number(n) || 0));
+    var O = onlineState();
+    if (O && O.user && O.profile) {
+      if (Math.floor(O.profile.chips || 0) !== n) {
+        O.profile.chips = n;
+        if (window.Online && window.Online.saveProfile) window.Online.saveProfile({ chips: n });
+      }
+      return n;
+    }
+    try { localStorage.setItem(WALLET_KEY, String(n)); } catch (e) { /* ignore */ }
+    return n;
+  }
+
+  function walletAdd(delta) {
+    if (!delta || !isFinite(delta)) return walletChips();
+    return walletSet(walletChips() + Math.round(delta));
+  }
+
+  /* ---------------- 쿠폰 ---------------- */
+  // 사용할 수 있는 쿠폰 코드 — 대소문자·공백은 무시한다
+  var COUPONS = {
+    'WELCOME': 2000,
+    'CHUNSAM777': 5000,
+    'LUCKY2026': 3000,
+    'HOLDEM10000': 10000
+  };
+  var USED_COUPON_KEY = 'holdem_used_coupons';
+
+  function usedCoupons() {
+    var O = onlineState();
+    if (O && O.user && O.profile) {
+      var list = O.profile.usedCoupons || O.profile.used_coupons || [];
+      return Array.isArray(list) ? list.slice() : [];
+    }
+    try {
+      var v = JSON.parse(localStorage.getItem(USED_COUPON_KEY) || '[]');
+      return Array.isArray(v) ? v : [];
+    } catch (e) { return []; }
+  }
+
+  function addUsedCoupon(code) {
+    var list = usedCoupons();
+    if (list.indexOf(code) < 0) list.push(code);
+    var O = onlineState();
+    if (O && O.user && O.profile) {
+      O.profile.usedCoupons = list;
+      if (window.Online && window.Online.saveProfile) window.Online.saveProfile({ usedCoupons: list });
+    } else {
+      try { localStorage.setItem(USED_COUPON_KEY, JSON.stringify(list)); } catch (e) { /* ignore */ }
+    }
+    return list;
+  }
+
+  function normalizeCoupon(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, '').toUpperCase();
+  }
+
+  // 쿠폰 사용 — { ok, msg, amount, balance }
+  function useCoupon(raw) {
+    var code = normalizeCoupon(raw);
+    if (!code) return { ok: false, msg: '쿠폰 코드를 입력해 주세요.' };
+    if (!Object.prototype.hasOwnProperty.call(COUPONS, code)) {
+      return { ok: false, msg: '사용할 수 없는 쿠폰이에요. 코드를 다시 확인해 주세요.' };
+    }
+    if (usedCoupons().indexOf(code) >= 0) return { ok: false, msg: '이미 사용한 쿠폰이에요. 한 쿠폰은 한 번만 쓸 수 있어요.' };
+    var amount = COUPONS[code];
+    addUsedCoupon(code);
+    var next = walletAdd(amount);
+    // 게임 중이면 테이블 위 내 칩에도 같이 반영
+    if (S.table && S.mode !== 'online' && S.table.seats[mySeatIdx()]) {
+      S.table.seats[mySeatIdx()].chips = (S.table.seats[mySeatIdx()].chips || 0) + amount;
+      if (S.table.handNo > 0) render();
+    }
+    paintHome();
+    return { ok: true, amount: amount, code: code, balance: next, msg: '🎉 ' + money(amount) + ' 칩을 받았어요!' };
+  }
+
+  function paintCouponBox() {
+    setText('couponBalance', money(walletChips()));
+    var list = usedCoupons();
+    var box = $('couponUsed');
+    if (box) {
+      box.innerHTML = list.length
+        ? list.map(function (c) { return '<span class="cp-chip">' + esc(c) + '</span>'; }).join('')
+        : '<span class="cp-none">아직 사용한 쿠폰이 없어요</span>';
+    }
+    var dot = $('couponDot');
+    if (dot) dot.hidden = list.length > 0;
+  }
+
+  function openCoupons() {
+    paintCouponBox();
+    var msg = $('couponMsg');
+    if (msg) { msg.textContent = ''; msg.className = 'coupon-msg'; }
+    var input = $('couponCode');
+    if (input) input.value = '';
+    openModal('couponModal');
+    setTimeout(function () { var el = $('couponCode'); if (el && !isWide()) el.focus(); }, 80);
   }
 
   function myRecord() {
@@ -868,7 +1070,7 @@
     var p = O && O.profile;
     var nick = u ? ((p && p.nickname) || '나') : '';
     setText('homeNickName', u ? nick : '로그인');
-    setText('homeNickAv', u ? String(nick).slice(0, 1).toUpperCase() : '?');
+    setText('homeNickAv', u ? avatarChar(nick) : '?');
     var chip = $('homeNick');
     if (chip) chip.classList.toggle('on', !!u);
     var live = !!(u && O.sdk === 'ready');
@@ -882,7 +1084,7 @@
     setText('chipsValue', money(bal));
     setText('chipsTag', u ? '계정' : '연습');
     setText('chipsRecord', rec.wins + '승 ' + Math.max(0, rec.hands - rec.wins) + '패');
-    setText('chipsManageText', u ? (bal <= 0 ? '칩 무료 리필' : '칩 관리') : '계정 연동');
+    setText('chipsManageText', bal <= 0 ? '칩 무료 리필' : (u ? '칩 관리' : '계정 연동'));
 
     var inRoom = !!(O && O.room);
     var soloLive = !!(S.table && S.table.handNo > 0 && S.mode !== 'online');
@@ -901,6 +1103,7 @@
     }
 
     setText('inviteUrl', homeUrl().replace(/^https?:\/\//, ''));
+    paintCouponBox();
     paintLobby(lobbyBodyHtml());
   }
 
@@ -914,6 +1117,8 @@
     closeAnalysis();
     closeModal('settingsModal');
     closeModal('guideModal');
+    closeModal('resultModal');      // 홈으로 나가면 결과 창은 닫고, 판은 '이어하기'로 남긴다
+    closeModal('refillModal');
   }
 
   function closeHome() {
@@ -948,6 +1153,7 @@
     S.turnKey = null;
     S.turnKeyFor = null;
     S.stats = {}; S.statsHand = 0; S.statsDone = 0; S.handBase = null;
+    S.handBaseKey = ''; S.statsDoneKey = '';
     closeModal('resultModal');
     closeModal('refillModal');
   }
@@ -990,13 +1196,29 @@
     if (la.toCall <= 0) { bCall.textContent = '체크'; bCall.classList.add('check'); }
     else { bCall.textContent = (la.allInCall ? '올인 콜 ' : '콜 ') + money(la.toCall); bCall.classList.remove('check'); }
 
-    var turnKey = st.handNo + '|' + st.phase + '|' + st.currentBet + '|' + st.toAct;
+    // 같은 내 턴 안에서는 사용자가 고른 레이즈 금액을 유지한다 (타이머·상태 갱신으로 초기화 금지)
+    var turnKey = st.handNo + '|' + st.phase + '|' + st.currentBet + '|' + st.toAct + '|' + la.minTo + '|' + la.maxTo;
     if (S.turnKey !== turnKey) { S.turnKey = turnKey; S.raiseValue = 0; }
-    if (!isFinite(S.raiseValue) || S.raiseValue < la.minTo || S.raiseValue > la.maxTo) S.raiseValue = la.minTo;
+    if (!isFinite(S.raiseValue) || S.raiseValue <= 0) S.raiseValue = la.minTo;
+    else if (S.raiseValue < la.minTo) S.raiseValue = la.minTo;
+    else if (S.raiseValue > la.maxTo) S.raiseValue = la.maxTo;
     var stepUnit = raiseUnit(la, st);
     $('raiseAmt').textContent = money(S.raiseValue);
     var label = (st.currentBet === 0 ? '벳 ' : '레이즈 ') + money(S.raiseValue);
     bRaise.textContent = la.canRaise ? label : '레이즈 불가';
+
+    // 슬라이더도 같은 금액을 가리킨다 (프리셋 · 스텝 버튼과 100% 동기화)
+    var slider = $('raiseSlider');
+    if (slider) {
+      slider.min = String(la.minTo);
+      slider.max = String(Math.max(la.minTo, la.maxTo));
+      slider.step = '1';
+      if (Number(slider.value) !== S.raiseValue) slider.value = String(S.raiseValue);
+      slider.disabled = !la.canRaise;
+      var pct = la.maxTo > la.minTo ? ((S.raiseValue - la.minTo) / (la.maxTo - la.minTo)) * 100 : 100;
+      slider.style.setProperty('--pct', Math.max(0, Math.min(100, pct)).toFixed(1) + '%');
+      slider.setAttribute('aria-valuetext', money(S.raiseValue) + ' 칩');
+    }
 
     // 스텝 버튼: 최소 베팅 단위(BB) 기준 라벨 · 한계에서 비활성
     Array.prototype.forEach.call($('raiseBox').querySelectorAll('[data-dir]'), function (b) {
@@ -1106,11 +1328,17 @@
     S.mode = 'single';
     S.mySeat = 0;
     S.actionHandler = null;
-    S.table = H.createTable({ playerCount: S.count, stack: S.stack, sb: S.sb, bb: S.bb });
+    // 테이블 바이인은 내 보유 칩에서 (설정한 시작 칩까지만)
+    var bal = walletChips();
+    if (bal <= 0) { openRefill(); return; }
+    var buy = Math.min(bal, S.stack > 0 ? S.stack : 2000);
+    S.table = H.createTable({ playerCount: S.count, stack: buy, sb: S.sb, bb: S.bb });
+    S.table.stack = buy;
     S.table.button = S.count - 1;
     S.eqCache = { sig: '', eq: null, best: null };
     S.anCache = { sig: '', data: null };
     S.stats = {}; S.statsHand = 0; S.statsDone = 0; S.handBase = null;
+    S.handBaseKey = ''; S.statsDoneKey = '';
     S.dealtSeats = {}; S.seenFace = {}; S.lastTotalBet = []; S.potFlewFor = 0;
     S.prevCount = 0;
     S.raiseValue = 0;
@@ -1128,7 +1356,7 @@
     var st = S.table;
     // 칩이 없는 AI 는 자동 리바이
     st.seats.forEach(function (s) {
-      if (!s.isHuman && s.chips <= 0) s.chips = S.stack;
+      if (!s.isHuman && s.chips <= 0) s.chips = st.stack || S.stack;
     });
     if (st.seats[mySeatIdx()].chips <= 0) { openRefill(); return; }
     H.newHand(st);
@@ -1147,9 +1375,7 @@
       if (S.table !== st) return;
       var res = st.results;
       if (res) showResult(res);
-      if (st.seats[mySeatIdx()].chips <= 0) {
-        sleep(600).then(function () { if (S.table === st) openRefill(); });
-      }
+      // 칩이 0이어도 결과 창 위에 리필 창을 겹치지 않는다 — '다음 핸드'를 누를 때 리필을 띄운다
     });
   }
 
@@ -1178,6 +1404,7 @@
 
   function showResult(res) {
     var st = S.table;
+    if (!st) return;
     $('resultTitle').textContent = res.reason === 'fold' ? '모두 폴드' : '쇼다운 결과';
     var body = $('resultBody');
     body.innerHTML = '';
@@ -1187,11 +1414,17 @@
     var winSet = {};
     winList.forEach(function (w) { winSet[w.i] = 1; });
 
-    // 1) 보드
+    // 1) 공통 보드
     if (st.community.length) {
+      var bwrap = document.createElement('div');
+      bwrap.className = 'res-board-wrap';
+      var bcap = document.createElement('span');
+      bcap.className = 'res-board-cap';
+      bcap.textContent = '공통 보드';
       var bd = document.createElement('div'); bd.className = 'res-board';
       st.community.forEach(function (c) { bd.appendChild(cardEl(c)); });
-      body.appendChild(bd);
+      bwrap.appendChild(bcap); bwrap.appendChild(bd);
+      body.appendChild(bwrap);
     }
 
     // 2) 승자 히어로
@@ -1201,13 +1434,14 @@
       var top = winList[0];
       var topSeat = st.seats[top.i];
       var handName = top.hand || (topSeat && (topSeat.hand ? H.describe(topSeat.hand) : topSeat.handName)) || (res.reason === 'fold' ? '상대 전원 폴드' : '');
+      var topStrong = handName ? H.strongHand(seatHole(st, top.i) || [], st.community, seatHandOf(st, top.i)) : null;
       var topNet = nets[top.i] ? nets[top.i].net : top.amount;
       var potTotal = (res.pots || []).reduce(function (a, p) { return a + (p.amount || 0); }, 0);
       hero.innerHTML = '<div class="res-crown">👑</div>' +
         '<div class="res-winner">' + esc(seatName(top.i)) + ' <b>승리!</b></div>' +
         '<div class="res-prize">' + (topNet > 0 ? '+' : '') + money(topNet) + ' 칩</div>' +
         (winList.length > 1 ? '<div class="res-split">공동 승리 ' + winList.length + '명 · ' + winList.map(function (w) { return esc(seatName(w.i)); }).join(' · ') + '</div>' : '') +
-        (handName ? '<div class="res-handname">' + esc(handName) + '</div>' : '') +
+        (handName ? '<div class="res-handname">' + (topStrong ? '🔥 ' : '') + esc(handName) + '</div>' : '') +
         (potTotal && potTotal !== topNet ? '<div class="res-pot">이번 판 팟 ' + money(potTotal) + ' 칩</div>' : '');
     } else {
       hero.innerHTML = '<div class="res-crown">🃏</div><div class="res-winner">핸드 종료</div>';
@@ -1225,7 +1459,11 @@
         : '이번 판은 본전이에요 · <b>' + netTxt(myNet) + '</b>';
     body.appendChild(banner);
 
-    // 4) 전원 순위표(영수증)
+    // 4) 승패 이유 (내 패 vs 1등 패 · 베스트 5장 · 판정 문장)
+    var reason = reasonPanel(st, res);
+    if (reason) body.appendChild(reason);
+
+    // 5) 전원 순위표(영수증)
     var rows = nets.slice().sort(function (a, b) {
       if (b.net !== a.net) return b.net - a.net;
       return (b.seat.chips || 0) - (a.seat.chips || 0);
@@ -1252,6 +1490,225 @@
     body.appendChild(table);
 
     openModal('resultModal');
+    // 결과 창은 사용자가 '다음 핸드'를 누를 때까지 닫지 않는다 (자동 닫힘·자동 전환 없음)
+    var sheet = $('resultModal').querySelector('.sheet');
+    if (sheet) sheet.scrollTop = 0;              // 항상 승자·이유부터 보이게
+    var nb = $('btnNextHand');
+    if (nb) {
+      var broke = S.mode !== 'online' && st.seats[mySeatIdx()] && st.seats[mySeatIdx()].chips <= 0;
+      nb.disabled = false;
+      nb.textContent = broke ? '무료 칩 받고 계속하기' : '다음 핸드';
+    }
+    var hold = $('resultHold');
+    if (hold) {
+      hold.hidden = S.mode === 'online';
+      hold.textContent = '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요';
+    }
+  }
+
+  /* ---------------- 승패 이유 패널 ---------------- */
+  function seatHole(st, i) {
+    var s = st && st.seats[i];
+    if (!s || !s.cards || s.cards.length < 2) return null;
+    return s.cards.slice(0, 2);
+  }
+
+  // 좌석의 최종 족보 — 엔진이 이미 판정했으면 그대로, 참가자 화면이면 공개된 카드로 직접 계산
+  function seatHandOf(st, i) {
+    var s = st && st.seats[i];
+    if (!s) return null;
+    if (s.hand) return s.hand;
+    var hole = seatHole(st, i);
+    if (!hole || !st.community || st.community.length < 3) return null;
+    try { return H.evaluate7(hole.concat(st.community)); } catch (e) { return null; }
+  }
+
+  // [[...]] 는 굵게
+  function rich(s) {
+    return esc(s).replace(/\[\[(.+?)\]\]/g, '<b>$1</b>');
+  }
+
+  // 베스트 5장 카드 줄 — 내 홀카드는 금색 테두리와 '홀' 표시
+  function bestFiveRow(hand, hole) {
+    var row = document.createElement('div');
+    row.className = 'rr-cards';
+    var used = (hand && hand.best) || [];
+    var holes = {};
+    (hole || []).forEach(function (c) { holes[H.cardId(c)] = 1; });
+    used.forEach(function (c) {
+      var isHole = !!holes[H.cardId(c)];
+      var cell = document.createElement('div');
+      cell.className = 'rr-cell' + (isHole ? ' hole' : ' board');
+      cell.appendChild(cardEl(c, { hl: isHole }));
+      var mark = document.createElement('span');
+      mark.className = 'rr-mark';
+      mark.textContent = isHole ? '홀' : '보드';
+      cell.appendChild(mark);
+      row.appendChild(cell);
+    });
+    return row;
+  }
+
+  function usedLine(hand, hole) {
+    var n = 0, used = (hand && hand.best) || [];
+    (hole || []).forEach(function (h) {
+      if (used.some(function (c) { return H.cardId(c) === H.cardId(h); })) n++;
+    });
+    if (!n) return '보드 5장으로 완성';
+    return '홀카드 ' + n + '장 + 보드 ' + (5 - n) + '장 사용';
+  }
+
+  function reasonColumn(st, i, hand, opts) {
+    opts = opts || {};
+    var col = document.createElement('div');
+    col.className = 'rr-hand' + (opts.tone ? ' ' + opts.tone : '') + (opts.strong ? ' strong' : '');
+    var head = document.createElement('div');
+    head.className = 'rr-head';
+    var who = document.createElement('span');
+    who.className = 'rr-who';
+    who.textContent = opts.who || '';
+    head.appendChild(who);
+    if (opts.crown) {
+      var cr = document.createElement('span'); cr.className = 'rr-crown'; cr.textContent = '👑';
+      head.appendChild(cr);
+    }
+    if (opts.me) {
+      var me = document.createElement('b'); me.className = 'rr-me'; me.textContent = '나';
+      head.appendChild(me);
+    }
+    col.appendChild(head);
+
+    var name = document.createElement('div');
+    name.className = 'rr-name' + (opts.folded ? ' folded' : '');
+    name.textContent = (opts.strong ? '🔥 ' : '') + (opts.name || '');
+    col.appendChild(name);
+
+    if (hand && hand.best && hand.best.length) {
+      var hole = seatHole(st, i);
+      col.appendChild(bestFiveRow(hand, hole));
+      var use = document.createElement('div');
+      use.className = 'rr-use';
+      use.textContent = opts.folded ? '폴드한 패 · 보드 5장 기준' : usedLine(hand, hole);
+      col.appendChild(use);
+    } else {
+      var empty = document.createElement('div');
+      empty.className = 'rr-empty';
+      empty.textContent = opts.empty || '패 공개 안 됨';
+      col.appendChild(empty);
+    }
+    return col;
+  }
+
+  // 결과 창 '승패 이유' 카드 — 상태(이김/짐/비김/폴드)에 맞는 문장과 내 패 vs 1등 패 비교
+  function reasonPanel(st, res) {
+    var myI = mySeatIdx();
+    var mySeat = st.seats[myI];
+    var winners = (res.winners || []).slice().sort(function (a, b) { return (b.amount || 0) - (a.amount || 0); });
+    var winSet = {};
+    winners.forEach(function (w) { winSet[w.i] = 1; });
+    var top = winners[0] || null;
+    var status = 'none';
+    var mine = null, theirs = null, otherName = '', splitNames = [];
+    var theirsI = -1;
+    var myFolded = !!(mySeat && mySeat.folded);
+
+    if (myFolded) {
+      status = 'fold';
+      if (st.community.length >= 5) mine = seatHandOf(st, myI);   // 끝까지 갔다면 쓸 수 있던 5장
+      if (top) { theirsI = top.i; otherName = seatName(top.i); theirs = seatHandOf(st, top.i); }
+    } else if (!winners.length) {
+      return null;
+    } else if (winSet[myI]) {
+      mine = seatHandOf(st, myI);
+      if (winners.length > 1) {
+        status = 'split';
+        splitNames = winners.filter(function (w) { return w.i !== myI; }).map(function (w) { return seatName(w.i); });
+        var other = winners.filter(function (w) { return w.i !== myI; })[0];
+        if (other) { theirsI = other.i; theirs = seatHandOf(st, other.i); }
+        otherName = splitNames.join(' · ');
+      } else {
+        var rival = null;
+        st.seats.forEach(function (s, k) {
+          if (k === myI || s.folded) return;
+          var h = seatHandOf(st, k);
+          if (!h) return;
+          if (!rival || H.compare(h, rival.h) > 0) rival = { i: k, h: h };
+        });
+        if (rival && mine) { status = 'win'; theirsI = rival.i; theirs = rival.h; otherName = seatName(rival.i); }
+        else status = 'foldwin';
+      }
+    } else {
+      mine = seatHandOf(st, myI);
+      if (top) { theirsI = top.i; theirs = seatHandOf(st, top.i); otherName = seatName(top.i); }
+      status = (mine && theirs) ? 'lose' : 'none';
+    }
+    if (status === 'none') return null;
+
+    var ex = H.explainOutcome({ status: status, mine: mine, theirs: theirs, otherName: otherName, splitNames: splitNames });
+    if (!ex || !ex.sentence) return null;
+
+    var isLose = (status === 'lose' || status === 'fold');
+    var box = document.createElement('div');
+    box.className = 'res-reason ' + (isLose ? 'lose' : 'win');
+
+    var title = document.createElement('div');
+    title.className = 'rr-title';
+    title.innerHTML = '<span class="rr-ic">' + (isLose ? '🔍' : status === 'split' ? '🤝' : '🎯') + '</span>' +
+      '<span>승패 이유</span>';
+    box.appendChild(title);
+
+    var line = document.createElement('p');
+    line.className = 'rr-sentence';
+    line.innerHTML = rich(ex.sentence);
+    box.appendChild(line);
+
+    // 내 패 vs 1등 패 — 베스트 5장 비교
+    var showCompare = !!(mine || theirs);
+    if (showCompare) {
+      var sub = document.createElement('div');
+      sub.className = 'rr-sub';
+      sub.textContent = status === 'fold' ? '내가 폴드한 패 vs 1등 패' : '내 베스트 5장 vs 1등 베스트 5장';
+      box.appendChild(sub);
+
+      var grid = document.createElement('div');
+      grid.className = 'rr-grid';
+      if (mine) {
+        var myStrong = myFolded ? null : H.strongHand(seatHole(st, myI) || [], st.community, mine);
+        grid.appendChild(reasonColumn(st, myI, mine, {
+          who: myFolded ? '내 패 (폴드)' : '내 패',
+          me: true, folded: myFolded, tone: 'mine', strong: !!myStrong,
+          name: myFolded ? '폴드 → ' + H.handLabel(mine) : H.handLabel(mine)
+        }));
+      }
+      if (mine && theirs) {
+        var vs = document.createElement('div');
+        vs.className = 'rr-vs';
+        vs.textContent = 'VS';
+        grid.appendChild(vs);
+      }
+      var winnerI = theirsI;
+      if (theirs) {
+        var theirStrong = H.strongHand(seatHole(st, winnerI) || [], st.community, theirs);
+        grid.appendChild(reasonColumn(st, winnerI, theirs, {
+          who: (status === 'split' ? '공동 우승 · ' : '1등 · ') + (otherName || ''),
+          crown: true, tone: 'won', strong: !!theirStrong, name: H.handLabel(theirs)
+        }));
+      } else if (status === 'fold') {
+        grid.appendChild(reasonColumn(st, -1, null, {
+          who: '1등 · ' + (otherName || ''), crown: true, tone: 'won', empty: '패 공개 안 됨'
+        }));
+      }
+      box.appendChild(grid);
+    }
+
+    (ex.notes || []).filter(function (t) { return !!t; }).forEach(function (t) {
+      var note = document.createElement('p');
+      note.className = 'rr-note';
+      note.innerHTML = rich(t);
+      box.appendChild(note);
+    });
+
+    return box;
   }
 
   async function runLoop() {
@@ -1589,14 +2046,40 @@
     // 홈: 칩 관리 / 무료 리필 / 계정 연동
     $('chipsManage').addEventListener('click', function () {
       var O = onlineState();
-      if (O && O.user && (O.profile ? (O.profile.chips || 0) : 0) <= 0 && window.Online.refill) {
-        window.Online.refill();
+      if (walletChips() <= 0) {
+        if (O && O.user && window.Online && window.Online.refill) { window.Online.refill(); return; }
+        walletAdd(FREE_REFILL);
+        paintHome();
+        toast('무료 칩 ' + money(FREE_REFILL) + '을 받았어요!');
         return;
       }
       if (window.Online) window.Online.openAccount();
       else toast('계정 기능을 불러오지 못했어요.');
     });
     $('homeSettings').addEventListener('click', function () { openSettings('게임 설정'); syncSegs(); });
+    // 쿠폰함
+    var cpBtn = $('homeCoupons');
+    if (cpBtn) cpBtn.addEventListener('click', openCoupons);
+    var cpForm = $('couponForm');
+    if (cpForm) {
+      cpForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var res = useCoupon($('couponCode') ? $('couponCode').value : '');
+        var msg = $('couponMsg');
+        if (msg) {
+          msg.textContent = res.msg;
+          msg.className = 'coupon-msg ' + (res.ok ? 'ok' : 'bad');
+        }
+        if (res.ok) {
+          if ($('couponCode')) $('couponCode').value = '';
+          paintCouponBox();
+          toast(res.msg);
+          var balEl = $('couponBalance');
+          if (balEl) balEl.classList.remove('bump');
+          if (balEl) { void balEl.offsetWidth; balEl.classList.add('bump'); }
+        }
+      });
+    }
     $('inviteCopy').addEventListener('click', function () {
       if (window.Online && window.Online.copyInvite) window.Online.copyInvite();
       else toast('복사하지 못했어요');
@@ -1778,6 +2261,16 @@
       else humanAct({ type: 'raise', to: S.raiseValue });
     });
     Array.prototype.forEach.call(document.querySelectorAll('#raiseBox [data-dir]'), function (b) { bindStepRepeat(b); });
+    var rSlider = $('raiseSlider');
+    if (rSlider) {
+      rSlider.addEventListener('input', function () {
+        var st = S.table;
+        if (!st || st.toAct !== mySeatIdx()) return;
+        var la = H.legal(st, mySeatIdx());
+        if (!la.canRaise) return;
+        setRaiseValue(Number(rSlider.value));
+      });
+    }
     $('raiseBox').addEventListener('click', function (e) {
       var b = e.target.closest('[data-q]'); if (!b) return;
       computeQuick(b.dataset.q);
@@ -1791,11 +2284,12 @@
     });
     $('btnRefill').addEventListener('click', function () {
       if (S.mode === 'online' && S.onlineRefill) { S.onlineRefill(); closeModal('refillModal'); return; }
-      S.table.seats[mySeatIdx()].chips = S.stack > 0 ? S.stack : 2000;
+      var next = walletAdd(FREE_REFILL);                  // 보유 칩(자산)에 무료 리필
+      if (S.table && S.table.seats[mySeatIdx()]) S.table.seats[mySeatIdx()].chips = next;
       closeModal('refillModal');
-      render();
-      toast('무료 칩 ' + money(S.table.seats[mySeatIdx()].chips) + '을 받았어요!');
-      if (S.table.phase === 'showdown' || S.table.phase === 'handover' || !S.table.handNo) newHand();
+      if (S.table) render();
+      toast('무료 칩 ' + money(FREE_REFILL) + '을 받았어요!');
+      if (S.table && (S.table.phase === 'showdown' || S.table.phase === 'handover' || !S.table.handNo)) newHand();
     });
 
     window.addEventListener('resize', function () { positionSeats(); });
@@ -1842,6 +2336,20 @@
       render: render, buildSeats: buildSeats, positionSeats: positionSeats,
       openModal: openModal, closeModal: closeModal, showResult: showResult,
       mySeatIdx: mySeatIdx, isMyTurn: isMyTurn, setMode: setMode,
+      walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet,
+      avatarChar: avatarChar,
+      useCoupon: useCoupon, openCoupons: openCoupons,
+      settleLeave: function () {
+        var st = S.table;
+        if (!st || !S.handBase) return;
+        var i = mySeatIdx(), me = st.seats[i];
+        if (!me || S.handBase[i] == null) return;
+        var net = (me.chips || 0) - S.handBase[i];
+        if (!net) return;
+        walletAdd(net);
+        S.handBase[i] = me.chips;   // 같은 판에서 두 번 정산되지 않게
+        paintHome();
+      },
       startGame: startGame, newHand: newHand, openSettings: openSettings, openRefill: openRefill,
       renderAnalysis: renderAnalysis, closeAnalysis: closeAnalysis,
       openHome: openHome, closeHome: closeHome, paintHome: paintHome,
@@ -1864,7 +2372,11 @@
         if (sameCount) render();
         else { S.lastBoardSig = ''; buildSeats(); render(); }
       },
-      setMySeat: function (i) { S.mySeat = i; S.raiseValue = 0; S.turnKey = null; positionSeats(); },
+      setMySeat: function (i) {
+        // 좌석이 실제로 바뀔 때만 선택 금액을 비운다 (같은 턴의 재렌더는 유지)
+        if (S.mySeat !== i) { S.raiseValue = 0; S.turnKey = null; }
+        S.mySeat = i; positionSeats();
+      },
       setActionHandler: function (fn) { S.actionHandler = fn || null; },
       setNextHandHandler: function (fn) { S.nextHandHandler = fn || null; },
       setOnlineRefill: function (fn) { S.onlineRefill = fn || null; },

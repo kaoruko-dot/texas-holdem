@@ -179,6 +179,198 @@
     }
   }
 
+  /* ---------- 결과 창: 승패 이유 설명 ---------- */
+  // 결과 창에 쓰는 짧은 족보 이름 — "플러시(♠ A 하이)", "투 페어(A·9)", "원 페어(K)"
+  function handTag(h) {
+    if (!h) return '';
+    var t = h.tie || [], L = rankLabel;
+    switch (h.cat) {
+      case 8:
+        return t[0] === 14 ? '로열 스트레이트 플러시' : L(t[0]) + ' 스트레이트 플러시';
+      case 7: return L(t[0]) + ' 포카드';
+      case 6: return L(t[0]) + ' 풀 하우스';
+      case 5: return '플러시(' + (SUIT_SYMBOL[h.suit] || '♠') + ' ' + L(t[0]) + ' 하이)';
+      case 4: return L(t[0]) + ' 스트레이트';
+      case 3: return L(t[0]) + ' 트리플';
+      case 2: return '투 페어(' + L(t[0]) + '·' + L(t[1]) + ')';
+      case 1: return '원 페어(' + L(t[0]) + ')';
+      default: return '하이카드(' + L(t[0]) + ')';
+    }
+  }
+
+  // 같은 족보 안에서 무엇으로 갈렸는지 말할 때 쓰는 '핵심' 이름 — "K 원 페어", "A 하이 플러시"
+  function handCore(h) {
+    if (!h) return '';
+    var t = h.tie || [], L = rankLabel;
+    switch (h.cat) {
+      case 8: return handTag(h);
+      case 7: return L(t[0]) + ' 포카드';
+      case 6: return L(t[0]) + ' 풀 하우스';
+      case 5: return L(t[0]) + ' 하이 플러시';
+      case 4: return L(t[0]) + ' 하이 스트레이트';
+      case 3: return L(t[0]) + ' 트리플';
+      case 2: return L(t[0]) + '·' + L(t[1]) + ' 투 페어';
+      case 1: return L(t[0]) + ' 원 페어';
+      default: return L(t[0]) + ' 하이카드';
+    }
+  }
+
+  // 두 패가 어디서 갈렸는지 — kind: category(족보 다름) · rank(핵심 숫자) ·
+  // secondPair(투 페어의 낮은 페어) · fullPair(풀 하우스의 페어) · kicker(나머지 카드) · tie(완전 동점)
+  function compareDetail(mine, theirs) {
+    if (!mine || !theirs) return null;
+    var c = compare(mine, theirs);
+    if (c === 0) {
+      return {
+        kind: 'tie', sign: 0, cat: mine.cat, catName: CAT_NAMES[mine.cat],
+        myTag: handTag(mine), theirTag: handTag(theirs),
+        myCore: handCore(mine), theirCore: handCore(theirs)
+      };
+    }
+    var out = {
+      kind: '', sign: c > 0 ? 1 : -1, cat: mine.cat, catName: CAT_NAMES[mine.cat],
+      myTag: handTag(mine), theirTag: handTag(theirs),
+      myCore: handCore(mine), theirCore: handCore(theirs)
+    };
+    if (mine.cat !== theirs.cat) { out.kind = 'category'; return out; }
+    var n = Math.max(mine.tie.length, theirs.tie.length);
+    for (var i = 0; i < n; i++) {
+      var a = mine.tie[i] === undefined ? 0 : mine.tie[i];
+      var b = theirs.tie[i] === undefined ? 0 : theirs.tie[i];
+      if (a === b) continue;
+      out.kind = i === 0 ? 'rank'
+        : (mine.cat === 2 && i === 1) ? 'secondPair'
+          : (mine.cat === 6 && i === 1) ? 'fullPair'
+            : 'kicker';
+      out.myRank = a; out.theirRank = b;
+      out.myCard = rankLabel(a); out.theirCard = rankLabel(b);
+      return out;
+    }
+    out.kind = 'tie';
+    return out;
+  }
+
+  // 결과 창 문장 — [[ ]] 안은 화면에서 굵게 표시한다.
+  // status: 'win' | 'lose' | 'split' | 'fold' | 'foldwin'
+  function explainOutcome(o) {
+    o = o || {};
+    var status = o.status || 'foldwin';
+    var mine = o.mine || null, theirs = o.theirs || null;
+    var who = o.otherName || '';
+    var out = { status: status, title: '', sentence: '', notes: [], compare: null };
+
+    if (status === 'fold') {
+      out.title = '왜 졌을까요?';
+      out.sentence = '내가 중간에 폴드해서 팟은 ' + (who ? "1등 '" + who + "'에게" : '남은 1등에게') + ' 갔어요.';
+      if (!theirs) out.notes.push('상대 패는 공개되지 않았어요.');
+      return out;
+    }
+    if (status === 'foldwin') {
+      out.title = '왜 이겼을까요?';
+      out.sentence = '상대가 모두 폴드해서 팟은 내가 가져갔어요.';
+      out.notes.push('쇼다운까지 가지 않아서 상대 패는 공개되지 않았어요.');
+      return out;
+    }
+
+    var d = compareDetail(mine, theirs);
+    if (!d) {
+      out.status = 'none';
+      return out;
+    }
+    out.compare = d;
+    var won = d.kind !== 'tie' && d.sign > 0;
+
+    if (status === 'split' || d.kind === 'tie') {
+      out.title = '왜 비겼을까요?';
+      out.sentence = (o.splitNames && o.splitNames.length > 1 ? '여러 명의 패' : '나와 상대의 패') +
+        '가 [[' + d.myTag + ']]로 완전히 같아서 팟을 나눠 가졌어요.';
+      out.notes.push('같은 5장으로는 승자를 가릴 수 없어 팟을 똑같이 나눠요.');
+      return out;
+    }
+
+    out.title = won ? '왜 이겼을까요?' : '왜 졌을까요?';
+    var x = won ? '내' : '상대의';
+    var y = won ? '상대의' : '내';
+    var hi = won ? d.myCore : d.theirCore;
+    var lo = won ? d.theirCore : d.myCore;
+    var hiCard = won ? d.myCard : d.theirCard;
+    var loCard = won ? d.theirCard : d.myCard;
+    var end = won ? '이겼어요.' : '졌어요.';
+
+    if (d.kind === 'category') {
+      out.sentence = x + ' [[' + (won ? d.myTag : d.theirTag) + ']]가 ' + y + ' [[' +
+        (won ? d.theirTag : d.myTag) + ']]보다 더 높은 족보여서 ' + end;
+      out.notes.push('족보가 다르면 카드 숫자와 상관없이 더 높은 족보가 이겨요.');
+    } else if (d.kind === 'rank') {
+      out.sentence = "둘 다 '" + d.catName + "'지만, " + x + ' [[' + hi + ']]가 ' + y + ' [[' + lo + ']]보다 높아서 ' + end;
+      out.notes.push('같은 족보에서는 첫 번째(핵심) 카드 숫자를 먼저 비교해요.');
+    } else if (d.kind === 'secondPair') {
+      out.sentence = "둘 다 '투 페어'로 같지만, 두 번째 페어에서 " + x + " '[[" + hiCard + "]]'가 " +
+        y + " '[[" + loCard + "]]'보다 높아서 " + end;
+      out.notes.push('투 페어는 높은 페어를 먼저, 같으면 낮은 페어를 비교해요.');
+    } else if (d.kind === 'fullPair') {
+      out.sentence = "둘 다 '풀 하우스'로 같지만, 뒤에 붙는 페어에서 " + x + " '[[" + hiCard + '·' + hiCard + "]]'가 " +
+        y + " '[[" + loCard + '·' + loCard + "]]'보다 높아서 " + end;
+      out.notes.push('풀 하우스는 트리플 숫자를 먼저, 같으면 페어 숫자를 비교해요.');
+    } else {
+      out.sentence = "둘 다 '" + d.catName + "'로 같지만, 나머지 카드(키커)에서 " + x + " '[[" + hiCard + "]]'가 " +
+        y + " '[[" + loCard + "]]'보다 높아서 " + end;
+      out.notes.push('핵심 카드까지 같으면, 남은 카드(키커) 숫자로 승자를 가려요.');
+    }
+    return out;
+  }
+
+  /* ---------- 좋은 패 강조 ---------- */
+  // 프리플랍 프리미엄 홀카드 — AA·KK·QQ·JJ, AK(수딧/오프수딧), (보너스) TT·AQs
+  function premiumHole(hole) {
+    if (!hole || hole.length < 2) return null;
+    var a = hole[0], b = hole[1];
+    var hi = Math.max(a.r, b.r), lo = Math.min(a.r, b.r);
+    var suited = a.s === b.s;
+    var L = rankLabel;
+    if (hi === lo) {
+      if (hi >= 12) return { tier: 3, name: L(hi) + L(hi) + ' 포켓 페어', tag: '프리미엄 핸드' };
+      if (hi === 11) return { tier: 3, name: 'JJ 포켓 페어', tag: '프리미엄 핸드' };
+      if (hi === 10) return { tier: 2, name: 'TT 포켓 페어', tag: '강한 핸드' };
+      return null;
+    }
+    if (hi === 14 && lo === 13) {
+      return { tier: suited ? 3 : 2, name: 'AK' + (suited ? ' 수딧' : ' 오프수딧'), tag: suited ? '프리미엄 핸드' : '강한 핸드' };
+    }
+    if (hi === 14 && lo === 12 && suited) return { tier: 2, name: 'AQ 수딧', tag: '강한 핸드' };
+    return null;
+  }
+
+  // 완성된 족보의 강도 — 트리플 이상만 강조한다
+  function madeStrength(h) {
+    if (!h) return null;
+    var name = handLabel(h);
+    switch (h.cat) {
+      case 8: return { tier: 4, name: name, tag: h.tie[0] === 14 ? '로열 플러시' : '최강 패' };
+      case 7: return { tier: 4, name: name, tag: '최강 패' };
+      case 6: return { tier: 3, name: name, tag: '강력한 패' };
+      case 5: return { tier: 3, name: name, tag: '강력한 패' };
+      case 4: return { tier: 2, name: name, tag: '강한 패' };
+      case 3: return { tier: 2, name: name, tag: '강한 패' };
+      default: return null;
+    }
+  }
+
+  // 지금 내 패가 강조할 만큼 좋은지 — { tier: 2|3|4, name, tag, preflop }
+  function strongHand(hole, board, hand) {
+    board = board || [];
+    if (board.length >= 3) {
+      var h = hand;
+      if (!h) {
+        try { h = evaluate7((hole || []).concat(board)); } catch (e) { h = null; }
+      }
+      return madeStrength(h);
+    }
+    var p = premiumHole(hole);
+    if (!p) return null;
+    return { tier: p.tier, name: p.name, tag: p.tag, preflop: true };
+  }
+
   // 두 장(프리플랍)만으로 본 족보 — 보드가 3장 미만일 때
   function evaluateHole(hole) {
     if (!hole || hole.length < 2) return null;
@@ -849,6 +1041,8 @@
     evaluate5: evaluate5, evaluate7: evaluate7, compare: compare, describe: describe,
     describeShort: describeShort, rankIndex: rankIndex, equity: equity,
     TIERS: TIERS, tierOf: tierOf, handLabel: handLabel, evaluateHole: evaluateHole,
+    handTag: handTag, handCore: handCore, compareDetail: compareDetail, explainOutcome: explainOutcome,
+    premiumHole: premiumHole, madeStrength: madeStrength, strongHand: strongHand,
     outsOf: outsOf, boardThreats: boardThreats, analyze: analyze,
     CAT_NAMES: CAT_NAMES, SUITS: SUITS, SUIT_SYMBOL: SUIT_SYMBOL, SUIT_NAME: SUIT_NAME,
     buildPots: buildPots, potOf: potOf, refundUncalled: refundUncalled,

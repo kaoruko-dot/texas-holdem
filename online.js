@@ -407,8 +407,8 @@
   function refill() {
     if (!O.user || !O.profile) { openAccount(); return; }
     if ((O.profile.chips || 0) > 0) { openAccount(); return; }
-    saveProfile({ chips: 10000, refills: (O.profile.refills || 0) + 1 });
-    toast('무료 칩 10,000을 받았어요');
+    saveProfile({ chips: 1000, refills: (O.profile.refills || 0) + 1 });
+    toast('무료 칩 1,000을 받았어요');
     if (App && App.paintHome) App.paintHome();
   }
 
@@ -501,6 +501,8 @@
   function leaveRoom(silent) {
     var id = O.roomId;
     var uid = O.uid;
+    // 진행 중인 판은 나가기 전에 이번 판 손익을 내 보유 칩에 정산
+    if (App && App.settleLeave) App.settleLeave();
     if (O.autoNext) { clearTimeout(O.autoNext); O.autoNext = null; }
     if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
     O.turnDeadline = null;
@@ -589,10 +591,11 @@
     App.setNextHandHandler(startNextHand);
     App.setOnlineRefill(function () {
       if (!O.profile) return;
-      saveProfile({ chips: 10000, refills: (O.profile.refills || 0) + 1 });
-      O.engine.seats[O.mySeat].chips = Math.min(10000, O.room.stack);
+      var next = (App.walletAdd ? App.walletAdd(1000) : 0);
+      saveProfile({ refills: (O.profile.refills || 0) + 1 });
+      O.engine.seats[O.mySeat].chips = Math.min(next > 0 ? next : 1000, O.room.stack);
       renderHost(); writePublic();
-      toast('무료 칩을 받았어요. 다음 핸드부터 적용돼요.');
+      toast('무료 칩 1,000을 받았어요. 다음 핸드부터 적용돼요.');
     });
     $('roomBar').hidden = false;
     updateRoomBar();
@@ -864,7 +867,6 @@
         st.results.winners.forEach(function (w) { if (w.i === O.mySeat) won = true; });
       }
       saveProfile({
-        chips: Math.max(0, my.chips),
         handsPlayed: (O.profile.handsPlayed || 0) + 1,
         handsWon: (O.profile.handsWon || 0) + (won ? 1 : 0),
         lastPlayedAt: Date.now()
@@ -906,6 +908,7 @@
   function renderGuest() {
     var view = buildView();
     if (!view) return;
+    App.setModeUI('online');
     App.setMySeat(O.mySeat);
     App.setActionHandler(guestAction);
     App.setNextHandHandler(function () { toast('방장이 다음 핸드를 시작해요'); });
@@ -978,12 +981,12 @@
     var rulesBlock = O.rulesNeeded ? '<div class="warn">계정 정보를 저장하려면 Firestore 규칙이 필요해요. 아래 규칙을 Firebase 콘솔 → Firestore → 규칙에 추가해 주세요.</div><div class="rules-box">' + esc(RULES_TEXT) + '</div><button class="btn ghost block" data-act="copy-rules">규칙 복사</button>' : '';
     if (O.user) {
       body.innerHTML =
-        '<div class="hero"><div class="av">' + esc((p && p.nickname || '?').slice(0, 1).toUpperCase()) + '</div>' +
+        '<div class="hero"><div class="av">' + esc(firstChar(p && p.nickname)) + '</div>' +
         '<div class="meta"><b>@' + esc(p ? p.nickname : nick()) + '</b><span>' + (MOCK ? '연습 모드' : 'allowance.app 계정') + '</span></div></div>' +
         '<div class="stat-row"><div class="stat"><b>' + money(p ? p.chips : 0) + '</b><span>보유 칩</span></div>' +
         '<div class="stat"><b>' + (p && p.handsPlayed || 0) + '</b><span>플레이</span></div>' +
         '<div class="stat"><b>' + (p && p.handsWon || 0) + '</b><span>우승</span></div></div>' +
-        ((p && p.chips <= 0) ? '<button class="btn primary block" data-act="refill">무료 칩 10,000 받기' + ((p.refills || 0) ? ' (리필 ' + p.refills + '회)' : '') + '</button>' : '') +
+        ((p && p.chips <= 0) ? '<button class="btn primary block" data-act="refill">무료 칩 1,000 받기' + ((p.refills || 0) ? ' (리필 ' + p.refills + '회)' : '') + '</button>' : '') +
         '<div class="field-mini">닉네임 <span style="color:#8ea396">방·테이블에서 이 이름으로 보여요</span></div>' +
         '<div class="row"><input class="input" id="nickInput" maxlength="12" value="' + esc(p ? p.nickname : nick()) + '">' +
         '<button class="btn ghost" data-act="save-nick">저장</button></div>' +
@@ -1047,6 +1050,14 @@
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
     });
+  }
+
+  // 닉네임 첫 글자 (한글·이모지 안전)
+  function firstChar(name) {
+    var t = String(name == null ? '' : name).trim();
+    if (!t) return '?';
+    var ch = Array.from(t)[0] || '?';
+    return ch.toUpperCase();
   }
 
   function enter() {
@@ -1134,7 +1145,7 @@
     var blinds = [10, 25, 50].map(function (v) {
       return '<button type="button" data-act="blind" data-v="' + v + '" class="' + (v === sb ? 'sel' : '') + '">' + v + ' / ' + (v * 2) + '</button>';
     }).join('');
-    return '<div class="hero"><div class="av">' + esc((p.nickname || '?').slice(0, 1).toUpperCase()) + '</div>' +
+    return '<div class="hero"><div class="av">' + esc(firstChar(p.nickname)) + '</div>' +
       '<div class="meta"><b>@' + esc(p.nickname || nick()) + '</b><span>보유 칩 ' + money(p.chips || 0) + (O.rulesNeeded ? ' · 저장 안 됨' : ' · 동기화됨') + '</span></div></div>' +
       (O.error ? '<div class="warn">' + esc(O.error) + '</div>' : '') +
       '<div class="seg-card"><h3>방 만들기 <span>최대 8명 · 방장이 진행</span></h3>' +
@@ -1272,9 +1283,10 @@
         return;
       }
       if (act === 'refill') {
-        saveProfile({ chips: 10000, refills: ((O.profile && O.profile.refills) || 0) + 1 });
-        toast('무료 칩 10,000을 받았어요');
+        saveProfile({ chips: ((O.profile && O.profile.chips) || 0) + 1000, refills: ((O.profile && O.profile.refills) || 0) + 1 });
+        toast('무료 칩 1,000을 받았어요');
         renderAuthBody();
+        if (App && App.paintHome) App.paintHome();
         return;
       }
       if (act === 'save-nick') {

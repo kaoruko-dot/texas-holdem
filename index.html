@@ -66,6 +66,7 @@
     <div class="helper-row1">
       <span class="helper-label">내 패</span>
       <b class="helper-hand" id="helperHand">—</b>
+      <span class="helper-strong" id="helperStrong" hidden>🔥 강력한 패!</span>
       <span class="strength"><i id="strengthBar"></i></span>
       <span class="strength-val" id="strengthVal">—</span>
     </div>
@@ -91,6 +92,8 @@
         <button class="step" type="button" data-dir="1" data-mult="1" aria-label="20 칩 늘리기"><span class="step-num">+20</span></button>
         <button class="step" type="button" data-dir="1" data-mult="5" aria-label="100 칩 늘리기"><span class="step-num">+100</span></button>
       </div>
+      <input class="raise-slider" id="raiseSlider" type="range" min="0" max="100" step="1" value="0"
+             aria-label="레이즈 금액" />
     </div>
     <div class="main-row">
       <button class="act fold" id="btnFold" type="button">폴드</button>
@@ -154,6 +157,7 @@
       <div class="home-tools">
         <span class="pill live off" id="homeLive"><span class="live-dot"></span><span id="homeLiveText">오프라인</span></span>
         <button class="pill" id="homeRecord" type="button" data-home="account"><span id="homeRecordText">전적 —</span></button>
+        <button class="pill coupon-pill" id="homeCoupons" type="button">🎟 쿠폰함<i class="cp-dot" id="couponDot" hidden></i></button>
         <button class="pill" type="button" data-home="ranks">족보표</button>
         <button class="pill" type="button" data-home="guide">게임 방법</button>
         <button class="pill" type="button" id="homeSettings">설정</button>
@@ -356,9 +360,32 @@
   <div class="sheet result">
     <h2 id="resultTitle">핸드 결과</h2>
     <div class="result-body" id="resultBody"></div>
+    <p class="res-hold" id="resultHold" hidden></p>
     <div class="sheet-actions">
       <button class="btn primary wide" type="button" id="btnNextHand">다음 핸드</button>
     </div>
+  </div>
+</div>
+
+<!-- ===== 쿠폰함 ===== -->
+<div class="modal" id="couponModal" hidden>
+  <div class="sheet coupon">
+    <div class="sheet-head">
+      <h2>🎟 쿠폰함</h2>
+      <button class="icon-x" type="button" data-close="couponModal" aria-label="닫기">✕</button>
+    </div>
+    <p class="sheet-note">친구에게 받은 쿠폰 코드를 입력하면 칩으로 바꿀 수 있어요. 한 쿠폰은 한 번만 사용할 수 있습니다.</p>
+    <form id="couponForm" autocomplete="off">
+      <div class="coupon-row">
+        <input class="coupon-input" id="couponCode" type="text" placeholder="쿠폰 코드 입력" maxlength="20"
+               autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="쿠폰 코드" />
+        <button class="btn primary coupon-submit" id="btnCouponUse" type="submit">등록</button>
+      </div>
+      <p class="coupon-msg" id="couponMsg"></p>
+      <div class="coupon-balance"><span>내 보유 칩</span><b id="couponBalance">2,000</b></div>
+      <div class="coupon-used-title">사용한 쿠폰</div>
+      <div class="coupon-used" id="couponUsed"></div>
+    </form>
   </div>
 </div>
 
