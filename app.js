@@ -35,6 +35,9 @@
     inHand: false,
     pendingStart: false,
     stats: {},            // 좌석별 { wins, hands, delta }
+    matchHands: 10,       // 한 매치 판수 (0 = 무제한)
+    matchDone: false,     // 이번 매치 결산까지 끝났는지
+    walletApplied: 0,     // 이번 판에서 자산에 이미 반영한 손익 (중복 정산 방지)
     handBase: null,       // 핸드 시작 시점 칩
     handBaseKey: '',      // 이 기준값이 속한 판(모드·방·핸드번호)
     statsDoneKey: '',
@@ -63,13 +66,14 @@
         if (typeof o.helperOn === 'boolean') S.helperOn = o.helperOn;
         if (typeof o.anim === 'boolean') S.anim = o.anim;
         if (typeof o.turnLimitOn === 'boolean') S.turnLimitOn = o.turnLimitOn;
+        if (typeof o.matchHands === 'number' && o.matchHands >= 0) S.matchHands = o.matchHands;
         if (o.tempo && TEMPO[o.tempo]) S.tempoKey = o.tempo;
       }
     } catch (e) { /* ignore */ }
   }
   function saveSettings() {
     try {
-      localStorage.setItem('holdem_settings', JSON.stringify({ count: S.count, stack: S.stack, sb: S.sb, helperOn: S.helperOn, anim: S.anim, turnLimitOn: S.turnLimitOn, tempo: S.tempoKey }));
+      localStorage.setItem('holdem_settings', JSON.stringify({ count: S.count, stack: S.stack, sb: S.sb, helperOn: S.helperOn, anim: S.anim, turnLimitOn: S.turnLimitOn, tempo: S.tempoKey, matchHands: S.matchHands }));
     } catch (e) { /* ignore */ }
   }
   function applyAnim() {
@@ -246,16 +250,29 @@
     return S.mode + ':' + room + ':' + (st.handNo || 0);
   }
 
-  // 이번 판에서 얻거나 잃은 만큼을 내 보유 칩(자산)에 반영한다
-  function settleWallet(st) {
+  // 이번 판에서 얻거나 잃은 만큼을 내 보유 칩(자산)에 반영한다.
+  //  · 기준점(S.handBase)은 핸드 시작 시점의 스택 — 베팅으로 칩이 빠질 때마다 그만큼이 자산에서 차감된다.
+  //  · 이미 반영한 변동(S.walletApplied)과의 차이만 더하므로 여러 번 불러도 중복 정산이 없다.
+  function syncWallet(st) {
+    st = st || S.table;
+    if (!st || !st.seats) return 0;
     var i = mySeatIdx();
     var me = st.seats[i];
-    if (!me) return;
-    var base = S.handBase[i];
-    if (base == null) return;
-    var net = (me.chips || 0) - base;
-    if (!net) { paintHome(); return; }
-    var next = walletAdd(net);
+    if (!me || !S.handBase || S.handBase[i] == null) return 0;
+    var want = (me.chips || 0) - S.handBase[i];
+    var d = want - (S.walletApplied || 0);
+    if (!d) return 0;
+    S.walletApplied = want;
+    walletAdd(d);
+    paintHome();
+    return d;
+  }
+
+  // 핸드가 끝난 시점의 정산 (기존 호출부 호환)
+  function settleWallet(st) {
+    st = st || S.table;
+    if (!st || !st.seats) return;
+    syncWallet(st);
     paintHome();
   }
 
@@ -282,10 +299,12 @@
       S.handBaseKey = hkey;
       S.statsHand = st.handNo;
       S.handBase = st.seats.map(function (s) { return (s.chips || 0) + (s.totalBet || 0); });
+      S.walletApplied = 0;          // 새 판: 자산 반영 기준점도 새로
       S.lastTotalBet = st.seats.map(function () { return 0; });
       S.potFlewFor = 0;
     }
     if (st.phase === 'showdown' || st.phase === 'handover') recordStats(st, hkey);
+    syncWallet(st);                 // 베팅·쇼다운으로 내 칩이 바뀔 때마다 즉시 자산에 반영
 
     // 내 칩
     $('myChips').innerHTML = '<span>내 칩</span><b>' + money(st.seats[mySeatIdx()].chips) + '</b>';
@@ -293,7 +312,11 @@
     // 팟/보드
     $('potVal').textContent = money(H.potOf(st));
     var phaseNames = { idle: '대기', preflop: '프리플랍', flop: '플랍', turn: '턴', river: '리버', showdown: '쇼다운', handover: '핸드 종료' };
-    $('phaseLine').textContent = phaseNames[st.phase] || '';
+    var phaseTxt = phaseNames[st.phase] || '';
+    var matchOn = S.mode !== 'online' && S.matchHands > 0 && st.handNo > 0;
+    $('phaseLine').innerHTML = phaseTxt + (matchOn
+      ? '<span class="match-tag">매치 ' + Math.min(st.handNo, S.matchHands) + '/' + S.matchHands + '</span>'
+      : '');
 
     var comm = $('community');
     var boardSig = st.community.map(H.cardId).join('') + '|' + st.handNo;
@@ -838,6 +861,7 @@
   /* ---------------- 내 칩 자산 (지갑) ---------------- */
   // 로그인: holdem_users/{uid}.chips · 비로그인: localStorage['holdem_chips']
   var WALLET_KEY = 'holdem_chips';
+  var WALLET_BACKUP_KEY = 'holdem_chips_backup';   // 로그인 계정용 로컬 백업 { chips, at }
   var START_CHIPS = 2000;      // 처음 받는 칩
   var FREE_REFILL = 1000;      // 보유 칩이 0이 됐을 때 무료 리필
 
@@ -847,6 +871,11 @@
       if (v == null || v === '' || !isFinite(Number(v))) return START_CHIPS;
       return Math.max(0, Math.floor(Number(v)));
     } catch (e) { return START_CHIPS; }
+  }
+
+  // 로그인 상태의 로컬 백업 — 서버 저장이 늦거나 실패해도 다음 접속에 마지막 자산을 되살린다
+  function writeChipsBackup(n) {
+    try { localStorage.setItem(WALLET_BACKUP_KEY, JSON.stringify({ chips: Math.max(0, Math.floor(n || 0)), at: Date.now() })); } catch (e) { /* ignore */ }
   }
 
   function walletChips() {
@@ -859,9 +888,11 @@
     n = Math.max(0, Math.floor(Number(n) || 0));
     var O = onlineState();
     if (O && O.user && O.profile) {
+      writeChipsBackup(n);
       if (Math.floor(O.profile.chips || 0) !== n) {
         O.profile.chips = n;
-        if (window.Online && window.Online.saveProfile) window.Online.saveProfile({ chips: n });
+        if (window.Online && window.Online.queueChips) window.Online.queueChips(n);
+        else if (window.Online && window.Online.saveProfile) window.Online.saveProfile({ chips: n });
       }
       return n;
     }
@@ -872,6 +903,15 @@
   function walletAdd(delta) {
     if (!delta || !isFinite(delta)) return walletChips();
     return walletSet(walletChips() + Math.round(delta));
+  }
+
+  // 보류 중인 자산 저장을 지금 서버로 보낸다 (앱을 닫거나 화면을 벗어날 때)
+  function flushWallet() {
+    var O = onlineState();
+    if (O && O.user && O.profile && window.Online) {
+      if (window.Online.flushChips) window.Online.flushChips();
+      else if (window.Online.saveProfile) window.Online.saveProfile({ chips: Math.floor(O.profile.chips || 0) });
+    }
   }
 
   /* ---------------- 쿠폰 ---------------- */
@@ -1124,8 +1164,9 @@
     } else {
       setText('quickTag', '빠른 시작');
       setText('quickTitle', '빠른 8인 대전');
-      setText('quickSub', '설정 없이 바로 한 판 시작');
+      setText('quickSub', S.matchHands > 0 ? ('설정 없이 바로 ' + S.matchHands + '판 매치') : '설정 없이 바로 한 판 시작');
     }
+    setText('soloSub', S.matchHands > 0 ? ('2~8명 AI와 ' + S.matchHands + '판 매치') : '2~8명 AI와 자유롭게 연습');
 
     setText('inviteUrl', homeUrl().replace(/^https?:\/\//, ''));
     paintCouponBox();
@@ -1144,6 +1185,7 @@
     closeModal('guideModal');
     closeModal('resultModal');      // 홈으로 나가면 결과 창은 닫고, 판은 '이어하기'로 남긴다
     closeModal('refillModal');
+    closeModal('matchModal');
   }
 
   function closeHome() {
@@ -1178,7 +1220,7 @@
     S.turnKey = null;
     S.turnKeyFor = null;
     S.stats = {}; S.statsHand = 0; S.statsDone = 0; S.handBase = null;
-    S.handBaseKey = ''; S.statsDoneKey = '';
+    S.handBaseKey = ''; S.statsDoneKey = ''; S.walletApplied = 0; S.matchDone = false;
     closeModal('resultModal');
     closeModal('refillModal');
   }
@@ -1350,6 +1392,8 @@
 
   /* ---------------- 게임 흐름 ---------------- */
   function startGame() {
+    // 이전 판에서 베팅한 칩까지 자산에 정산하고 새 판을 연다
+    if (S.table && S.table.handNo) { syncWallet(S.table); flushWallet(); }
     S.mode = 'single';
     S.mySeat = 0;
     S.actionHandler = null;
@@ -1363,7 +1407,7 @@
     S.eqCache = { sig: '', eq: null, best: null };
     S.anCache = { sig: '', data: null };
     S.stats = {}; S.statsHand = 0; S.statsDone = 0; S.handBase = null;
-    S.handBaseKey = ''; S.statsDoneKey = '';
+    S.handBaseKey = ''; S.statsDoneKey = ''; S.walletApplied = 0; S.matchDone = false;
     S.dealtSeats = {}; S.seenFace = {}; S.lastTotalBet = []; S.potFlewFor = 0;
     S.prevCount = 0;
     S.raiseValue = 0;
@@ -1379,10 +1423,17 @@
 
   function newHand() {
     var st = S.table;
-    // 칩이 없는 AI 는 자동 리바이
-    st.seats.forEach(function (s) {
-      if (!s.isHuman && s.chips <= 0) s.chips = st.stack || S.stack;
-    });
+    if (!st) return;
+    if (S.matchDone) return;
+    // 매치(10판) 종료 조건 — 판수 완료 · 상대 전원 파산 · 내 파산
+    var endWhy = matchEndReason(st);
+    if (endWhy) { showMatchEnd(endWhy); return; }
+    // 칩이 없는 AI 는 자동 리바이 (무제한 연습에서만 — 매치에서는 파산하면 탈락)
+    if (!(S.matchHands > 0)) {
+      st.seats.forEach(function (s) {
+        if (!s.isHuman && s.chips <= 0) s.chips = st.stack || S.stack;
+      });
+    }
     if (st.seats[mySeatIdx()].chips <= 0) { openRefill(); return; }
     H.newHand(st);
     S.inHand = true;
@@ -1390,6 +1441,85 @@
     S.raiseValue = 0;
     render();
     runLoop();
+  }
+
+  /* ---------------- 매치(10판) ---------------- */
+  // '' = 계속, 'hands' = 판수 완료, 'sweep' = 상대 전원 파산, 'bust' = 내 파산
+  function matchEndReason(st) {
+    if (!st || S.mode === 'online' || !(S.matchHands > 0)) return '';
+    if (!st.handNo) return '';                     // 아직 첫 핸드 전
+    if (st.handNo >= S.matchHands) return 'hands';
+    var me = st.seats[mySeatIdx()];
+    if (me && (me.chips || 0) <= 0) return 'bust';
+    var alive = st.seats.filter(function (s, i) { return i !== mySeatIdx() && (s.chips || 0) > 0; });
+    if (!alive.length) return 'sweep';
+    return '';
+  }
+
+  function matchStandings(st) {
+    return st.seats.map(function (s, i) {
+      var e = S.stats[i] || { wins: 0, hands: 0, delta: 0 };
+      return {
+        i: i, name: s.isHuman ? (s.name || '나') : (s.name || ('AI ' + (i + 1))),
+        chips: Math.max(0, s.chips || 0), net: e.delta || 0, wins: e.wins || 0, hands: e.hands || 0,
+        me: i === mySeatIdx()
+      };
+    }).sort(function (a, b) {
+      return (b.chips - a.chips) || (b.net - a.net) || (b.wins - a.wins) || (a.i - b.i);
+    });
+  }
+
+  function showMatchEnd(reason) {
+    var st = S.table;
+    if (!st) return;
+    S.matchDone = true;
+    S.inHand = false;
+    syncWallet(st);
+    flushWallet();
+    var rows = matchStandings(st);
+    var meRow = rows.filter(function (r) { return r.me; })[0] || null;
+    var champ = rows[0] || null;
+    var hands = Math.min(st.handNo || 0, S.matchHands || st.handNo || 0);
+    setText('matchTitle', S.matchHands + '판 매치 결과');
+    setText('matchSub', {
+      hands: hands + '판을 모두 마쳤어요',
+      sweep: '상대를 모두 물리쳤어요',
+      bust: '칩을 모두 잃어 매치가 끝났어요'
+    }[reason] || (hands + '판 매치가 끝났어요'));
+
+    var hero = $('matchHero');
+    if (hero && champ) {
+      hero.className = 'res-hero' + (champ.me ? ' mine' : '');
+      hero.innerHTML = '<div class="res-crown">' + (champ.me ? '🏆' : '👑') + '</div>' +
+        '<div class="res-winner">' + esc(champ.name) + (champ.me ? '<b class="match-champ">우승!</b>' : '') + '</div>' +
+        '<div class="res-prize">' + money(champ.chips) + ' 칩</div>' +
+        '<div class="res-split">최종 보유 칩 · ' + (champ.net >= 0 ? '+' : '-') + money(Math.abs(champ.net)) + ' 손익</div>';
+    }
+
+    var box = $('matchRanks');
+    if (box) {
+      box.innerHTML = '<div class="res-rhead"><span>순위</span><span>플레이어</span><span>최종 칩</span><span>손익</span></div>' +
+        rows.map(function (r, k) {
+          var cls = r.net > 0 ? 'plus' : (r.net < 0 ? 'minus' : 'zero');
+          return '<div class="res-row' + (r.me ? ' me' : '') + (k === 0 ? ' won' : '') + '">' +
+            '<span class="rno">' + (k + 1) + '위</span>' +
+            '<span class="rname">' + esc(r.name) + (r.me ? '<b class="me-tag">나</b>' : '') +
+            '<i class="match-wins">' + r.wins + '승</i></span>' +
+            '<span class="rhand">' + money(r.chips) + '</span>' +
+            '<span class="rnet ' + cls + '">' + netTxt(r.net) + '</span>' +
+            '</div>';
+        }).join('');
+    }
+
+    var meEl = $('matchMe');
+    if (meEl && meRow) {
+      var rank = rows.indexOf(meRow) + 1;
+      meEl.innerHTML = '내 최종 순위 <b>' + rank + '위</b> · ' + money(hands) + '판 합산 <b>' +
+        netTxt(meRow.net) + '칩</b> · <b>' + meRow.wins + '승</b>';
+    }
+    var again = $('btnMatchAgain');
+    if (again) again.textContent = S.matchHands > 0 ? ('다시 ' + S.matchHands + '판 하기') : '한 판 더 하기';
+    openModal('matchModal');
   }
 
   function onHandEnd() {
@@ -1521,13 +1651,16 @@
     var nb = $('btnNextHand');
     if (nb) {
       var broke = S.mode !== 'online' && st.seats[mySeatIdx()] && st.seats[mySeatIdx()].chips <= 0;
+      var lastOfMatch = S.mode !== 'online' && S.matchHands > 0 && st.handNo >= S.matchHands;
       nb.disabled = false;
-      nb.textContent = broke ? '무료 칩 받고 계속하기' : '다음 핸드';
+      nb.textContent = lastOfMatch ? '최종 결과 보기' : (broke ? '무료 칩 받고 계속하기' : '다음 핸드');
     }
     var hold = $('resultHold');
     if (hold) {
       hold.hidden = S.mode === 'online';
-      hold.textContent = '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요';
+      hold.textContent = (S.matchHands > 0 && st.handNo >= S.matchHands)
+        ? '매치 마지막 판이에요 · 최종 결과를 확인해 보세요'
+        : '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요';
     }
   }
 
@@ -1842,6 +1975,12 @@
     if (tempoSeg) {
       Array.prototype.forEach.call(tempoSeg.children, function (b) {
         b.classList.toggle('sel', b.dataset.v === S.tempoKey);
+      });
+    }
+    var matchSeg = $('matchSeg');
+    if (matchSeg) {
+      Array.prototype.forEach.call(matchSeg.children, function (b) {
+        b.classList.toggle('sel', Number(b.dataset.v) === S.matchHands);
       });
     }
   }
@@ -2281,6 +2420,17 @@
         fast: '빠르게 — 짧게짧게 넘어갈게요'
       }[S.tempoKey] || '진행 속도를 바꿨어요');
     });
+    var matchSeg = $('matchSeg');
+    if (matchSeg) {
+      matchSeg.addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        S.matchHands = Number(b.dataset.v) || 0;
+        syncSegs();
+        saveSettings();
+        paintHome();
+        toast(S.matchHands > 0 ? (S.matchHands + '판 매치로 진행해요') : '매치 판수 제한 없이 연습해요');
+      });
+    }
     $('btnStart').addEventListener('click', function () { saveSettings(); startGame(); });
 
     // 튜토리얼
@@ -2331,6 +2481,23 @@
       if (S.nextHandHandler) { S.nextHandHandler(); return; }
       newHand();
     });
+    // 매치 최종 결산: 다시 10판 / 홈으로
+    var mAgain = $('btnMatchAgain');
+    if (mAgain) {
+      mAgain.addEventListener('click', function () {
+        closeModal('matchModal');
+        S.matchDone = false;
+        startGame();
+      });
+    }
+    var matchHome = $('btnMatchHome');
+    if (matchHome) {
+      matchHome.addEventListener('click', function () {
+        closeModal('matchModal');
+        clearTableForHome();
+        openHome();
+      });
+    }
     $('btnRefill').addEventListener('click', function () {
       if (S.mode === 'online' && S.onlineRefill) { S.onlineRefill(); closeModal('refillModal'); return; }
       var next = walletAdd(FREE_REFILL);                  // 보유 칩(자산)에 무료 리필
@@ -2343,6 +2510,17 @@
 
     window.addEventListener('resize', function () { positionSeats(); });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { positionSeats(); });
+
+    // 앱을 닫거나 화면을 벗어나는 순간: 그때까지의 손익을 확정하고 자산을 저장한다
+    function settleAndFlush() {
+      if (S.table && S.table.handNo && !S.matchDone) syncWallet(S.table);
+      flushWallet();
+    }
+    window.addEventListener('pagehide', settleAndFlush);
+    window.addEventListener('beforeunload', settleAndFlush);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') settleAndFlush();
+    });
     setInterval(function () {
       if (S.table && S.table.handNo) tickTurn();
     }, 500);
@@ -2389,16 +2567,15 @@
       avatarChar: avatarChar,
       useCoupon: useCoupon, openCoupons: openCoupons,
       settleLeave: function () {
-        var st = S.table;
-        if (!st || !S.handBase) return;
-        var i = mySeatIdx(), me = st.seats[i];
-        if (!me || S.handBase[i] == null) return;
-        var net = (me.chips || 0) - S.handBase[i];
-        if (!net) return;
-        walletAdd(net);
-        S.handBase[i] = me.chips;   // 같은 판에서 두 번 정산되지 않게
-        paintHome();
+        // 방을 나가거나 앱을 닫을 때: 그때까지의 손익을 즉시 확정한다
+        syncWallet(S.table);
+        flushWallet();
       },
+      settleNow: function () { return syncWallet(S.table); },
+      flushWallet: flushWallet,
+      showMatchEnd: showMatchEnd,
+      matchStandings: function () { return S.table ? matchStandings(S.table) : []; },
+      matchEndReason: function () { return S.table ? matchEndReason(S.table) : ''; },
       startGame: startGame, newHand: newHand, openSettings: openSettings, openRefill: openRefill,
       renderAnalysis: renderAnalysis, closeAnalysis: closeAnalysis,
       openHome: openHome, closeHome: closeHome, paintHome: paintHome,

@@ -2,8 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="color-scheme" content="dark" />
 <title>텍사스 홀덤 · 가상 칩</title>
 <meta name="description" content="실제 돈 없이 가상 칩으로 즐기는 텍사스 홀덤. 최대 8인 테이블, 초보자 튜토리얼과 족보표, 친구와 온라인 방." />
@@ -208,7 +207,7 @@
             <i class="pc teal"><span class="rk">7</span><span class="su">♣</span></i>
             <i class="pc mint"><span class="rk">7</span><span class="su">♦</span></i>
           </span>
-          <span class="mbody"><b class="mtitle">AI와 연습모드</b><span class="msub">2~8명 AI와 자유롭게 연습</span></span>
+          <span class="mbody"><b class="mtitle">AI와 연습모드</b><span class="msub" id="soloSub">2~8명 AI와 10판 매치</span></span>
         </button>
 
         <button class="mode-card m-quick" id="homeQuick" type="button">
@@ -259,6 +258,13 @@
         <button type="button" data-n="6">6</button>
         <button type="button" data-n="7">7</button>
         <button type="button" data-n="8">8</button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="field-label">매치 판수 <span class="hint">끝나면 최종 결산</span></div>
+      <div class="seg" id="matchSeg" role="group" aria-label="매치 판수">
+        <button type="button" data-v="10">10판 (기본)</button>
+        <button type="button" data-v="0">무제한</button>
       </div>
     </div>
     <div class="field">
@@ -356,6 +362,23 @@
       <button class="icon-x" type="button" data-close="onlineModal" aria-label="닫기">✕</button>
     </div>
     <div class="online-body" id="onlineBody"></div>
+  </div>
+</div>
+
+<!-- ===== 매치 최종 결산 (10판) ===== -->
+<div class="modal" id="matchModal" hidden>
+  <div class="sheet result match">
+    <div class="match-head">
+      <h2 id="matchTitle">10판 매치 결과</h2>
+      <p class="match-sub" id="matchSub"></p>
+    </div>
+    <div class="match-hero" id="matchHero"></div>
+    <div class="an-rank-list match-ranks" id="matchRanks"></div>
+    <p class="match-me" id="matchMe"></p>
+    <div class="sheet-actions">
+      <button class="btn ghost" type="button" id="btnMatchHome">홈으로</button>
+      <button class="btn primary" type="button" id="btnMatchAgain">다시 10판 하기</button>
+    </div>
   </div>
 </div>
 

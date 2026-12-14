@@ -68,7 +68,10 @@
     lobby: null,              // 대시보드: 대기 중인 공개 방 목록
     lobbyState: 'idle',       // idle | loading | ready | error
     lobbyUnsub: null,
-    resultTimer: null
+    resultTimer: null,
+    pendingChips: null,       // 서버에 아직 쓰지 않은 내 칩 (flushChips 대기)
+    chipsDirty: false,        // 내 칩이 로컬에서 바뀜 — 스냅샷이 덮어쓰지 않는다
+    chipsTimer: null
   };
 
   /* ================= Firebase 로딩 / 인증 ================= */
@@ -131,6 +134,9 @@
     if (O.profileUnsub) { try { O.profileUnsub(); } catch (e) { /* ignore */ } O.profileUnsub = null; }
     if (!u) {
       O.profile = null; O.uid = null;
+      O.pendingChips = null; O.chipsDirty = false;
+      if (O.chipsTimer) { clearTimeout(O.chipsTimer); O.chipsTimer = null; }
+      try { localStorage.removeItem('holdem_chips_backup'); } catch (e) { /* ignore */ }
       stopLobbyWatch();
       O.lobby = null; O.lobbyState = 'idle';
       paintAccount(); paintOnline();
@@ -150,8 +156,15 @@
     if (!ref) { paintAccount(); paintOnline(); return; }
     ref.get().then(function (snap) {
       if (snap && snap.exists) {
-        O.profile = Object.assign(O.profile, snap.data() || {});
+        var saved = snap.data() || {};
+        O.profile = Object.assign(O.profile, saved);
         if (!O.profile.nickname) O.profile.nickname = nickname;
+        // 서버보다 로컬 백업이 더 최근이면(=저장이 늦었거나 실패) 백업 값을 살리고 다시 저장
+        var bk = readChipsBackup();
+        if (bk && bk.chips !== Math.floor(O.profile.chips || 0) && bk.at > (Number(saved.updatedAt) || 0)) {
+          O.profile.chips = bk.chips;
+          queueChips(bk.chips);
+        }
       } else {
         return ref.set(O.profile, { merge: true }).catch(function (err) { handleErr(err, '계정 정보 저장'); });
       }
@@ -163,7 +176,10 @@
     try {
       O.profileUnsub = ref.onSnapshot(function (snap) {
         if (!snap || !snap.exists) return;
-        O.profile = Object.assign({ nickname: nickname, chips: 10000 }, snap.data() || {});
+        var data = snap.data() || {};
+        // 아직 서버에 닿지 않은 내 칩이 있으면 스냅샷의 예전 값으로 되돌리지 않는다
+        if (O.chipsDirty || O.pendingChips != null) delete data.chips;
+        O.profile = Object.assign({ nickname: nickname, chips: (O.profile && O.profile.chips) || 10000 }, data);
         paintAccount();
       }, function () { /* 권한 없음 → 로컬 값 유지 */ });
     } catch (e) { /* ignore */ }
@@ -1568,6 +1584,41 @@
       .catch(function (err) { if (permDenied(err)) { O.rulesNeeded = true; paintAccount(); } });
   }
 
+  /* ================= 칩 자산 저장 (즉시 기록 + 짧은 디바운스 + 종료 시 플러시) =================
+   * 베팅·쇼다운마다 칩이 바뀌므로 서버 쓰기를 매번 보내지 않고, 메모리·로컬 백업은 즉시,
+   * Firestore 는 0.6초 모아서 쓴다. 화면을 벗어나거나 앱을 닫을 때(flushChips)는 바로 보낸다.
+   * 진행 중인 내 칩을 서버 스냅샷이 예전 값으로 덮어쓰지 않도록 chipsDirty 로 막는다. */
+  function queueChips(n) {
+    O.pendingChips = Math.max(0, Math.floor(Number(n) || 0));
+    O.chipsDirty = true;
+    if (O.chipsTimer) clearTimeout(O.chipsTimer);
+    O.chipsTimer = setTimeout(function () { O.chipsTimer = null; flushChips(); }, 600);
+  }
+
+  function flushChips() {
+    if (O.chipsTimer) { clearTimeout(O.chipsTimer); O.chipsTimer = null; }
+    if (O.pendingChips == null) return Promise.resolve();
+    var n = O.pendingChips;
+    O.pendingChips = null;
+    if (!O.uid || !O.backend) { O.chipsDirty = false; return Promise.resolve(); }
+    // 백엔드 공통(merge) — Firestore 는 doc.set(merge), 모의 서버는 POST /merge
+    return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, { nickname: nick(), chips: n, updatedAt: Date.now() }))
+      .then(function () { O.chipsDirty = false; })
+      .catch(function (err) {
+        O.chipsDirty = false;
+        if (permDenied(err)) { O.rulesNeeded = true; paintAccount(); }
+      });
+  }
+
+  // 로그인 계정의 로컬 칩 백업 (app.js 가 남긴다) — 서버 저장이 늦거나 실패해도 이어서 쓴다
+  function readChipsBackup() {
+    try {
+      var v = JSON.parse(localStorage.getItem('holdem_chips_backup') || 'null');
+      if (!v || !isFinite(Number(v.chips))) return null;
+      return { chips: Math.max(0, Math.floor(Number(v.chips))), at: Number(v.at) || 0 };
+    } catch (e) { return null; }
+  }
+
   /* ================= 온라인 UI ================= */
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -1908,6 +1959,8 @@
       nearbyRadiusKm: NEARBY_RADIUS_KM, requestPosition: requestPosition,
       qrSvg: inviteQrSvg, inviteUrl: function () { return location.origin + location.pathname + (O.room ? '?room=' + roomCode() : ''); },
       resync: resync, netState: function () { return O.net; },
+      saveProfile: saveProfile, queueChips: queueChips, flushChips: flushChips,
+      walletChips: function () { return O.profile ? Math.max(0, Math.floor(O.profile.chips || 0)) : 0; },
       debug: {
         turnLimitFor: turnLimitFor, armTurnTimeout: armTurnTimeout, TURN: TURN_LIMIT_MS, AWAY: AWAY_LIMIT_MS,
         watchdog: watchdogTick, maybeTakeover: maybeTakeover, hostCandidates: hostCandidates,
