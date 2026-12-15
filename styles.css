@@ -343,6 +343,50 @@ body.on-home .leave-pill{display:none}
 }
 .seat .win.show{display:block}
 
+/* ---------- 순차 쇼다운: 한 사람씩 카드 공개 ---------- */
+/* 공개된 좌석의 최종 조합 — 좌석 플레이트 바로 아래 */
+.seat .handtag{
+  position:absolute; left:50%; bottom:-16px; transform:translateX(-50%) translateY(3px);
+  display:none; align-items:center; justify-content:center; white-space:nowrap;
+  font-size:8.5px; font-weight:800; letter-spacing:-.01em;
+  color:#1a1405; background:linear-gradient(160deg,#ffe9b8,#e9c67e);
+  border:1px solid #a6802f; border-radius:999px; padding:1px 7px;
+  box-shadow:0 2px 9px rgba(0,0,0,.5), 0 0 12px rgba(239,203,131,.35);
+  z-index:6; pointer-events:none;
+  transition:opacity .2s ease, transform .2s ease;
+}
+@media (min-width:760px){ .seat .handtag{font-size:11px; bottom:-19px; padding:2px 10px} }
+.seat .handtag.show{display:flex; opacity:1; transform:translateX(-50%) translateY(0)}
+.seat.revealed .plate{border-color:rgba(239,203,131,.45)}
+/* 지금 패를 까는 좌석 — 은은한 금색 테두리 + 테두리 숨쉬기 */
+.seat.revealing{z-index:7}
+.seat.revealing .plate{
+  border-color:#ffd88a; background:rgba(58,44,14,.96);
+  box-shadow:0 0 0 1px rgba(255,216,138,.8), 0 0 22px rgba(239,203,131,.55);
+}
+.seat.revealing .card .cf{box-shadow:0 0 0 2px rgba(255,216,138,.9), 0 0 16px rgba(239,203,131,.5)}
+.seat.revealing::after{
+  content:''; position:absolute; inset:-7px -6px; border-radius:16px;
+  border:1px solid rgba(255,216,138,.55); box-shadow:0 0 18px rgba(239,203,131,.35);
+  pointer-events:none; animation:revealGlow 1.2s ease-in-out infinite;
+}
+@keyframes revealGlow{
+  0%,100%{opacity:.45; transform:scale(1)}
+  50%{opacity:1; transform:scale(1.03)}
+}
+/* 중앙 상태줄: 쇼다운 중에는 까는 사람 + 조합을 크게 */
+.phase-line.showdown{
+  flex-direction:column; gap:0; letter-spacing:0; text-transform:none; line-height:1.25;
+}
+.phase-line.showdown .rev-who{font-size:10px; font-weight:700; color:#dff0e6; letter-spacing:.02em}
+.phase-line.showdown .rev-hand{font-size:12.5px; font-weight:800; color:var(--gold)}
+@media (min-width:760px){
+  .phase-line.showdown .rev-who{font-size:12px}
+  .phase-line.showdown .rev-hand{font-size:15px}
+}
+body.no-anim .seat.revealing::after{animation:none}
+body.no-anim .seat .handtag{transition:none}
+
 .table-note{
   position:absolute; left:50%; bottom:4%; transform:translateX(-50%);
   font-size:10.5px; color:rgba(234,243,236,.8); background:rgba(3,14,10,.7);

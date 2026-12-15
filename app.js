@@ -171,11 +171,12 @@
       plate.appendChild(av); plate.appendChild(meta); plate.appendChild(turn); plate.appendChild(wait);
       var bet = document.createElement('div'); bet.className = 'bet';
       var win = document.createElement('div'); win.className = 'win';
+      var handtag = document.createElement('div'); handtag.className = 'handtag';
 
       el.appendChild(badge); el.appendChild(dealer); el.appendChild(hole);
-      el.appendChild(plate); el.appendChild(bet); el.appendChild(win);
+      el.appendChild(plate); el.appendChild(bet); el.appendChild(win); el.appendChild(handtag);
       wrap.appendChild(el);
-      S.seatEls.push({ el: el, hole: hole, ch: ch, badge: badge, bet: bet, win: win, plate: plate, turn: turn, wait: wait, nm: nm });
+      S.seatEls.push({ el: el, hole: hole, ch: ch, badge: badge, bet: bet, win: win, plate: plate, turn: turn, wait: wait, nm: nm, handtag: handtag });
     });
     positionSeats();
   }
@@ -320,9 +321,150 @@
     resetQuick();
   }
 
+  /* ---------------- 순차 쇼다운 공개 ---------------- */
+  // 쇼다운 때 살아 있는 참가자의 패를 한 번에 열지 않고, 딜러 다음 좌석부터
+  // 한 사람씩 카드를 까면서 그 사람이 완성한 최종 족보(조합)를 알려준다.
+  var REVEAL_MS = { slow: 1400, normal: 950, fast: 550 };   // 한 사람당 공개 간격
+  var REVEAL_HOLD_MS = 560;                                  // 마지막 공개 → 결과 창 전 텀
+  var seq = { key: '', order: [], shown: {}, step: 0, current: -1, active: false, timer: null, waiters: [] };
+
+  function revealGap() { return REVEAL_MS[S.tempoKey] || REVEAL_MS.normal; }
+
+  // 딜러 다음 좌석부터 — 폴드하지 않고 카드가 남아 있는 좌석만
+  function showdownOrderOf(st) {
+    var n = st.seats.length, out = [];
+    for (var k = 1; k <= n; k++) {
+      var j = (st.button + k) % n, s = st.seats[j];
+      if (!s || s.folded) continue;
+      if (!s.cards || !s.cards.length) continue;
+      out.push(j);
+    }
+    return out;
+  }
+
+  function seqKeyOf(st) { return (st.handNo || 0) + '#' + st.seats.length; }
+
+  function seqStop() {
+    if (seq.timer) { clearTimeout(seq.timer); seq.timer = null; }
+    seq.active = false;
+    seq.current = -1;
+    seq.shown = {};
+    seq.step = 0;
+    seq.order = [];
+  }
+
+  function seqResolve() {
+    var w = seq.waiters.slice();
+    seq.waiters = [];
+    w.forEach(function (fn) { try { fn(); } catch (e) { /* ignore */ } });
+  }
+
+  // 순차 공개가 끝날 때까지 기다리는 프로미스 (쇼다운이 아니면 바로 통과)
+  function revealWait() {
+    return new Promise(function (resolve) {
+      if (!seq.active) { resolve(); return; }
+      seq.waiters.push(resolve);
+    });
+  }
+
+  // 지금 이 좌석의 패를 보여도 되는지 (순차 공개 중에는 아직 차례가 아닌 좌석을 가린다)
+  function seqShowFace(i) {
+    if (!seq.active) return true;
+    return !!seq.shown[i];
+  }
+
+  // 새 쇼다운을 감지해 순차 공개를 시작한다 (render 맨 앞에서 호출)
+  function seqEnsure(st) {
+    if (!st) return;
+    if (st.phase !== 'showdown') {
+      if (seq.active || seq.key) { seqStop(); seq.key = ''; seqResolve(); }
+      return;
+    }
+    var key = seqKeyOf(st);
+    if (seq.key === key) return;              // 이미 이번 판 공개를 시작했거나 끝냈다
+    seq.key = key;
+    seq.order = showdownOrderOf(st);
+    seq.shown = {}; seq.step = 0; seq.current = -1;
+    seq.active = seq.order.length > 0;
+    if (!seq.active) { seqResolve(); return; }
+    seq.timer = setTimeout(function () { seq.timer = null; seqStep(key); }, 60);
+  }
+
+  function seqStep(key) {
+    // 온라인 참가자는 방 상태가 갱신될 때마다 새 테이블 객체를 받는다 —
+    // 객체 동일성이 아니라 판(핸드) 키로 이어서 진행해야 공개가 끊기지 않는다.
+    var cur = S.table;
+    if (!cur || seq.key !== key || seqKeyOf(cur) !== key || !seq.active) { seqAbort(key); return; }
+    if (seq.step >= seq.order.length) { seqFinish(key); return; }
+    var i = seq.order[seq.step++];
+    seq.current = i;
+    seq.shown[i] = 1;
+    render();                                  // 카드 뒤집기 + 조합 배지
+    if (seq.step >= seq.order.length) {
+      seq.timer = setTimeout(function () { seq.timer = null; seqFinish(key); }, REVEAL_HOLD_MS);
+    } else {
+      seq.timer = setTimeout(function () { seq.timer = null; seqStep(key); }, revealGap());
+    }
+  }
+
+  function seqFinish(key) {
+    if (key && seq.key !== key) return;
+    seq.active = false;
+    seq.current = -1;
+    seqResolve();
+    render();                                  // 승자 표시 · 팟 이동은 마지막에
+  }
+
+  function seqAbort(key) {
+    if (key && seq.key !== key) return;
+    seqStop();
+    seq.key = '';
+    seqResolve();
+  }
+
+  // 족보 → 짧은 조합 이름 (예: '원 페어 · K', '투 페어 · A·Q', '스트레이트 · 10 하이')
+  function handComboText(h) {
+    if (!h) return '';
+    var t = h.tie || [], L = H.rankLabel, SY = H.SUIT_SYMBOL;
+    var high = function (r) { return r === 5 ? '5' : L(r); };
+    switch (h.cat) {
+      case 8:
+        return (SY[h.suit] || '♠') + ' ' + (t[0] === 14 ? '로열 스트레이트 플러시' : high(t[0]) + ' 스트레이트 플러시');
+      case 7: return '포카드 · ' + L(t[0]);
+      case 6: return '풀 하우스 · ' + L(t[0]) + '·' + L(t[1]);
+      case 5: return '플러시 · ' + (SY[h.suit] || '♠') + ' ' + L(t[0]) + ' 하이';
+      case 4: return '스트레이트 · ' + high(t[0]) + ' 하이';
+      case 3: return '트리플 · ' + L(t[0]);
+      case 2: return '투 페어 · ' + L(t[0]) + '·' + L(t[1]);
+      case 1: return '원 페어 · ' + L(t[0]);
+      default: return '하이카드 · ' + L(t[0]);
+    }
+  }
+
+  // 좌석별 최종 조합 (판이 바뀌기 전까지 캐시)
+  var comboCache = { sig: '', map: {} };
+  function combosOf(st) {
+    // 홀카드는 온라인 참가자 화면에서 쇼다운 직전에야 도착한다 — 카드까지 서명에 넣어야 캐시가 상하지 않는다
+    var sig = (st.handNo || 0) + '|' + st.phase + '|' + st.community.map(H.cardId).join('') +
+      '|' + st.seats.map(function (s) { return s.folded ? 'f' : (s.cards || []).map(H.cardId).join(''); }).join(',');
+    if (comboCache.sig === sig) return comboCache.map;
+    var map = {};
+    if (st.community.length >= 3) {
+      st.seats.forEach(function (s, i) {
+        if (s.folded || !s.cards || s.cards.length < 2) return;
+        var h = s.hand || seatHandOf(st, i);
+        var txt = handComboText(h);
+        if (txt) map[i] = txt;
+      });
+    }
+    comboCache = { sig: sig, map: map };
+    return map;
+  }
+
   function render() {
     var st = S.table;
     if (!st) return;
+    seqEnsure(st);                             // 쇼다운이면 한 사람씩 공개 시작
     if (S.posMySeat !== mySeatIdx() || S.posCount !== st.seats.length) {
       S.posMySeat = mySeatIdx();
       S.posCount = st.seats.length;
@@ -358,9 +500,25 @@
     var phaseNames = { idle: '대기', preflop: '프리플랍', flop: '플랍', turn: '턴', river: '리버', showdown: '쇼다운', handover: '핸드 종료' };
     var phaseTxt = phaseNames[st.phase] || '';
     var matchOn = S.mode !== 'online' && matchLimit() > 0 && st.handNo > 0;
-    $('phaseLine').innerHTML = phaseTxt + (matchOn
-      ? '<span class="match-tag">매치 ' + Math.min(st.handNo, matchLimit()) + '/' + matchLimit() + '</span>'
-      : '');
+    var combos = combosOf(st);
+    var pl = $('phaseLine');
+    if (st.phase === 'showdown') {
+      // 쇼다운: 지금 패를 까는 사람과 그 사람의 조합을 중앙에 보여 준다
+      pl.classList.add('showdown');
+      var revName = seq.active && seq.current >= 0 ? seatName(seq.current) : '';
+      var revHand = seq.active && seq.current >= 0 ? (combos[seq.current] || '패 공개') : '';
+      if (revName) {
+        pl.innerHTML = '<b class="rev-who">' + esc(revName) + '</b><span class="rev-hand">' + esc(revHand) + '</span>';
+      } else {
+        pl.innerHTML = '<b class="rev-who">쇼다운</b><span class="rev-hand">' +
+          (seq.order.length ? '전원 공개 완료' : '패 공개') + '</span>';
+      }
+    } else {
+      pl.classList.remove('showdown');
+      pl.innerHTML = phaseTxt + (matchOn
+        ? '<span class="match-tag">매치 ' + Math.min(st.handNo, matchLimit()) + '/' + matchLimit() + '</span>'
+        : '');
+    }
 
     var comm = $('community');
     var boardSig = st.community.map(H.cardId).join('') + '|' + st.handNo;
@@ -406,9 +564,12 @@
       var ref = S.seatEls[i];
       if (!ref) return;
       var isTurn = st.toAct === i && st.phase !== 'showdown' && st.phase !== 'handover';
+      var seqLive = seq.active;                       // 순차 공개가 진행 중인가
       ref.el.classList.toggle('active', isTurn);
       ref.el.classList.toggle('folded', !!seat.folded);
-      ref.el.classList.toggle('winner', seat.winAmount > 0);
+      // 승자 표시·팟 이동은 모든 패가 까진 뒤에 (공개 순서가 미리 새지 않도록)
+      ref.el.classList.toggle('winner', seat.winAmount > 0 && !seqLive);
+      ref.el.classList.toggle('revealing', seqLive && seq.current === i);
       ref.el.classList.toggle('is-dealer', st.button === i && st.handNo > 0);
       ref.el.classList.toggle('left', !!seat.left);
       ref.ch.textContent = money(seat.chips);
@@ -427,13 +588,14 @@
         ref.wait.classList.remove('show');
       }
 
-      var showFace = i === mySeatIdx() || seat.revealed;
+      var showFace = i === mySeatIdx() || (seat.revealed && seqShowFace(i));
       var seenKey = i + '|' + st.handNo;
       var myStrong = (i === mySeatIdx() && strong) ? strong : null;
       var holeSig = st.handNo + '|' + seat.cards.map(function (c) { return showFace ? H.cardId(c) : 'x'; }).join('') + '|' + (showFace ? 'f' : 'b') + '|' + (best && i === mySeatIdx() ? best.hand.cat : '') + '|' + (myStrong ? myStrong.tier + (strongOnBoard ? 'b' : 'h') : 0);
       if (ref.hole.dataset.sig !== holeSig) {
         ref.hole.innerHTML = '';
-        var firstDeal = S.dealtSeats[i] !== st.handNo && seat.cards.length > 0;
+        var sdPhase = st.phase === 'showdown' || st.phase === 'handover';
+        var firstDeal = !sdPhase && S.dealtSeats[i] !== st.handNo && seat.cards.length > 0;
         var dv = S.anim ? dealVec(ref.el) : { dx: 0, dy: 0 };
         var order = dealOrder(st, i);
         seat.cards.forEach(function (c, k) {
@@ -466,9 +628,19 @@
       ref.badge.textContent = btxt;
       ref.badge.classList.toggle('show', !!btxt && !(st.phase === 'showdown' || st.phase === 'handover'));
       ref.bet.textContent = '🪙 ' + money(seat.bet);
-      ref.el.classList.toggle('has-bet', seat.bet > 0);
+      ref.el.classList.toggle('has-bet', seat.bet > 0 && !(st.phase === 'showdown' || st.phase === 'handover'));
       ref.win.textContent = '👑 +' + money(seat.winAmount);
-      ref.win.classList.toggle('show', seat.winAmount > 0);
+      ref.win.classList.toggle('show', seat.winAmount > 0 && !seqLive);
+      // 공개된 좌석의 최종 조합 배지 (예: '투 페어 · A·Q')
+      var combo = '';
+      if (st.phase === 'showdown' && seat.revealed && !seat.folded && seat.cards.length && seqShowFace(i)) {
+        combo = combos[i] || '';
+      }
+      if (ref.handtag) {
+        if (ref.handtag.textContent !== combo) ref.handtag.textContent = combo;
+        ref.handtag.classList.toggle('show', !!combo);
+      }
+      ref.el.classList.toggle('revealed', !!combo);
     });
 
     // 베팅 칩이 팟으로 날아가는 효과
@@ -480,8 +652,8 @@
         if (now > prev && S.seatEls[i]) flyChip(S.seatEls[i].el, potEl, now - prev, 0);
         S.lastTotalBet[i] = now;
       });
-      // 쇼다운: 팟이 승자에게 모여 날아간다
-      if ((st.phase === 'showdown' || st.phase === 'handover') && S.potFlewFor !== st.handNo) {
+      // 쇼다운: 팟이 승자에게 모여 날아간다 (패를 다 깐 뒤)
+      if ((st.phase === 'showdown' || st.phase === 'handover') && !seq.active && S.potFlewFor !== st.handNo) {
         S.potFlewFor = st.handNo;
         st.seats.forEach(function (seat, i) {
           if (seat.winAmount > 0 && S.seatEls[i]) {
@@ -1598,12 +1770,16 @@
   function onHandEnd() {
     var st = S.table;
     S.inHand = false;
-    render();                                   // 쇼다운: 카드 공개 + 팟이 승자에게 모이는 애니메이션
-    return sleep(1050).then(function () {       // 결과 창 전에 테이블을 읽을 시간을 둔다
+    render();                                   // 쇼다운: 한 사람씩 카드 공개 + 조합 안내
+    var hadSeq = seq.active;                    // 순차 공개가 돌고 있었는지 (폴드 승부면 바로 결과)
+    return revealWait().then(function () {      // 모든 패가 까질 때까지 기다린다
       if (S.table !== st) return;
-      var res = st.results;
-      if (res) showResult(res);
-      // 칩이 0이어도 결과 창 위에 리필 창을 겹치지 않는다 — '다음 핸드'를 누를 때 리필을 띄운다
+      return sleep(hadSeq ? 380 : 1050).then(function () {   // 결과 창 전에 테이블을 읽을 시간을 둔다
+        if (S.table !== st) return;
+        var res = st.results;
+        if (res) showResult(res);
+        // 칩이 0이어도 결과 창 위에 리필 창을 겹치지 않는다 — '다음 핸드'를 누를 때 리필을 띄운다
+      });
     });
   }
 
@@ -2127,7 +2303,8 @@
           '<div class="step-item"><span class="kbd">턴</span> 1장 더 (4장)</div>' +
           '<div class="step-item"><span class="kbd">리버</span> 마지막 1장 (5장) → <b>쇼다운</b>으로 승자 결정</div>' +
           '</div></div>' +
-          '<p>각 단계마다 <b>체크·콜·레이즈·폴드</b> 중 하나를 고릅니다. 모두가 같은 금액을 맞추면 다음 단계로 넘어가요.</p>';
+          '<p>각 단계마다 <b>체크·콜·레이즈·폴드</b> 중 하나를 고릅니다. 모두가 같은 금액을 맞추면 다음 단계로 넘어가요.</p>' +
+          '<p style="color:#93a89c">쇼다운에서는 남은 사람의 카드가 <b>한 사람씩</b> 까지고, 그때마다 완성된 조합(<b style="color:#efcb83">투 페어 · A·Q</b>)이 좌석과 테이블 가운데에 표시돼요.</p>';
       }
     },
     {
@@ -2643,6 +2820,14 @@
       setAnim: function (v) { S.anim = !!v; applyAnim(); },
       setTempo: function (k) { if (TEMPO[k]) { S.tempoKey = k; applyTempo(); syncSegs(); saveSettings(); } return S.tempo; },
       get tempo() { return S.tempo; },
+      get reveal() {
+        // 테스트용: 순차 공개 진행 상황
+        return {
+          active: seq.active, key: seq.key, step: seq.step, current: seq.current,
+          order: seq.order.slice(), shown: Object.keys(seq.shown).map(Number),
+          gap: revealGap(), finished: !!seq.key && !seq.active
+        };
+      },
       getStats: function () { return S.stats; }
     };
 
@@ -2650,6 +2835,19 @@
       S: S, H: H, money: money, toast: toast, sleep: sleep,
       render: render, buildSeats: buildSeats, positionSeats: positionSeats,
       openModal: openModal, closeModal: closeModal, showResult: showResult,
+      revealWait: revealWait,
+      get reveal() {
+        return {
+          active: seq.active, key: seq.key, step: seq.step, current: seq.current,
+          order: seq.order.slice(), shown: Object.keys(seq.shown).map(Number),
+          gap: revealGap(), finished: !!seq.key && !seq.active
+        };
+      },
+      comboText: function (i) {
+        var st = S.table;
+        if (!st || !st.seats[i]) return '';
+        return combosOf(st)[i] || '';
+      },
       mySeatIdx: mySeatIdx, isMyTurn: isMyTurn, setMode: setMode,
       walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet,
       avatarChar: avatarChar,

@@ -1319,6 +1319,15 @@
     }
   }
 
+  // app.js 의 순차 쇼다운 공개가 끝날 때까지 기다린다 (공개가 없던 판이면 바로 false)
+  async function waitShowdownReveal() {
+    var had = false;
+    try { had = !!(App && App.reveal && App.reveal.active); } catch (e) { had = false; }
+    if (!had) return false;
+    try { await App.revealWait(); } catch (e) { /* ignore */ }
+    return true;
+  }
+
   async function hostHandEnd() {
     var st = O.engine;
     if (!st) return;
@@ -1328,7 +1337,8 @@
     clearTurnDeadline();
     renderHost();
     await writePublic();
-    await sleep(1050);                    // 카드 공개 · 팟 이동을 테이블에서 먼저 보여준다
+    var hadSeq = await waitShowdownReveal();   // 한 사람씩 카드를 까고 조합을 보여줄 때까지
+    await sleep(hadSeq ? 380 : 1050);          // 팟 이동을 테이블에서 먼저 보여준다
     if (!O.engine || O.engine !== st) return;
     App.showResult(st.results || { reason: 'fold', pots: [], winners: [] });
     var btn = $('btnNextHand');
@@ -1396,24 +1406,32 @@
     }
     App.setTable(view);
     updateRoomBar();
-    // 결과 표시 (쇼다운 공개를 본 뒤 띄운다)
+    // 결과 표시 (한 사람씩 카드가 공개된 뒤 띄운다)
     var res = view.results;
     if (res && view.handNo !== O.lastResultHand && (view.phase === 'showdown' || view.phase === 'handover')) {
       O.lastResultHand = view.handNo;
       if (O.resultTimer) { clearTimeout(O.resultTimer); O.resultTimer = null; }
-      O.resultTimer = setTimeout(function () {
-        O.resultTimer = null;
-        if (!O.room || !O.room.game || O.room.game.handNo !== view.handNo) return;
-        App.showResult(res);
-        var btn = $('btnNextHand');
-        if (btn) { btn.disabled = true; btn.textContent = '방장이 다음 핸드를 시작해요'; }
-      }, 1050);
+      var handNo = view.handNo;
+      showGuestResultSoon(handNo, res);
     }
     if (view.phase === 'preflop' && view.handNo !== O.lastResultHand) App.hideResult();
     if (O.lastResultHand !== view.handNo) {
       if (O.resultTimer) { clearTimeout(O.resultTimer); O.resultTimer = null; }
       App.hideResult();
     }
+  }
+
+  // 참가자 화면: 순차 공개가 끝난 뒤 결과 창을 띄우고, 도중에 판이 바뀌면 취소한다
+  async function showGuestResultSoon(handNo, res) {
+    var had = await waitShowdownReveal();
+    if (O.resultTimer) { clearTimeout(O.resultTimer); O.resultTimer = null; }
+    O.resultTimer = setTimeout(function () {
+      O.resultTimer = null;
+      if (!O.room || !O.room.game || O.room.game.handNo !== handNo) return;
+      App.showResult(res);
+      var btn = $('btnNextHand');
+      if (btn) { btn.disabled = true; btn.textContent = '방장이 다음 핸드를 시작해요'; }
+    }, had ? 380 : 1050);
   }
 
   function guestAction(action) {
