@@ -52,6 +52,9 @@
   </div>
 
   <main class="stage">
+    <div class="turn-banner" id="turnBanner" hidden>
+      <span class="tb-fire" aria-hidden="true">🔥</span><b>내 차례!</b><span class="tb-sub" id="turnBannerSub">30초 안에 골라 주세요</span>
+    </div>
     <div class="table-wrap" id="tableWrap">
       <div class="felt"><div class="felt-rim"></div><div class="felt-line"></div><div class="felt-mark"><span class="sp">♠</span><span class="tx">TEXAS HOLD'EM</span></div></div>
       <div class="center">
@@ -77,6 +80,7 @@
   </section>
 
   <footer class="actions" id="actions">
+    <div class="turn-progress" id="turnProgress" hidden><i id="turnProgressBar"></i></div>
     <div class="turn-chip" id="turnChip" hidden><span>남은 시간</span><b>30</b><span>초</span></div>
     <div class="raise-box" id="raiseBox">
       <div class="quick">
@@ -109,7 +113,11 @@
 <aside class="analysis" id="analysis" aria-label="내 패와 족보 분석">
   <div class="an-top">
     <span class="an-grip" aria-hidden="true"></span>
-    <h2 class="an-title">패 분석</h2>
+    <h2 class="an-title">패널</h2>
+    <div class="an-tabs" id="anTabs" role="tablist" aria-label="패널 전환">
+      <button type="button" class="an-tab on" data-an-tab="analysis" role="tab" aria-selected="true">📊 패 분석</button>
+      <button type="button" class="an-tab" data-an-tab="chat" role="tab" aria-selected="false">💬 채팅<i class="an-tab-dot" id="chatDot" hidden>0</i></button>
+    </div>
     <button class="an-close" id="anClose" type="button" aria-label="분석 닫기">✕</button>
   </div>
   <div class="an-scroll" id="anScroll">
@@ -135,7 +143,21 @@
       <div class="an-rank-list" id="anRankList"></div>
       <p class="an-note">이번 세션 기준 · 칩 변동은 핸드마다 누적</p>
     </section>
+    <section class="an-block an-prev" id="anBlockPrev">
+      <header class="an-head">
+        <h3>전 핸드 결과</h3>
+        <span class="an-prev-no" id="anPrevNo"></span>
+      </header>
+      <div class="an-prev-list" id="anPrevList"></div>
+    </section>
     <p class="an-foot">족보 10개 · 같은 족보는 숫자(키커)로 비교</p>
+  </div>
+  <div class="chat-pane" id="chatPane" hidden>
+    <div class="chat-list" id="chatList" aria-live="polite"></div>
+    <form class="chat-form" id="chatForm" autocomplete="off">
+      <input class="chat-input" id="chatInput" type="text" maxlength="120" placeholder="메시지를 입력하세요" aria-label="채팅 메시지" autocomplete="off">
+      <button class="chat-send" id="chatSend" type="submit">보내기</button>
+    </form>
   </div>
 </aside>
 <div class="an-backdrop" id="anBackdrop" hidden></div>
@@ -169,15 +191,39 @@
     <!-- 메인 3단 -->
     <div class="home-grid">
 
-      <!-- 왼쪽: 내 칩 · 전적 -->
-      <section class="hcard chips-card" aria-label="내 칩과 전적">
+      <!-- 왼쪽: 내 칩 · 통장 · 전적 -->
+      <section class="hcard chips-card" aria-label="내 칩과 통장">
         <div class="cc-top">
-          <span class="cc-label">내 보유 칩</span>
+          <span class="cc-label">내 자산</span>
           <span class="cc-tag" id="chipsTag">연습</span>
         </div>
-        <div class="cc-amount"><b id="chipsValue">2,000</b><span>칩</span></div>
+        <div class="cc-split">
+          <div class="cc-half wallet">
+            <span class="cc-half-lbl">지갑 <i>게임에 쓰는 칩</i></span>
+            <div class="cc-amount"><b id="chipsValue">2,000</b><span>칩</span></div>
+          </div>
+          <div class="cc-half bank">
+            <span class="cc-half-lbl">통장 <i>안전 보관</i></span>
+            <div class="cc-amount"><b id="bankValue">0</b><span>칩</span></div>
+          </div>
+        </div>
+        <div class="cc-bank">
+          <div class="cc-bank-row">
+            <input class="cc-bank-input" id="bankAmount" type="text" inputmode="numeric" maxlength="9"
+                   placeholder="금액" aria-label="통장 입출금 금액" autocomplete="off">
+            <div class="cc-bank-quick" role="group" aria-label="금액 비율">
+              <button type="button" data-bank-pct="25">25%</button>
+              <button type="button" data-bank-pct="50">50%</button>
+              <button type="button" data-bank-pct="100">전액</button>
+            </div>
+          </div>
+          <div class="cc-bank-btns">
+            <button class="cc-bank-btn in" id="bankDeposit" type="button">🏦 통장에 넣기</button>
+            <button class="cc-bank-btn out" id="bankWithdraw" type="button">💵 통장에서 빼기</button>
+          </div>
+          <p class="cc-bank-note" id="bankNote">통장에 넣은 칩은 게임에 걸리지 않아요</p>
+        </div>
         <div class="cc-record" id="chipsRecord">0승 0패</div>
-        <div class="cc-spacer" aria-hidden="true"></div>
         <button class="cc-manage" id="chipsManage" type="button"><span id="chipsManageText">계정 연동</span><i aria-hidden="true">›</i></button>
       </section>
 
@@ -268,12 +314,8 @@
       </div>
     </div>
     <div class="field">
-      <div class="field-label">시작 칩</div>
-      <div class="seg" id="stackSeg" role="group" aria-label="시작 칩">
-        <button type="button" data-v="1000">1,000</button>
-        <button type="button" data-v="2000">2,000</button>
-        <button type="button" data-v="5000">5,000</button>
-      </div>
+      <div class="field-label">테이블 입장 <span class="hint">지갑 칩 전체로 시작</span></div>
+      <div class="stack-info" id="stackInfo">지갑에 있는 칩 전부를 들고 테이블에 앉아요 · AI도 같은 금액으로 시작</div>
     </div>
     <div class="field">
       <div class="field-label">블라인드 <span class="hint">SB / BB</span></div>
@@ -305,7 +347,7 @@
         <button type="button" data-v="fast">빠르게</button>
       </div>
     </div>
-    <p class="sheet-note">가상 칩으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 파산하면 칩이 자동으로 채워지지 않아요 — 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어오세요.</p>
+    <p class="sheet-note">가상 칩으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 파산하면 칩이 자동으로 채워지지 않아요 — 통장에서 꺼내거나 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어오세요.</p>
     <div class="sheet-actions">
       <button class="btn ghost" type="button" id="btnOpenGuide">튜토리얼 보기</button>
       <button class="btn primary" type="button" id="btnStart">게임 시작</button>
@@ -419,10 +461,11 @@
 <!-- ===== 칩 부족 안내 (무료 리필 없음) ===== -->
 <div class="modal" id="refillModal" hidden>
   <div class="sheet result">
-    <h2>보유 칩이 부족해요!</h2>
-    <p class="result-text">파산하면 칩이 자동으로 채워지지 않아요.<br>쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어오세요.</p>
+    <h2>지갑 칩이 부족해요!</h2>
+    <p class="result-text" id="needChipsText">파산하면 칩이 자동으로 채워지지 않아요.<br>통장에서 꺼내거나 쿠폰·⚡ 빠른 8인 대전으로 칩을 벌어오세요.</p>
     <div class="sheet-actions">
-      <button class="btn primary wide" type="button" id="btnGoQuick">⚡ 빠른 8인 대전</button>
+      <button class="btn primary wide" type="button" id="btnGoBank">🏦 통장에서 꺼내기</button>
+      <button class="btn ghost wide" type="button" id="btnGoQuick">⚡ 빠른 8인 대전</button>
       <button class="btn ghost wide" type="button" id="btnGoCoupon">🎟 쿠폰 입력</button>
       <button class="btn ghost wide" type="button" id="btnGoHome">홈으로</button>
     </div>

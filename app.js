@@ -56,7 +56,17 @@
     anSort: 'chips',
     anVsOpen: { better: true, worse: true },
     deadline: null,
-    pendingResult: null   // 홈으로 나간 사이 끝난 판 (돌아올 때 결과 창을 띄운다)
+    pendingResult: null,  // 홈으로 나간 사이 끝난 판 (돌아올 때 결과 창을 띄운다)
+    mode: 'single',
+    runoutHand: 0,        // 올인 런아웃 중인 핸드 번호 (0 = 아님)
+    boardLimit: 0,        // 런아웃 중 화면에 보이는 공통패 수
+    runoutGap: 0,         // 테스트용 간격 오버라이드 (0 = 2000ms)
+    prevHand: null,       // 직전 핸드 결과 { handNo, reason, rows: [...] }
+    panelTab: 'analysis', // 오른쪽 패널: analysis | chat
+    chat: [],             // 싱글 모드 로컬 채팅
+    chatSeq: 0,
+    chatSeenAt: 0,        // 마지막으로 채팅 탭을 보던 시각 (안 읽은 메시지 계산)
+    chatAI: 0
   };
 
   /* ---------------- 설정 저장 ---------------- */
@@ -235,7 +245,7 @@
   }
 
   function recordStats(st, hkey) {
-    if (!st.results || !S.handBase || S.statsDoneKey === hkey) return;
+    if (!st || !S.handBase || S.statsDoneKey === hkey) return;
     S.statsDoneKey = hkey;
     S.statsDone = st.handNo;
     var winners = {};
@@ -246,7 +256,77 @@
       e.delta += (s.chips || 0) - (S.handBase[i] == null ? s.chips : S.handBase[i]);
       if (winners[i]) e.wins += 1;
     });
+    capturePrevHand(st);
     settleWallet(st);
+  }
+
+  /* ---------------- 전 핸드 결과 (승리 순위 아래) ---------------- */
+  var FOLD_ROUND = { preflop: '프리플랍', flop: '플랍', turn: '턴', river: '리버' };
+
+  function capturePrevHand(st) {
+    if (!st || !st.results) return;
+    var base = S.handBase || [];
+    var winSet = {};
+    (st.results.winners || []).forEach(function (w) { winSet[w.i] = w.amount || 0; });
+    var combos = (st.community.length >= 3) ? combosOf(st) : {};
+    var rows = st.seats.map(function (s, i) {
+      var b = base[i] == null ? (s.chips || 0) : base[i];
+      var combo = '';
+      if (!s.folded && s.revealed && s.cards && s.cards.length && st.community.length >= 3) {
+        combo = combos[i] || (s.hand ? handComboText(s.hand) : '');
+      }
+      return {
+        i: i, name: s.name, me: i === mySeatIdx(), folded: !!s.folded,
+        foldAt: s.foldAt || (s.folded ? '' : ''), combo: combo,
+        net: (s.chips || 0) - b, won: !!winSet[i], winAmount: winSet[i] || 0,
+        revealed: !!s.revealed, left: !!s.left, allIn: !!s.allIn
+      };
+    });
+    rows.sort(function (a, b) {
+      if (a.won !== b.won) return a.won ? -1 : 1;
+      if (a.won && b.won) return b.winAmount - a.winAmount;
+      return b.net - a.net;
+    });
+    var reason = (st.results && st.results.reason) || '';
+    var prevNo = S.prevHand ? S.prevHand.handNo : 0;
+    // 같은 판을 두 번 잡지 않는다 (쇼다운에서 렌더가 여러 번 불릴 수 있다)
+    if (prevNo === st.handNo) return;
+    S.prevHand = { handNo: st.handNo, reason: reason, rows: rows, at: Date.now() };
+  }
+
+  function prevHandRowHtml(r) {
+    var handTxt, handCls;
+    if (r.folded) {
+      handTxt = '폴드' + (FOLD_ROUND[r.foldAt] ? ' · ' + FOLD_ROUND[r.foldAt] : '');
+      handCls = 'fold';
+    } else if (r.combo) {
+      handTxt = r.combo;
+      handCls = 'revealed';
+    } else {
+      handTxt = r.won ? '상대 전원 폴드' : '패 공개 안 됨';
+      handCls = '';
+    }
+    if (r.left) handTxt = '나감 · ' + handTxt;
+    var dcls = r.net > 0 ? 'plus' : r.net < 0 ? 'minus' : 'zero';
+    return '<div class="an-prev-row' + (r.won ? ' won' : '') + (r.folded ? ' folded' : '') + '">' +
+      '<span class="pv-no">' + (r.won ? '👑' : '') + '</span>' +
+      '<span class="pv-who">' + esc(r.name) + (r.me ? '<b class="me-tag">나</b>' : '') +
+        (r.won ? '<span class="pv-win">승</span>' : '') + '</span>' +
+      '<span class="pv-net ' + dcls + '">' + netTxt(r.net) + '</span>' +
+      '<span class="pv-hand ' + handCls + '">' + esc(handTxt) + '</span>' +
+      '</div>';
+  }
+
+  function renderPrevHand() {
+    var box = $('anPrevList');
+    if (!box) return;
+    var ph = S.prevHand;
+    setText('anPrevNo', ph ? (ph.handNo + '번째 핸드 · ' + (ph.reason === 'fold' ? '폴드 승부' : '쇼다운')) : '');
+    if (!ph) {
+      paint(box, '<div class="an-empty">새 핸드가 시작되면 직전 판의 결과가 여기에 남아요.</div>');
+      return;
+    }
+    paint(box, ph.rows.map(prevHandRowHtml).join(''));
   }
 
   // 모드·방·핸드 번호로 한 판을 구분 (방을 옮겨도 정산이 섞이지 않게)
@@ -429,6 +509,64 @@
   function stopShowdownReveal() {
     if (seq.key) seq.halt = seq.key;
     seqAbort('');
+    endRunout();
+  }
+
+  /* ---------------- 올인 런아웃: 공통패를 한 장씩 천천히 ---------------- */
+  // 전원 올인(더 베팅할 사람이 1명 이하)으로 더 이상 베팅이 없을 때만,
+  // 남은 공통패를 1장 공개 → 2초 → 다음 1장 순으로 깔아 긴장감을 만든다.
+  var RUNOUT_GAP_MS = 2000;
+  function runoutGap() { return S.runoutGap || RUNOUT_GAP_MS; }
+  function waitMs(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function runoutSituation(st) {
+    try { return !!(H.isRunout && H.isRunout(st)); } catch (e) { return false; }
+  }
+
+  function beginRunout(st, from) {
+    S.runoutHand = st.handNo;
+    S.boardLimit = Math.max(0, from || 0);
+    document.body.classList.add('running-out');
+  }
+
+  function endRunout() {
+    S.runoutHand = 0;
+    S.boardLimit = 0;
+    document.body.classList.remove('running-out');
+  }
+
+  // 화면에 보이는 공통패 수 — 런아웃 중에는 아직 안 깐 카드를 가린다
+  function communityVisible(st) {
+    if (!st || !st.community) return 0;
+    // 참가자 화면(방장이 깐 만큼만 받은 상태)은 그대로 보여 준다
+    if (typeof st.boardLimit === 'number') return Math.min(st.community.length, Math.max(0, st.boardLimit));
+    if (!S.runoutHand || S.runoutHand !== st.handNo) return st.community.length;
+    return Math.min(st.community.length, Math.max(0, S.boardLimit || 0));
+  }
+
+  // 아직 안 깐 공통패가 있는 동안에는 분석도 숨긴다 (결과 미리보기 방지)
+  function runoutHiding() {
+    var st = S.table;
+    if (!st || !st.community) return false;
+    if (!S.runoutHand || S.runoutHand !== st.handNo) return false;
+    return st.community.length > communityVisible(st);
+  }
+
+  // 한 스트리트 진행 — 올인 런아웃이면 새로 깔린 카드를 2초 간격으로 한 장씩 공개
+  async function settleStep(st, paint) {
+    var before = (st.community || []).length;
+    var run = runoutSituation(st);
+    var evs = H.settle(st);
+    if (!run) { if (paint) paint(); return evs; }
+    if (S.runoutHand !== st.handNo) beginRunout(st, before);
+    for (var k = before + 1; k <= st.community.length; k++) {
+      if (S.table !== st) return evs;          // 방을 나갔거나 테이블을 쳤으면 중단
+      S.boardLimit = k;
+      if (paint) paint();
+      await waitMs(runoutGap());
+    }
+    if (S.table !== st) return evs;
+    return evs;
   }
 
   // 족보 → 짧은 조합 이름 (예: '원 페어 · K', '투 페어 · A·Q', '스트레이트 · 10 하이')
@@ -474,6 +612,7 @@
     var st = S.table;
     if (!st) return;
     seqEnsure(st);                             // 쇼다운이면 한 사람씩 공개 시작
+    if (S.runoutHand && S.runoutHand !== st.handNo) endRunout();   // 새 핸드 → 런아웃 표시 해제
     if (S.posMySeat !== mySeatIdx() || S.posCount !== st.seats.length) {
       S.posMySeat = mySeatIdx();
       S.posCount = st.seats.length;
@@ -481,6 +620,8 @@
     }
     var best = bestFive();
     var strong = strongInfo(best);
+    // 올인 런아웃: 아직 안 깐 카드가 있으면 내 패 강조·분석을 잠시 숨긴다
+    if (runoutHiding()) { best = null; strong = null; }
     var strongOnBoard = false;
     if (strong && best && best.hand.cat >= 1) {
       var meS = st.seats[mySeatIdx()];
@@ -524,19 +665,22 @@
       }
     } else {
       pl.classList.remove('showdown');
+      var runNote = (S.runoutHand === st.handNo && st.community.length > communityVisible(st))
+        ? '<span class="run-note">카드 공개 중</span>' : '';
       pl.innerHTML = phaseTxt + (matchOn
         ? '<span class="match-tag">매치 ' + Math.min(st.handNo, matchLimit()) + '/' + matchLimit() + '</span>'
-        : '');
+        : '') + runNote;
     }
 
     var comm = $('community');
-    var boardSig = st.community.map(H.cardId).join('') + '|' + st.handNo;
+    var visCount = communityVisible(st);
+    var boardSig = st.community.slice(0, visCount).map(H.cardId).join('') + '|' + st.handNo + '|' + visCount;
     if (comm.dataset.sig !== boardSig) {
       var sameHand = comm.dataset.hand === String(st.handNo);
       var prevCount = Number(comm.dataset.count || 0);
       comm.innerHTML = '';
       for (var k = 0; k < 5; k++) {
-        var c = st.community[k];
+        var c = k < visCount ? st.community[k] : null;
         if (c) {
           var fresh = !sameHand || k >= prevCount;
           var opts = { hl: !!(best && best.set[H.cardId(c)]) };
@@ -549,13 +693,13 @@
       }
       comm.dataset.sig = boardSig;
       comm.dataset.hand = String(st.handNo);
-      comm.dataset.count = String(st.community.length);
-      S.prevCount = st.community.length;
+      comm.dataset.count = String(visCount);
+      S.prevCount = visCount;
       S.lastBoardSig = boardSig;
     } else {
       // 하이라이트만 갱신
       Array.prototype.forEach.call(comm.children, function (slot, idx) {
-        var c = st.community[idx];
+        var c = idx < visCount ? st.community[idx] : null;
         if (!c) return;
         var el = slot.classList.contains('card') ? slot : slot.querySelector('.card');
         if (!el) return;
@@ -569,13 +713,19 @@
 
     // 좌석
     var turnKey = st.handNo + '|' + st.phase + '|' + st.toAct;
+    var myTurnNow = isMyTurnNow(st);
+    document.body.classList.toggle('my-turn', myTurnNow);
+    var actBar = $('actions');
+    if (actBar) actBar.classList.toggle('my-turn', myTurnNow);
     st.seats.forEach(function (seat, i) {
       var ref = S.seatEls[i];
       if (!ref) return;
       var isTurn = st.toAct === i && st.phase !== 'showdown' && st.phase !== 'handover';
       var seqLive = seq.active;                       // 순차 공개가 진행 중인가
+      var waiting = !!seat.sittingOut && !seat.folded;
       ref.el.classList.toggle('active', isTurn);
       ref.el.classList.toggle('folded', !!seat.folded);
+      ref.el.classList.toggle('waiting', waiting);
       // 승자 표시·팟 이동은 모든 패가 까진 뒤에 (공개 순서가 미리 새지 않도록)
       ref.el.classList.toggle('winner', seat.winAmount > 0 && !seqLive);
       ref.el.classList.toggle('revealing', seqLive && seq.current === i);
@@ -635,19 +785,23 @@
       var badgeMap = { fold: '폴드', check: '체크', call: '콜', bet: '벳', raise: '레이즈', allin: '올인' };
       var btxt = seat.folded ? '' : (badgeMap[seat.lastAction] || '');
       ref.badge.textContent = btxt;
+      if (btxt && seat.lastAction) ref.badge.dataset.act = seat.lastAction;
+      else if (ref.badge.dataset.act) delete ref.badge.dataset.act;
       ref.badge.classList.toggle('show', !!btxt && !(st.phase === 'showdown' || st.phase === 'handover'));
       ref.bet.textContent = '🪙 ' + money(seat.bet);
       ref.el.classList.toggle('has-bet', seat.bet > 0 && !(st.phase === 'showdown' || st.phase === 'handover'));
       ref.win.textContent = '👑 +' + money(seat.winAmount);
       ref.win.classList.toggle('show', seat.winAmount > 0 && !seqLive);
-      // 공개된 좌석의 최종 조합 배지 (예: '투 페어 · A·Q')
+      // 공개된 좌석의 최종 조합 배지 (예: '투 페어 · A·Q') — 중도 입장 대기 좌석은 안내 배지
       var combo = '';
       if (st.phase === 'showdown' && seat.revealed && !seat.folded && seat.cards.length && seqShowFace(i)) {
         combo = combos[i] || '';
       }
       if (ref.handtag) {
-        if (ref.handtag.textContent !== combo) ref.handtag.textContent = combo;
-        ref.handtag.classList.toggle('show', !!combo);
+        var tagTxt = waiting ? '다음 핸드부터' : combo;
+        if (ref.handtag.textContent !== tagTxt) ref.handtag.textContent = tagTxt;
+        ref.handtag.classList.toggle('waiting-tag', waiting);
+        ref.handtag.classList.toggle('show', !!tagTxt);
       }
       ref.el.classList.toggle('revealed', !!combo);
     });
@@ -677,6 +831,8 @@
     renderActions();
     updateHelper(best, strong);
     renderAnalysis(best);
+    renderPrevHand();
+    renderChat();
     updateCountdown();
   }
 
@@ -735,7 +891,46 @@
     var dl = activeDeadline(st);
     var secs = dl ? Math.max(0, Math.ceil((dl - Date.now()) / 1000)) : null;
     var urgent = secs !== null && secs <= 10;
+    var warn = secs !== null && secs <= 15;
     var awayGrace = !!(st.turnDeadline && (st.turnLimit || 30) >= 60);
+    var myTurn = isMyTurnNow(st);
+    // 내 차례가 되면: 모바일에서 채팅 시트가 액션 버튼을 가리지 않게 잠시 접는다
+    if (S.wasMyTurn !== myTurn) {
+      S.wasMyTurn = myTurn;
+      var wrapEl = $('analysis');
+      if (myTurn && !isWide() && S.panelTab === 'chat' && wrapEl && wrapEl.classList.contains('open')) {
+        closeAnalysis();
+        toast('내 차례예요 · 채팅은 턴이 끝난 뒤에 이어서 해요');
+      }
+    }
+    var total = Math.max(1, Number(st.turnLimit || 30)) * 1000;
+    var left = dl ? Math.max(0, dl - Date.now()) : 0;
+
+    /* 내 턴 배너 — 화면에 확실히 보이게 */
+    var banner = $('turnBanner');
+    if (banner) {
+      var showBanner = myTurn && !onHome();
+      banner.hidden = !showBanner;
+      if (showBanner) {
+        var sub = $('turnBannerSub');
+        if (sub) sub.textContent = secs !== null ? ('남은 ' + secs + '초 · 지금 고르세요') : '액션을 골라 주세요';
+        banner.classList.toggle('urgent', urgent);
+      }
+    }
+
+    /* 남은 시간 진행 바 */
+    var prog = $('turnProgress'), bar = $('turnProgressBar');
+    if (prog && bar) {
+      var showBar = myTurn && secs !== null;
+      prog.hidden = !showBar;
+      prog.classList.toggle('urgent', urgent);
+      prog.classList.toggle('warn', warn && !urgent);
+      if (showBar) {
+        var pct = Math.max(0, Math.min(100, (left / total) * 100));
+        bar.style.width = pct.toFixed(1) + '%';
+      }
+    }
+
     st.seats.forEach(function (seat, i) {
       var ref = S.seatEls[i];
       if (!ref || !ref.wait) return;
@@ -752,7 +947,7 @@
     });
     var chip = $('turnChip');
     if (chip) {
-      if (isMyTurnNow(st) && secs !== null) {
+      if (myTurn && secs !== null) {
         chip.hidden = false;
         chip.innerHTML = '<span>' + (awayGrace ? '재접속 대기' : '남은 시간') + '</span><b>' + secs + '</b><span>초</span>';
         chip.classList.toggle('urgent', urgent);
@@ -795,6 +990,13 @@
     var me = st.seats[mySeatIdx()];
     var handEl = $('helperHand'), hintEl = $('helperHint'), bar = $('strengthBar'), val = $('strengthVal');
     var badge = $('helperStrong');
+    if (runoutHiding()) {
+      handEl.textContent = '카드 공개 중…';
+      hintEl.textContent = '남은 공통패를 한 장씩 까고 있어요 · 잠시만 기다려 주세요';
+      bar.style.width = '0%'; val.textContent = '—';
+      if (badge) badge.hidden = true;
+      return;
+    }
     if (!st.handNo || !me.cards.length) {
       handEl.textContent = '—'; hintEl.textContent = '게임을 시작하면 내 족보와 추천 액션을 알려드려요.';
       bar.style.width = '0%'; val.textContent = '—';
@@ -1021,12 +1223,161 @@
   }
 
   function renderAnalysis() {
+    if (runoutHiding()) {
+      paint($('anHero'), '<div class="an-empty">🃏 남은 공통패를 한 장씩 까는 중이에요.<br>모두 공개되면 내 패 분석이 나옵니다.</div>');
+      paint($('anGauge'), '');
+      paint($('anVs'), '');
+      paint($('anBoard'), '');
+      paint($('anRankList'), rankHtml());
+      return;
+    }
     var data = analysisData();
     paint($('anHero'), heroHtml(data));
     paint($('anGauge'), gaugeHtml(data));
     paint($('anVs'), vsHtml(data));
     paint($('anBoard'), boardHtml(data));
     paint($('anRankList'), rankHtml());
+  }
+
+  /* ---------------- 채팅 (패널 전환: 패 분석 ↔ 채팅) ---------------- */
+  // 온라인 방: holdem_rooms/{roomId}.chat 배열(최근 40개)으로 실시간 동기화 (규칙 변경 없이 동작)
+  // 싱글: 로컬 채팅 + 가끔 AI 한마디
+  function chatIsOnline() {
+    var O = onlineState();
+    return !!(O && O.roomId && window.Online && window.Online.chatMessages);
+  }
+
+  function myChatName() {
+    var O = onlineState();
+    if (O && O.profile && O.profile.nickname) return O.profile.nickname;
+    return '나';
+  }
+
+  function myChatUid() {
+    var O = onlineState();
+    return (O && O.uid) ? String(O.uid) : 'local-me';
+  }
+
+  function chatMessages() {
+    if (chatIsOnline()) return window.Online.chatMessages() || [];
+    return S.chat || [];
+  }
+
+  var AI_CHAT_LINES = [
+    '좋은 패 같네요!', '이번 판은 접을게요', '콜!', '레이즈 한번 가볼까요?',
+    '보드가 무섭네요…', '운이 없었어요', '아깝다!', '다음 판에 봐요', '체크로 갈게요', '올인 각인가요?'
+  ];
+
+  function localChatPush(msg) {
+    S.chat = (S.chat || []).concat([msg]);
+    if (S.chat.length > 40) S.chat = S.chat.slice(-40);
+    renderChat();
+    if (S.panelTab === 'chat' && analysisVisible()) S.chatSeenAt = Date.now();
+  }
+
+  function maybeAIReply() {
+    var st = S.table;
+    if (!st || !st.seats) return;
+    var others = st.seats.filter(function (s, i) { return i !== mySeatIdx() && !s.isHuman; });
+    if (!others.length) return;
+    if (Math.random() > 0.6) return;
+    var who = others[Math.floor(Math.random() * others.length)];
+    var line = AI_CHAT_LINES[Math.floor(Math.random() * AI_CHAT_LINES.length)];
+    clearTimeout(S.chatAI);
+    S.chatAI = setTimeout(function () {
+      localChatPush({ id: 'ai-' + Date.now() + '-' + (++S.chatSeq), uid: 'ai-' + (who.i || 0), name: who.name, text: line, ts: Date.now() });
+    }, 1200 + Math.random() * 1600);
+  }
+
+  function sendChat(raw) {
+    var text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!text) return false;
+    if (text.length > 120) text = text.slice(0, 120);
+    if (chatIsOnline()) {
+      var p = window.Online.sendChat(text);
+      if (p && p.catch) p.catch(function () { toast('채팅을 보내지 못했어요'); });
+    } else {
+      localChatPush({ id: 'me-' + Date.now() + '-' + (++S.chatSeq), uid: myChatUid(), name: myChatName(), text: text, ts: Date.now() });
+      maybeAIReply();
+    }
+    S.chatSeenAt = Date.now();
+    return true;
+  }
+
+  function analysisVisible() {
+    var wrap = $('analysis');
+    if (!wrap) return false;
+    return isWide() || wrap.classList.contains('open');
+  }
+
+  function chatUnreadCount() {
+    var me = myChatUid();
+    var seen = S.chatSeenAt || 0;
+    return chatMessages().filter(function (m) {
+      return m && m.ts > seen && String(m.uid || '') !== me;
+    }).length;
+  }
+
+  function chatRowHtml(m) {
+    var me = String(m.uid || '') === myChatUid();
+    var t = Number(m.ts || 0);
+    var hhmm = '';
+    if (t) {
+      var d = new Date(t);
+      hhmm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
+    return '<div class="chat-msg' + (me ? ' me' : '') + '">' +
+      (me ? '' : '<span class="cm-who">' + esc(m.name || '?') + '</span>') +
+      '<span class="cm-body">' + esc(m.text || '') + '</span>' +
+      '<span class="cm-time">' + hhmm + '</span></div>';
+  }
+
+  function renderChat(force) {
+    var box = $('chatList');
+    if (!box) return;
+    var list = chatMessages();
+    var html = list.length
+      ? list.map(chatRowHtml).join('')
+      : '<div class="chat-empty">' + (chatIsOnline()
+        ? '방에 있는 사람들과 이야기해 보세요. 보낸 메시지는 방 사람 모두에게 보여요.'
+        : 'AI와 한마디 해 보세요. 보낸 말은 이 기기에만 저장돼요.') + '</div>';
+    if (force || box.dataset.sig !== html) {
+      var stick = true;
+      if (box.scrollHeight > box.clientHeight + 4) {
+        stick = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
+      }
+      box.dataset.sig = html;
+      box.innerHTML = html;
+      if (stick || force) box.scrollTop = box.scrollHeight;
+    }
+    // 안 읽은 메시지 점
+    var dot = $('chatDot');
+    var n = (S.panelTab === 'chat' && analysisVisible()) ? 0 : chatUnreadCount();
+    if (dot) {
+      dot.hidden = n <= 0;
+      var label = n > 9 ? '9+' : String(n);
+      if (dot.textContent !== label) dot.textContent = label;
+    }
+  }
+
+  function setPanelTab(tab) {
+    S.panelTab = tab === 'chat' ? 'chat' : 'analysis';
+    var wrap = $('analysis');
+    if (wrap) wrap.classList.toggle('an-chat', S.panelTab === 'chat');
+    var pane = $('chatPane');
+    if (pane) pane.hidden = S.panelTab !== 'chat';
+    Array.prototype.forEach.call(document.querySelectorAll('#anTabs .an-tab'), function (b) {
+      var on = b.dataset.anTab === S.panelTab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    if (S.panelTab === 'chat') {
+      S.chatSeenAt = Date.now();
+      renderChat(true);
+      if (!isWide()) setTimeout(function () { var el = $('chatInput'); if (el) { try { el.focus(); } catch (e) { /* ignore */ } } }, 80);
+    } else {
+      renderAnalysis();
+    }
   }
 
   function isWide() {
@@ -1036,6 +1387,7 @@
   function openAnalysis() {
     if (isWide()) return;
     renderAnalysis();
+    setPanelTab(S.panelTab);
     S.anOpen = true;
     $('analysis').classList.add('open');
     var bd = $('anBackdrop');
@@ -1087,6 +1439,8 @@
   // 로그인: holdem_users/{uid}.chips · 비로그인: localStorage['holdem_chips']
   var WALLET_KEY = 'holdem_chips';
   var WALLET_BACKUP_KEY = 'holdem_chips_backup';   // 로그인 계정용 로컬 백업 { chips, at }
+  var BANK_KEY = 'holdem_bank';                    // 통장(보관 칩) — 비로그인
+  var BANK_BACKUP_KEY = 'holdem_bank_backup';      // 로그인 계정용 통장 로컬 백업
   var START_CHIPS = 2000;      // 신규(처음 한 번) 받는 칩 — 파산해도 자동으로 다시 들어오지 않는다
   var QUICK_STACK = 2000;      // ⚡ 빠른 8인 대전은 잔고와 상관없이 항상 2,000칩으로 시작
 
@@ -1136,6 +1490,108 @@
     if (O && O.user && O.profile && window.Online) {
       if (window.Online.flushChips) window.Online.flushChips();
       else if (window.Online.saveProfile) window.Online.saveProfile({ chips: Math.floor(O.profile.chips || 0) });
+      if (window.Online.flushBank) window.Online.flushBank();
+    }
+  }
+
+  /* ---------------- 통장(보관 칩) ---------------- */
+  // 로그인: holdem_users/{uid}.bankChips · 비로그인: localStorage['holdem_bank']
+  //  통장에 넣은 칩은 테이블에 걸리지 않으므로, 한 판에 전 재산을 잃는 일을 막을 수 있다.
+  function guestBank() {
+    try {
+      var v = localStorage.getItem(BANK_KEY);
+      if (v == null || v === '' || !isFinite(Number(v))) return 0;
+      return Math.max(0, Math.floor(Number(v)));
+    } catch (e) { return 0; }
+  }
+
+  function writeBankBackup(n) {
+    try { localStorage.setItem(BANK_BACKUP_KEY, JSON.stringify({ bankChips: Math.max(0, Math.floor(n || 0)), at: Date.now() })); } catch (e) { /* ignore */ }
+  }
+
+  function bankChips() {
+    var O = onlineState();
+    if (O && O.user && O.profile) return Math.max(0, Math.floor(O.profile.bankChips || 0));
+    return guestBank();
+  }
+
+  function bankSet(n) {
+    n = Math.max(0, Math.floor(Number(n) || 0));
+    var O = onlineState();
+    if (O && O.user && O.profile) {
+      writeBankBackup(n);
+      if (Math.floor(O.profile.bankChips || 0) !== n) {
+        O.profile.bankChips = n;
+        if (window.Online && window.Online.queueBank) window.Online.queueBank(n);
+        else if (window.Online && window.Online.saveProfile) window.Online.saveProfile({ bankChips: n });
+      }
+      return n;
+    }
+    try { localStorage.setItem(BANK_KEY, String(n)); } catch (e) { /* ignore */ }
+    return n;
+  }
+
+  function bankAdd(delta) {
+    if (!delta || !isFinite(delta)) return bankChips();
+    return bankSet(bankChips() + Math.round(delta));
+  }
+
+  // 전체 자산 = 지갑 + 통장
+  function totalAssets() { return walletChips() + bankChips(); }
+
+  // 통장 입금/출금 — { ok, msg, amount, wallet, bank }
+  function bankMove(dir, amountRaw) {
+    var amount = Math.floor(Number(String(amountRaw == null ? '' : amountRaw).replace(/[^0-9]/g, '')) || 0);
+    var wallet = walletChips(), bank = bankChips();
+    if (!amount) return { ok: false, msg: '옮길 금액을 입력해 주세요.' };
+    if (dir === 'in') {
+      if (wallet <= 0) return { ok: false, msg: '지갑에 옮길 칩이 없어요.' };
+      if (amount > wallet) return { ok: false, msg: '지갑에는 ' + money(wallet) + '칩까지 넣을 수 있어요.' };
+      walletSet(wallet - amount);
+      bankSet(bank + amount);
+      flushWallet();
+      return { ok: true, amount: amount, wallet: wallet - amount, bank: bank + amount, msg: '🏦 통장에 ' + money(amount) + '칩을 넣었어요' };
+    }
+    if (bank <= 0) return { ok: false, msg: '통장이 비어 있어요.' };
+    if (amount > bank) return { ok: false, msg: '통장에는 ' + money(bank) + '칩까지 있어요.' };
+    bankSet(bank - amount);
+    walletSet(wallet + amount);
+    flushWallet();
+    return { ok: true, amount: amount, wallet: wallet + amount, bank: bank - amount, msg: '💵 통장에서 ' + money(amount) + '칩을 꺼냈어요' };
+  }
+
+  // 로그인 계정의 로컬 통장 백업 (online.js 가 읽는다)
+  function readBankBackup() {
+    try {
+      var v = JSON.parse(localStorage.getItem(BANK_BACKUP_KEY) || 'null');
+      if (!v || !isFinite(Number(v.bankChips))) return null;
+      return { bankChips: Math.max(0, Math.floor(Number(v.bankChips))), at: Number(v.at) || 0 };
+    } catch (e) { return null; }
+  }
+
+  /* ---------------- 통장 입출금 UI ---------------- */
+  function setBankInput(v) {
+    var el = $('bankAmount');
+    if (el) el.value = v ? money(v) : '';
+  }
+
+  function bankInputValue() {
+    var el = $('bankAmount');
+    return el ? Math.floor(Number(String(el.value || '').replace(/[^0-9]/g, '')) || 0) : 0;
+  }
+
+  function doBankMove(dir) {
+    var res = bankMove(dir, bankInputValue());
+    var note = $('bankNote');
+    toast(res.msg);
+    if (res.ok) {
+      setBankInput(0);
+      paintHome();
+      var bv = $('bankValue');
+      if (bv) { bv.classList.remove('bump'); void bv.offsetWidth; bv.classList.add('bump'); }
+    } else if (note) {
+      note.textContent = res.msg;
+      note.classList.add('bad');
     }
   }
 
@@ -1256,13 +1712,14 @@
     return base;
   }
 
-  /* 온라인 로비: 대기 중인 공개 방 (10분 넘게 신호가 없는 방은 숨김) */
+  /* 온라인 로비: 열린 방 (대기 중 + 진행 중 · 10분 넘게 신호가 없는 방은 숨김) */
   function openRooms() {
     var O = onlineState();
     if (!O || !O.lobby || !O.lobby.length) return [];
     var now = Date.now();
     return O.lobby.filter(function (r) {
-      if (!r || (r.status && r.status !== 'waiting')) return false;
+      if (!r) return false;
+      if (r.status && r.status !== 'waiting' && r.status !== 'playing') return false;
       if (O.roomId && (r.code === O.roomId || r.id === O.roomId)) return false;
       var seats = (r.seats || []).filter(function (s) { return !s.left; });
       if (!seats.length || seats.length >= (r.maxPlayers || 8)) return false;
@@ -1270,7 +1727,12 @@
       var pres = r.presence || {};
       Object.keys(pres).forEach(function (k) { last = Math.max(last, stampMs(pres[k])); });
       return (now - last) < 10 * 60 * 1000;
-    }).sort(function (a, b) { return stampMs(b.updatedAt) - stampMs(a.updatedAt); }).slice(0, 8);
+    }).sort(function (a, b) {
+      // 대기 중인 방을 먼저, 그 다음 최근 활동순
+      var aw = a.status === 'waiting' ? 0 : 1, bw = b.status === 'waiting' ? 0 : 1;
+      if (aw !== bw) return aw - bw;
+      return stampMs(b.updatedAt) - stampMs(a.updatedAt);
+    }).slice(0, 8);
   }
 
   function lobbyRow(room) {
@@ -1280,11 +1742,12 @@
     var host = room.hostName || (seats[0] && seats[0].name) || '방장';
     var sb = room.sb || 10;
     var bb = room.bb || sb * 2;
-    return '<div class="lrow">' +
+    var playing = room.status === 'playing';
+    return '<div class="lrow' + (playing ? ' playing' : '') + '">' +
       '<span class="lav">' + esc(String(host).slice(0, 1).toUpperCase()) + '</span>' +
-      '<span class="lmeta"><b>' + esc(room.name || (host + '의 방')) + '</b>' +
+      '<span class="lmeta"><b>' + esc(room.name || (host + '의 방')) + (playing ? '<i class="lplay">게임 중</i>' : '') + '</b>' +
       '<span>' + esc(code) + ' · ' + seats.length + '/' + max + '명 · ' + money(sb) + '/' + money(bb) + '</span></span>' +
-      '<button class="ljoin" type="button" data-join="' + esc(code) + '">입장</button></div>';
+      '<button class="ljoin' + (playing ? ' mid' : '') + '" type="button" data-join="' + esc(code) + '">' + (playing ? '중도 입장' : '입장') + '</button></div>';
   }
 
   function codeRowHtml() {
@@ -1378,8 +1841,21 @@
     var bal = myChipBalance();
     setText('chipsValue', money(bal));
     setText('chipsTag', u ? '계정' : '연습');
+    var bank = bankChips();
+    setText('bankValue', money(bank));
     setText('chipsRecord', rec.wins + '승 ' + Math.max(0, rec.hands - rec.wins) + '패');
     setText('chipsManageText', bal <= 0 ? '칩 얻기' : (u ? '칩 관리' : '계정 연동'));
+    var bd = $('bankDeposit'), bw = $('bankWithdraw');
+    if (bd) bd.disabled = bal <= 0;
+    if (bw) bw.disabled = bank <= 0;
+    var note = $('bankNote');
+    if (note) {
+      note.classList.remove('bad');
+      note.textContent = bank > 0
+        ? '통장의 ' + money(bank) + '칩은 게임에 걸리지 않아요'
+        : '통장에 넣은 칩은 게임에 걸리지 않아요';
+    }
+    setText('stackInfo', '지갑에 있는 ' + money(bal) + '칩 전부를 들고 테이블에 앉아요 · AI도 같은 금액으로 시작');
 
     var inRoom = !!(O && O.room);
     var soloLive = !!(S.table && S.table.handNo > 0 && S.mode !== 'online');
@@ -1452,6 +1928,7 @@
   function clearTableForHome() {
     endQuickSession();          // 빠른 대전이면 수익만 확정하고 접는다
     stopShowdownReveal();       // 순차 공개가 돌고 있었으면 타이머 정리
+    endRunout();
     S.table = null;
     S.mode = 'single';
     S.mySeat = 0;
@@ -1461,6 +1938,13 @@
     S.turnKeyFor = null;
     S.stats = {}; S.statsHand = 0; S.statsDone = 0; S.handBase = null;
     S.handBaseKey = ''; S.statsDoneKey = ''; S.walletApplied = 0; S.matchDone = false;
+    S.prevHand = null;
+    S.chat = [];
+    var banner = $('turnBanner');
+    if (banner) banner.hidden = true;
+    var prog = $('turnProgress');
+    if (prog) prog.hidden = true;
+    document.body.classList.remove('my-turn');
     closeModal('resultModal');
     closeModal('refillModal');
   }
@@ -1656,10 +2140,12 @@
     } else {
       if (S.quick) { S.table = null; }      // 이전 빠른 대전 테이블은 접는다 (수익은 이미 적립됨)
       resetQuick();
-      // 테이블 바이인은 내 보유 칩에서 (설정한 시작 칩까지만)
+      // 일반 게임(연습·온라인)은 고정 바이인이 아니라 내 지갑 칩 전체를 들고 테이블에 앉는다.
+      //  · 통장에 넣어 둔 칩은 게임에 걸리지 않는다(= 잃지 않는다)
       var bal = walletChips();
       if (bal <= 0) { openNeedChips(); return; }
-      buy = Math.min(bal, S.stack > 0 ? S.stack : QUICK_STACK);
+      buy = bal;
+      S.stack = buy;
     }
     S.table = H.createTable({ playerCount: S.count, stack: buy, sb: S.sb, bb: S.bb });
     S.table.stack = buy;
@@ -2152,10 +2638,12 @@
       if (!st || st.phase === 'showdown' || st.phase === 'handover') { onHandEnd(); return; }
       if (++guard > 500) return;
       if (st.toAct === null) {
-        var evs = H.settle(st);
-        if (evs.length) { render(); await animateEvents(evs); }
+        // 올인 런아웃이면 남은 공통패를 한 장씩 2초 간격으로 깐다 (settleStep)
+        var runoutNow = runoutSituation(st);
+        var evs = await settleStep(st, function () { render(); });
+        if (evs.length && !runoutNow) { render(); await animateEvents(evs); }
         if (st.phase === 'showdown' || st.phase === 'handover') { onHandEnd(); return; }
-        if (st.toAct === null) { await sleep(700); continue; }
+        if (st.toAct === null) { if (!runoutNow) await sleep(700); continue; }
         continue;
       }
       if (st.toAct === mySeatIdx()) { render(); return; } // 내 차례 → 입력 대기
@@ -2233,7 +2721,8 @@
     Array.prototype.forEach.call($('countSeg').children, function (b) {
       b.classList.toggle('sel', Number(b.dataset.n) === S.count);
     });
-    Array.prototype.forEach.call($('stackSeg').children, function (b) {
+    var stackSeg = $('stackSeg');
+    if (stackSeg) Array.prototype.forEach.call(stackSeg.children, function (b) {
       b.classList.toggle('sel', Number(b.dataset.v) === S.stack);
     });
     Array.prototype.forEach.call($('blindSeg').children, function (b) {
@@ -2261,6 +2750,7 @@
 
   function openSettings(title) {
     $('settingsTitle').textContent = title || '게임 설정';
+    setText('stackInfo', '지갑에 있는 ' + money(walletChips()) + '칩 전부를 들고 테이블에 앉아요 · AI도 같은 금액으로 시작');
     syncSegs();
     openModal('settingsModal');
   }
@@ -2500,6 +2990,38 @@
       if (window.Online) window.Online.openAccount();
       else toast('계정 기능을 불러오지 못했어요.');
     });
+    // 통장 입금 / 출금
+    var bdBtn = $('bankDeposit');
+    if (bdBtn) bdBtn.addEventListener('click', function () { doBankMove('in'); });
+    var bwBtn = $('bankWithdraw');
+    if (bwBtn) bwBtn.addEventListener('click', function () { doBankMove('out'); });
+    var bAmt = $('bankAmount');
+    if (bAmt) {
+      bAmt.addEventListener('input', function () {
+        var v = String(bAmt.value || '').replace(/[^0-9]/g, '');
+        bAmt.value = v ? money(Number(v)) : '';
+      });
+      bAmt.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        doBankMove(walletChips() > 0 ? 'in' : 'out');
+      });
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-bank-pct]'), function (b) {
+      b.addEventListener('click', function () {
+        var pct = Number(b.dataset.bankPct) || 100;
+        var base = walletChips() > 0 ? walletChips() : bankChips();
+        var v = Math.floor((base * pct) / 100);
+        setBankInput(v);
+        var note = $('bankNote');
+        if (note) {
+          note.classList.remove('bad');
+          note.textContent = base > 0
+            ? ((walletChips() > 0 ? '지갑 ' : '통장 ') + money(base) + '칩의 ' + pct + '% = ' + money(v) + '칩')
+            : '지갑과 통장이 모두 비어 있어요';
+        }
+      });
+    });
     $('homeSettings').addEventListener('click', function () { openSettings('게임 설정'); syncSegs(); });
     // 쿠폰함
     var cpBtn = $('homeCoupons');
@@ -2589,6 +3111,21 @@
       } else if (S.anOpen) closeAnalysis();
       else openAnalysis();
     });
+    // 패널 전환: 패 분석 ↔ 채팅
+    var anTabs = $('anTabs');
+    if (anTabs) anTabs.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-an-tab]');
+      if (!b) return;
+      setPanelTab(b.dataset.anTab);
+    });
+    var chatForm = $('chatForm');
+    if (chatForm) chatForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var input = $('chatInput');
+      var txt = input ? input.value : '';
+      if (sendChat(txt) && input) input.value = '';
+      renderChat(true);
+    });
     $('anClose').addEventListener('click', closeAnalysis);
     $('anBackdrop').addEventListener('click', closeAnalysis);
     $('anRanksBtn').addEventListener('click', function () { renderRanks(); openModal('ranksModal'); });
@@ -2664,7 +3201,8 @@
       var b = e.target.closest('button'); if (!b) return;
       S.count = Number(b.dataset.n); syncSegs();
     });
-    $('stackSeg').addEventListener('click', function (e) {
+    var stackSegEl = $('stackSeg');
+    if (stackSegEl) stackSegEl.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
       S.stack = Number(b.dataset.v); syncSegs();
     });
@@ -2795,6 +3333,21 @@
     if (goHome) {
       goHome.addEventListener('click', function () { closeModal('refillModal'); openHome(); });
     }
+    var goBank = $('btnGoBank');
+    if (goBank) {
+      goBank.addEventListener('click', function () {
+        closeModal('refillModal');
+        openHome();
+        if (bankChips() > 0) {
+          setBankInput(bankChips());
+          toast('통장에서 꺼낼 금액을 확인하고 [통장에서 빼기]를 눌러 주세요');
+          var el = $('bankAmount');
+          if (el) { try { el.focus(); el.select(); } catch (e) { /* ignore */ } }
+        } else {
+          toast('통장도 비어 있어요 · 쿠푼이나 ⚡ 빠른 8인 대전으로 칩을 모아 보세요');
+        }
+      });
+    }
 
     window.addEventListener('resize', function () { positionSeats(); });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { positionSeats(); });
@@ -2826,6 +3379,7 @@
     hb.innerHTML = S.helperOn ? '💡 도우미' : '💡 도우미 꺼짐';
     bind();
     syncSegs();
+    setPanelTab('analysis');
 
     // 테스트/디버그 훅
     window.__holdem = {
@@ -2851,7 +3405,17 @@
           gap: revealGap(), finished: !!seq.key && !seq.active
         };
       },
-      getStats: function () { return S.stats; }
+      getStats: function () { return S.stats; },
+      bank: function () { return { wallet: walletChips(), bank: bankChips(), total: totalAssets() }; },
+      bankMove: bankMove,
+      get prevHand() { return S.prevHand; },
+      setRunoutGap: function (ms) { S.runoutGap = Math.max(0, Number(ms) || 0); return runoutGap(); },
+      isRunout: function () { return S.table ? runoutSituation(S.table) : false; },
+      get runout() { return { hand: S.runoutHand, limit: S.boardLimit, gap: runoutGap(), visible: S.table ? communityVisible(S.table) : 0 }; },
+      get panelTab() { return S.panelTab; },
+      setPanelTab: setPanelTab,
+      sendChat: sendChat, chatMessages: chatMessages,
+      get chat() { return chatMessages(); }
     };
 
     window.HoldemApp = {
@@ -2889,7 +3453,12 @@
       openNeedChips: openNeedChips, goQuick: goQuickFromNeedChips, matchLimit: matchLimit,
       quickInfo: function () { return { quick: S.quick, base: S.quickBaseWallet, credited: S.quickCreditedGain, hands: S.quickHands }; },
       renderAnalysis: renderAnalysis, closeAnalysis: closeAnalysis,
+      renderChat: renderChat, setPanelTab: setPanelTab, sendChat: sendChat,
       openHome: openHome, closeHome: closeHome, paintHome: paintHome,
+      walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet,
+      bankChips: bankChips, bankMove: bankMove, totalAssets: totalAssets,
+      settleStep: settleStep, communityVisible: communityVisible, endRunout: endRunout,
+      isRunout: function (st) { return runoutSituation(st || S.table); },
       openQr: openQr,
       openLeaveConfirm: function () { openModal('leaveModal'); }, leaveToHome: leaveToHome,
       getStats: function () {

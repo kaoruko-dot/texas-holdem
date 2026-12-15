@@ -1405,3 +1405,219 @@ button.pill:hover{background:rgba(255,255,255,.08); color:#eef6f0}
   .qr-box{width:100%; height:auto; aspect-ratio:1 / 1; max-width:210px; margin:0 auto}
   .invite-qr{height:32px; padding:0 10px}
 }
+
+/* ============================================================
+   지갑 · 통장 (자산 카드) — 통장 입출금
+   ============================================================ */
+.chips-card{min-height:0}
+.cc-split{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px}
+.cc-half{
+  display:flex; flex-direction:column; gap:2px; min-width:0;
+  padding:8px 10px 9px; border-radius:13px;
+  background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.075);
+}
+.cc-half.bank{background:rgba(84,124,196,.13); border-color:rgba(137,175,246,.32)}
+.cc-half-lbl{font-size:10px; font-weight:800; color:#a9c0b2; display:flex; align-items:center; gap:4px; letter-spacing:-.1px}
+.cc-half.bank .cc-half-lbl{color:#bcd2ff}
+.cc-half-lbl i{font-style:normal; font-size:8.5px; font-weight:700; color:#7e9488}
+.cc-split .cc-amount{margin-top:2px}
+.cc-split .cc-amount b{font-size:clamp(20px,2.5vw,29px); letter-spacing:-1px}
+.cc-split .cc-amount span{font-size:10.5px}
+.cc-bank{margin-top:9px; display:flex; flex-direction:column; gap:6px}
+.cc-bank-row{display:flex; align-items:center; gap:6px}
+.cc-bank-input{
+  flex:1 1 auto; min-width:0; height:32px; padding:0 10px; border-radius:9px;
+  background:rgba(0,0,0,.32); border:1px solid rgba(255,255,255,.12); color:#f3f7f4;
+  font-size:12.5px; font-weight:700; font-variant-numeric:tabular-nums; text-align:right;
+}
+.cc-bank-input::placeholder{color:#6f857a; font-weight:600; text-align:left}
+.cc-bank-input:focus{outline:none; border-color:rgba(239,203,131,.65); box-shadow:0 0 0 2px rgba(239,203,131,.16)}
+.cc-bank-quick{display:flex; gap:4px; flex:0 0 auto}
+.cc-bank-quick button{
+  height:32px; padding:0 7px; border-radius:8px; font-size:10px; font-weight:800;
+  background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); color:#cfe0d6;
+}
+.cc-bank-quick button:hover{background:rgba(239,203,131,.16); color:#ffe9b8}
+.cc-bank-btns{display:grid; grid-template-columns:1fr 1fr; gap:6px}
+.cc-bank-btn{
+  height:34px; border-radius:9px; font-size:11.5px; font-weight:800; letter-spacing:-.2px;
+  border:1px solid transparent; transition:filter .15s, transform .1s;
+}
+.cc-bank-btn:active{transform:scale(.97)}
+.cc-bank-btn.in{background:linear-gradient(180deg,#2f7fbe,#1f5d8f); border-color:rgba(150,205,255,.5); color:#f2f9ff}
+.cc-bank-btn.out{background:linear-gradient(180deg,#3f9a6d,#256b4a); border-color:rgba(160,240,200,.42); color:#f0fff7}
+.cc-bank-btn:hover{filter:brightness(1.1)}
+.cc-bank-btn[disabled]{opacity:.42; filter:grayscale(.5); cursor:default}
+.cc-bank-note{margin:0; font-size:9.5px; color:#86998d; line-height:1.35}
+
+/* ============================================================
+   패널 전환 탭 (패 분석 ↔ 채팅)
+   ============================================================ */
+.an-top{display:flex; align-items:center; gap:8px}
+.an-title{display:none}
+.an-tabs{display:flex; gap:3px; padding:3px; border-radius:999px; background:rgba(0,0,0,.34); border:1px solid rgba(255,255,255,.09)}
+.an-tab{
+  position:relative; display:inline-flex; align-items:center; gap:4px;
+  height:26px; padding:0 12px; border-radius:999px; font-size:11px; font-weight:800; color:#a9c0b2;
+  white-space:nowrap;
+}
+.an-tab.on{background:linear-gradient(180deg,rgba(239,203,131,.95),rgba(213,169,80,.92)); color:#241a05}
+.an-tab-dot{
+  position:absolute; top:-5px; right:-4px; min-width:15px; height:15px; padding:0 4px; border-radius:999px;
+  font-style:normal; font-size:9px; font-weight:900; line-height:15px; text-align:center;
+  color:#fff; background:#e0604c; border:1px solid rgba(255,255,255,.35);
+}
+.an-tab-dot[hidden]{display:none}
+@media (min-width:1080px){
+  .analysis .an-title{display:block}
+  .an-tab{height:24px; padding:0 10px; font-size:10.5px}
+}
+
+/* 채팅 */
+.chat-pane{flex:1 1 auto; min-height:0; display:flex; flex-direction:column; padding:0 10px calc(10px + var(--safe-bottom))}
+.chat-pane[hidden]{display:none}
+.chat-list{
+  flex:1 1 auto; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  display:flex; flex-direction:column; justify-content:flex-end; gap:6px; padding:8px 2px 6px;
+}
+.chat-empty{font-size:11px; color:#8ea396; line-height:1.5; padding:10px 4px; text-align:center}
+.chat-msg{display:flex; flex-direction:column; gap:2px; max-width:86%}
+.chat-msg.me{align-self:flex-end; align-items:flex-end}
+.chat-msg .cm-who{font-size:9px; font-weight:800; color:#9fb6a9; padding:0 3px}
+.chat-msg .cm-body{
+  font-size:12px; line-height:1.4; padding:6px 10px; border-radius:12px 12px 12px 4px;
+  background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.1); color:#eef6f0;
+  word-break:break-word; white-space:pre-wrap;
+}
+.chat-msg.me .cm-body{background:linear-gradient(180deg,rgba(239,203,131,.92),rgba(213,169,80,.88)); color:#241a05; border-color:rgba(255,240,205,.6); border-radius:12px 12px 4px 12px}
+.chat-msg .cm-time{font-size:8.5px; color:#7e9488; padding:0 3px}
+.chat-msg.sys{align-self:center; max-width:96%}
+.chat-msg.sys .cm-body{background:rgba(239,203,131,.1); border-color:rgba(239,203,131,.25); color:#e5d6b0; font-size:10.5px; text-align:center}
+.chat-form{display:flex; gap:6px; flex:0 0 auto; padding-top:6px; border-top:1px solid rgba(255,255,255,.08)}
+.chat-input{
+  flex:1 1 auto; min-width:0; height:38px; padding:0 12px; border-radius:11px;
+  background:rgba(0,0,0,.36); border:1px solid rgba(255,255,255,.13); color:#f3f7f4; font-size:12.5px;
+}
+.chat-input:focus{outline:none; border-color:rgba(239,203,131,.6); box-shadow:0 0 0 2px rgba(239,203,131,.14)}
+.chat-send{
+  flex:0 0 auto; height:38px; padding:0 14px; border-radius:11px; font-size:12px; font-weight:800;
+  background:linear-gradient(180deg,#efcb83,#d5a950); color:#241a05; border:1px solid rgba(255,240,205,.5);
+}
+.chat-send:active{transform:scale(.97)}
+.analysis.an-chat .an-scroll{display:none}
+
+/* ============================================================
+   내 턴 강조 · 제한시간 · 상대 액션 배지
+   ============================================================ */
+.turn-banner{
+  position:absolute; left:50%; top:6px; transform:translateX(-50%); z-index:22;
+  display:flex; align-items:center; gap:6px; padding:6px 14px; border-radius:999px;
+  background:linear-gradient(180deg,rgba(255,214,128,.97),rgba(226,166,52,.95));
+  color:#2a1c02; font-size:12.5px; font-weight:900; letter-spacing:-.3px;
+  box-shadow:0 6px 22px rgba(0,0,0,.45), 0 0 0 1px rgba(255,240,200,.6);
+  animation:turnBannerIn .22s ease-out, turnBannerPulse 1.5s ease-in-out .22s infinite;
+  pointer-events:none; max-width:calc(100% - 20px); white-space:nowrap;
+}
+.turn-banner[hidden]{display:none}
+.turn-banner .tb-fire{font-size:14px}
+.turn-banner .tb-sub{font-size:10px; font-weight:800; opacity:.82}
+@keyframes turnBannerIn{from{opacity:0; transform:translate(-50%,-8px) scale(.94)} to{opacity:1; transform:translate(-50%,0) scale(1)}}
+@keyframes turnBannerPulse{0%,100%{box-shadow:0 6px 22px rgba(0,0,0,.45), 0 0 0 1px rgba(255,240,200,.6)} 50%{box-shadow:0 6px 26px rgba(239,203,131,.6), 0 0 0 3px rgba(255,214,128,.4)}}
+@media (min-width:760px){ .turn-banner{font-size:14px; padding:8px 18px; top:8px} .turn-banner .tb-sub{font-size:11px} }
+@media (max-width:430px){ .turn-banner .tb-sub{display:none} }
+
+.turn-progress{height:4px; border-radius:3px; background:rgba(255,255,255,.12); overflow:hidden; margin:0 auto 3px; width:min(100%,420px); flex:0 0 auto}
+.turn-progress[hidden]{display:none}
+.turn-progress i{display:block; height:100%; width:100%; border-radius:3px; background:linear-gradient(90deg,#8ef0bb,#efcb83); transition:width .45s linear, background .3s}
+.turn-progress.warn i{background:linear-gradient(90deg,#ffb56b,#f6a04d)}
+.turn-progress.urgent i{background:linear-gradient(90deg,#ff7a5c,#e04b3a)}
+
+.actions.my-turn{border-top:1px solid rgba(239,203,131,.55); box-shadow:0 -10px 30px rgba(239,203,131,.14)}
+.actions.my-turn .main-row .act:not([disabled]){box-shadow:0 0 0 1px rgba(239,203,131,.35), 0 4px 16px rgba(0,0,0,.35)}
+.turn-chip{font-size:10.5px; padding:3px 12px}
+.turn-chip b{font-size:16px; min-width:22px}
+.turn-chip.urgent b{font-size:19px}
+
+/* 내 차례일 때 내 좌석 / 액션 바 강조 */
+body.my-turn .seat.me .plate{
+  border-color:#ffe1a3;
+  box-shadow:0 0 0 2px rgba(255,214,128,.85), 0 0 26px rgba(255,204,110,.55);
+  animation:myTurnSeat 1.25s ease-in-out infinite;
+}
+@keyframes myTurnSeat{
+  0%,100%{box-shadow:0 0 0 2px rgba(255,214,128,.8), 0 0 18px rgba(255,204,110,.4)}
+  50%{box-shadow:0 0 0 3px rgba(255,222,150,1), 0 0 32px rgba(255,204,110,.7)}
+}
+
+/* 상대 액션 배지 — 크고 선명하게 */
+.seat .badge{
+  font-size:9px; font-weight:900; padding:2px 7px; border-radius:8px; letter-spacing:-.2px;
+  background:rgba(8,22,16,.96); border:1px solid rgba(255,255,255,.22); color:#e9f4ee;
+  box-shadow:0 2px 8px rgba(0,0,0,.5);
+}
+@media (min-width:760px){ .seat .badge{font-size:12px; padding:3px 10px; border-radius:9px; top:-10px; right:0} }
+.seat .badge.show{display:block; animation:badgePop .22s ease-out}
+@keyframes badgePop{from{transform:scale(.7); opacity:0} to{transform:scale(1); opacity:1}}
+.seat .badge[data-act="fold"]{background:rgba(52,32,30,.95); color:#c9b3ae; border-color:rgba(255,255,255,.14)}
+.seat .badge[data-act="check"]{background:rgba(24,62,88,.96); color:#cfeaff; border-color:rgba(120,200,255,.55)}
+.seat .badge[data-act="call"]{background:rgba(18,74,54,.96); color:#c8ffe4; border-color:rgba(120,240,190,.55)}
+.seat .badge[data-act="bet"]{background:rgba(96,72,10,.96); color:#ffe9b8; border-color:rgba(239,203,131,.75)}
+.seat .badge[data-act="raise"]{background:rgba(112,56,10,.96); color:#ffdca8; border-color:rgba(255,190,110,.8)}
+.seat .badge[data-act="allin"]{background:linear-gradient(180deg,#e2543f,#a82b1d); color:#fff; border-color:rgba(255,180,160,.85); font-size:10px}
+@media (min-width:760px){ .seat .badge[data-act="allin"]{font-size:13px} }
+/* 좌석 베팅 금액도 조금 더 크게 */
+.seat .bet{font-size:9.5px; font-weight:900; box-shadow:0 2px 8px rgba(0,0,0,.5)}
+@media (min-width:760px){ .seat .bet{font-size:12.5px} }
+
+/* 다음 핸드부터 참가 (중도 입장) */
+.seat.waiting .plate{border-style:dashed; border-color:rgba(140,200,255,.6); background:rgba(14,32,50,.9)}
+.seat .handtag.waiting-tag{
+  display:block; position:absolute; left:50%; bottom:-19px; transform:translateX(-50%);
+  font-size:8.5px; font-weight:900; color:#0b2033; background:linear-gradient(180deg,#9fd0ff,#6aaee8);
+  padding:1px 7px; border-radius:999px; white-space:nowrap; box-shadow:0 2px 6px rgba(0,0,0,.4);
+}
+@media (min-width:760px){ .seat .handtag.waiting-tag{font-size:10px; bottom:-22px} }
+
+/* 카드 공개 중 (올인 런아웃) */
+body.running-out .center .pot-pill{animation:potBreathe 2s ease-in-out infinite}
+@keyframes potBreathe{0%,100%{box-shadow:0 0 0 0 rgba(239,203,131,.15)} 50%{box-shadow:0 0 18px rgba(239,203,131,.5)}}
+.phase-line .run-note{display:inline-block; margin-left:6px; font-size:9.5px; font-weight:800; color:#ffdca8; background:rgba(239,203,131,.16); border:1px solid rgba(239,203,131,.45); border-radius:999px; padding:1px 7px}
+
+/* ============================================================
+   전 핸드 결과 (승리 순위 아래)
+   ============================================================ */
+.an-prev .an-prev-no{font-size:9px; font-weight:800; color:#8ea396}
+.an-prev-list{display:flex; flex-direction:column; gap:4px}
+.an-prev-row{
+  display:grid; grid-template-columns:16px 1fr auto; gap:1px 6px; align-items:center;
+  padding:5px 8px; border-radius:10px; background:rgba(255,255,255,.035); border:1px solid rgba(255,255,255,.06);
+}
+.an-prev-row.won{background:rgba(142,240,187,.12); border-color:rgba(142,240,187,.4)}
+.an-prev-row.folded{opacity:.72}
+.an-prev-row .pv-no{font-size:10px; font-weight:800; color:#8ea396; text-align:center}
+.an-prev-row .pv-who{font-size:11px; font-weight:800; color:#eef6f0; display:flex; align-items:center; gap:4px; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+.an-prev-row .pv-who b.me-tag{margin:0}
+.an-prev-row .pv-hand{grid-column:2 / span 1; font-size:9.5px; color:#a6bcaf; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.an-prev-row .pv-hand.fold{color:#b9a79f}
+.an-prev-row .pv-hand.revealed{color:#ffe9b8; font-weight:700}
+.an-prev-row .pv-net{font-size:11px; font-weight:900; text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
+.an-prev-row .pv-net.plus{color:#8ef0bb}
+.an-prev-row .pv-net.minus{color:#ff9f8c}
+.an-prev-row .pv-net.zero{color:#9db3a6}
+.an-prev-row .pv-win{font-size:8.5px; font-weight:900; color:#0c2a1c; background:#8ef0bb; border-radius:999px; padding:0 5px}
+
+/* 설정: 테이블 입장 안내 */
+.stack-info{
+  font-size:11.5px; line-height:1.45; color:#cfe0d6; padding:9px 11px; border-radius:11px;
+  background:rgba(239,203,131,.09); border:1px solid rgba(239,203,131,.28);
+}
+
+/* 로비: 진행 중인 방 (중도 입장) */
+.lrow.playing{background:rgba(84,124,196,.1); border-color:rgba(137,175,246,.28)}
+.lrow .lmeta b .lplay{
+  font-style:normal; font-size:8.5px; font-weight:900; color:#0b2033;
+  background:linear-gradient(180deg,#9fd0ff,#6aaee8); border-radius:999px; padding:1px 6px; margin-left:5px;
+  vertical-align:middle;
+}
+.lrow .ljoin.mid{background:linear-gradient(180deg,#9fd0ff,#5fa3e0); color:#08202f}
+.lrow .ljoin.mid:hover{background:#c3e2ff}

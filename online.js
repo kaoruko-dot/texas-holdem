@@ -71,7 +71,16 @@
     resultTimer: null,
     pendingChips: null,       // 서버에 아직 쓰지 않은 내 칩 (flushChips 대기)
     chipsDirty: false,        // 내 칩이 로컬에서 바뀜 — 스냅샷이 덮어쓰지 않는다
-    chipsTimer: null
+    chipsTimer: null,
+    pendingBank: null,        // 통장 잔고 (flushBank 대기)
+    bankDirty: false,
+    bankTimer: null,
+    chatPending: [],          // 내가 보낸 채팅(서버 반영 전 낙관적 표시)
+    chatSig: '',              // 마지막으로 화면에 그린 채팅 목록 서명
+    waitNotified: false,      // '다음 핸드부터 참가' 안내를 이미 띄웠는지
+    recordedHand: 0,          // 이미 전적에 넣은 핸드 번호 (중복 집계 방지)
+    joinedMidHand: false,     // 진행 중인 판에 들어와 다음 핸드를 기다리는 중
+    writeChain: null          // 게임 상태 쓰기 직렬화 (카드 공개 순서 보장)
   };
 
   /* ================= Firebase 로딩 / 인증 ================= */
@@ -152,34 +161,46 @@
       O.pendingJoin = null;
       setTimeout(function () { if (O.user) joinByCode(wanted); }, 700);
     }
-    var ref = O.db ? O.db.collection('holdem_users').doc(u.uid) : null;
-    if (!ref) { paintAccount(); paintOnline(); return; }
-    ref.get().then(function (snap) {
-      if (snap && snap.exists) {
-        var saved = snap.data() || {};
+    if (!O.backend) { paintAccount(); paintOnline(); return; }
+    var profPath = 'holdem_users/' + u.uid;
+    O.backend.get(profPath).then(function (saved) {
+      if (saved) {
         O.profile = Object.assign(O.profile, saved);
         if (!O.profile.nickname) O.profile.nickname = nickname;
+        if (typeof O.profile.bankChips !== 'number') O.profile.bankChips = 0;
         // 서버보다 로컬 백업이 더 최근이면(=저장이 늦었거나 실패) 백업 값을 살리고 다시 저장
         var bk = readChipsBackup();
         if (bk && bk.chips !== Math.floor(O.profile.chips || 0) && bk.at > (Number(saved.updatedAt) || 0)) {
           O.profile.chips = bk.chips;
           queueChips(bk.chips);
         }
+        var bb = readBankBackup();
+        if (bb && bb.bankChips !== Math.floor(O.profile.bankChips || 0) && bb.at > (Number(saved.bankUpdatedAt) || Number(saved.updatedAt) || 0)) {
+          O.profile.bankChips = bb.bankChips;
+          queueBank(bb.bankChips);
+        }
       } else {
-        return ref.set(O.profile, { merge: true }).catch(function (err) { handleErr(err, '계정 정보 저장'); });
+        return Promise.resolve(O.backend.merge(profPath, O.profile)).catch(function (err) { handleErr(err, '계정 정보 저장'); });
       }
-      paintAccount(); paintOnline();
     }).catch(function (err) {
       handleErr(err, '계정 정보');
+    }).then(function () {
       paintAccount(); paintOnline();
     });
     try {
-      O.profileUnsub = ref.onSnapshot(function (snap) {
-        if (!snap || !snap.exists) return;
-        var data = snap.data() || {};
-        // 아직 서버에 닿지 않은 내 칩이 있으면 스냅샷의 예전 값으로 되돌리지 않는다
-        if (O.chipsDirty || O.pendingChips != null) delete data.chips;
-        O.profile = Object.assign({ nickname: nickname, chips: (O.profile && typeof O.profile.chips === 'number') ? O.profile.chips : 2000 }, data);
+      if (O.profileUnsub) { try { O.profileUnsub(); } catch (e) { /* ignore */ } }
+      O.profileUnsub = O.backend.watch(profPath, function (data) {
+        if (!data) return;
+        var next = Object.assign({}, data);
+        // 아직 서버에 닿지 않은 내 칩·통장 잔고가 있으면 스냅샷의 예전 값으로 되돌리지 않는다
+        if (O.chipsDirty || O.pendingChips != null) delete next.chips;
+        if (O.bankDirty || O.pendingBank != null) delete next.bankChips;
+        var prev = O.profile || {};
+        O.profile = Object.assign({
+          nickname: nickname,
+          chips: (typeof prev.chips === 'number') ? prev.chips : 2000,
+          bankChips: (typeof prev.bankChips === 'number') ? prev.bankChips : 0
+        }, next);
         paintAccount();
       }, function () { /* 권한 없음 → 로컬 값 유지 */ });
     } catch (e) { /* ignore */ }
@@ -263,14 +284,17 @@
       return tx.get(ref).then(function (snap) {
         if (!snap.exists) throw new Error('NOT_FOUND');
         var data = snap.data() || {};
-        var seats = data.seats || [];
+        var seats = (data.seats || []).slice();
         if (seats.some(function (s) { return s.uid === seat.uid; })) return data;
-        if (data.status === 'playing') throw new Error('MID_GAME');
         if (seats.length >= (data.maxPlayers || 8)) throw new Error('FULL');
         var used = seats.map(function (s) { return s.seat; });
         var free = 0;
         while (used.indexOf(free) >= 0) free++;
-        var next = seats.concat([Object.assign({}, seat, { seat: free })]);
+        // 진행 중인 방: 이번 핸드가 끝나고 다음 핸드부터 합류한다
+        var playing = data.status === 'playing';
+        var row = Object.assign({}, seat, { seat: free });
+        if (playing) row.waitingNextHand = true;
+        var next = seats.concat([row]);
         tx.update(ref, { seats: next, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
         data.seats = next;
         return data;
@@ -298,7 +322,10 @@
   /* 대기 중인 방 목록 (대시보드 로비) — 규칙상 로그인 사용자면 훑어볼 수 있는 공개 정보만 읽는다 */
   FirestoreBackend.prototype.list = function (coll, field, value, cb, err) {
     if (!O.db) { if (err) err(new Error('no-db')); return function () { }; }
-    var unsub = O.db.collection(coll).where(field, '==', value).limit(30).onSnapshot(function (snap) {
+    var vals = String(value == null ? '' : value).split(',').filter(function (v) { return !!v; });
+    var q = O.db.collection(coll);
+    q = (vals.length > 1) ? q.where(field, 'in', vals) : q.where(field, '==', vals[0] || value);
+    var unsub = q.limit(30).onSnapshot(function (snap) {
       var out = [];
       snap.forEach(function (d) {
         var o = d.data() || {};
@@ -539,11 +566,12 @@
       var seats = (room.seats || []).filter(function (s) { return s && !s.left; });
       var code = room.code || room.id || '';
       var host = room.hostName || (seats[0] && seats[0].name) || '방장';
-      return '<div class="lrow near">' +
+      var playing = room.status === 'playing';
+      return '<div class="lrow near' + (playing ? ' playing' : '') + '">' +
         '<span class="lav">' + esc(String(host).slice(0, 1).toUpperCase()) + '</span>' +
-        '<span class="lmeta"><b>' + esc(room.name || (host + '의 방')) + '</b>' +
+        '<span class="lmeta"><b>' + esc(room.name || (host + '의 방')) + (playing ? '<i class="lplay">게임 중</i>' : '') + '</b>' +
         '<span><i class="ndist">' + esc(it.label) + '</i> · ' + seats.length + '/' + (room.maxPlayers || 8) + '명</span></span>' +
-        '<button class="ljoin" type="button" data-join="' + esc(code) + '">입장</button></div>';
+        '<button class="ljoin' + (playing ? ' mid' : '') + '" type="button" data-join="' + esc(code) + '">' + (playing ? '중도 입장' : '입장') + '</button></div>';
     }).join('');
   }
   /* 빠른 경로: 문서의 특정 필드만 원자적으로 덮어쓴다(읽기 없음).
@@ -597,7 +625,7 @@
     O.lobbyState = 'loading';
     var reported = false;
     try {
-      O.lobbyUnsub = O.backend.list('holdem_rooms', 'status', 'waiting', function (rooms) {
+      O.lobbyUnsub = O.backend.list('holdem_rooms', 'status', 'waiting,playing', function (rooms) {
         O.lobby = rooms || [];
         O.lobbyState = 'ready';
         if (App && App.paintHome) App.paintHome();
@@ -665,9 +693,10 @@
     var name = (nameEl && nameEl.value.trim()) || (nick() + '의 방');
     var maxPlayers = O.newRoomCount || 8;
     var sb = O.newRoomSb || 10;
-    var stack = 2000;
-    if ((O.profile.chips || 0) <= 0) { O.error = '보유 칩이 없어요. 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어온 뒤 다시 시도해 주세요.'; paintOnline(); return; }
-    var myChips = Math.min(O.profile.chips || stack, stack);
+    // 방도 고정 바이인이 아니라 내 지갑 칩 전체로 입장한다 (통장에 넣은 칩은 안 걸린다)
+    var myChips = Math.max(0, Math.floor(O.profile.chips || 0));
+    if (myChips <= 0) { O.error = '지갑 칩이 없어요. 통장에서 꺼내거나 쿠폰·⚡ 빠른 8인 대전으로 칩을 마련한 뒤 다시 시도해 주세요.'; paintOnline(); return; }
+    var stack = myChips;
     var wantNearby = O.newRoomNearby !== false;
     O.busy = true; O.error = ''; paintOnline();
     (async function () {
@@ -714,20 +743,30 @@
     var el = $('joinCode');
     var code = String(codeArg || (el && el.value) || '').trim().toUpperCase();
     if (code.length !== 6) { O.error = '방 코드는 6자리예요.'; paintOnline(); return; }
-    if ((O.profile && O.profile.chips || 0) <= 0) { O.error = '보유 칩이 없어요. 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어온 뒤 다시 시도해 주세요.'; paintOnline(); return; }
+    var myChips = Math.max(0, Math.floor((O.profile && O.profile.chips) || 0));
+    if (myChips <= 0) { O.error = '지갑 칩이 없어요. 통장에서 꺼내거나 쿠폰·⚡ 빠른 8인 대전으로 칩을 마련한 뒤 다시 시도해 주세요.'; paintOnline(); return; }
     O.busy = true; O.error = ''; paintOnline();
     O.roomId = code;
-    O.backend.join(roomPath(), { uid: O.uid, name: nick(), chips: Math.min(O.profile.chips || 2000, 2000), isBot: false })
+    O.backend.join(roomPath(), { uid: O.uid, name: nick(), chips: myChips, isBot: false })
       .then(function (room) {
         O.busy = false; O.room = room; O.phase = room && room.status === 'playing' ? 'playing' : 'waiting';
         O.isHost = !!(room && room.hostUid === O.uid);
         O.nearbyMode = false; O.nearbyState = 'idle';
         var mine = (room.seats || []).filter(function (s) { return s.uid === O.uid; })[0];
         O.myRoomSeat = mine ? mine.seat : -1;
+        var playing = !!(room && room.status === 'playing');
+        O.joinedMidHand = playing;
         subscribeRoom();
         try { history.replaceState(null, '', location.pathname + '?room=' + code); } catch (e) { /* ignore */ }
         paintOnline();
-        App.openModal('onlineModal');
+        if (playing) {
+          // 진행 중인 판: 이번 핸드가 끝나면 다음 핸드부터 합류 (관전석으로 보여 준다)
+          App.closeModal('onlineModal');
+          App.closeHome();
+          if (!O.isHost) renderGuest();
+        } else {
+          App.openModal('onlineModal');
+        }
       }).catch(function (err) { O.busy = false; O.roomId = null; handleErr(err, '방 입장'); });
   }
 
@@ -801,6 +840,7 @@
     var wasHost = O.isHost;
     var prevHostUid = O.room ? O.room.hostUid : null;
     O.room = room;
+    onRoomChat(room);
     O.isHost = room.hostUid === O.uid;
     if (room.status === 'playing' && window.HoldemApp) window.HoldemApp.closeHome();
     var mine = (room.seats || []).filter(function (s) { return s.uid === O.uid; })[0];
@@ -889,7 +929,7 @@
     seats.forEach(function (s, i) { if (s.uid === O.uid) myAt = i; });
     O.engine = st;
     O.order = seats.map(function (s) { return s.seat; });
-    O.mySeat = myAt;
+    O.mySeat = myAt >= 0 ? myAt : st.seats.map(function (x) { return x.uid; }).indexOf(O.uid);
     O.sentHand = -1;
     O.appliedSeq = 0;
     O.lastPending = '';
@@ -930,7 +970,8 @@
     });
     O.engine = H.createTableFromSeats(defs, { sb: O.room.sb, bb: O.room.bb });
     O.engine.button = defs.length - 1;
-    O.mySeat = O.order.indexOf(O.myRoomSeat);
+    var atMe = O.engine.seats.map(function (s) { return s.uid; }).indexOf(O.uid);
+    O.mySeat = atMe >= 0 ? atMe : O.order.indexOf(O.myRoomSeat);
     App.setMySeat(O.mySeat);
     App.setTable(O.engine);
     App.setActionHandler(hostLocalAction);
@@ -944,6 +985,63 @@
     hostNewHand();
   }
 
+  /* ================= 방장: 중도 입장한 사람을 다음 핸드부터 합류 ================= */
+  //  진행 중인 방에 들어온 사람은 room.seats 에 waitingNextHand 로 앉아 있다가
+  //  다음 핸드가 시작될 때 엔진 좌석에 합류해 카드를 받는다.
+  function syncRoomSeatsIntoEngine() {
+    var st = O.engine, room = O.room;
+    if (!st || !room) return [];
+    var roomSeats = (room.seats || []).filter(function (s) { return s && !s.left; });
+    var byUid = {};
+    st.seats.forEach(function (s) { if (s.uid) byUid[s.uid] = s; });
+    var added = [];
+    roomSeats.forEach(function (rs) {
+      if (!rs.uid) return;                       // AI 좌석은 방장이 직접 추가한다
+      var exist = byUid[rs.uid];
+      if (exist) { exist.name = rs.name || exist.name; return; }
+      var chips = Math.max(0, Math.floor(Number(rs.chips || room.stack || 0)));
+      var slot = st.seats.filter(function (s) { return s.left && !s.uid; })[0] || null;
+      if (slot) {
+        // 나간 사람 자리를 다시 쓴다 (테이블이 계속 늘어나지 않게)
+        var at = st.seats.indexOf(slot);
+        slot.left = false; slot.uid = rs.uid; slot.name = rs.name || slot.name;
+        slot.isHuman = true; slot.isBot = false; slot.chips = chips;
+        slot.cards = []; slot.folded = false; slot.allIn = false; slot.acted = false;
+        slot.bet = 0; slot.totalBet = 0; slot.lastAction = null; slot.revealed = false;
+        slot.winAmount = 0; slot.foldAt = null; slot.mayRaise = true;
+        if (O.order[at] !== rs.seat) O.order[at] = rs.seat;
+        added.push(rs.name || '새 플레이어');
+        return;
+      }
+      var seat = {
+        i: st.seats.length, name: rs.name || '플레이어', isHuman: !rs.isBot, isBot: !!rs.isBot, uid: rs.uid,
+        style: H.AI_STYLES[st.seats.length % H.AI_STYLES.length],
+        chips: chips, bet: 0, totalBet: 0, cards: [], folded: false, allIn: false, acted: false,
+        mayRaise: true, lastAction: null, revealed: false, winAmount: 0, foldAt: null
+      };
+      st.seats.push(seat);
+      O.order.push(rs.seat);
+      added.push(rs.name || '새 플레이어');
+    });
+    return added;
+  }
+
+  // 방 문서의 좌석 칩을 엔진과 맞춘다 (로비 표시·재입장 시 정확한 잔고)
+  function publishSeatChips() {
+    var st = O.engine;
+    if (!st || !O.room || !Array.isArray(O.room.seats)) return;
+    var list = O.room.seats.map(function (s) {
+      var out = Object.assign({}, s);
+      if (s.uid) {
+        var e = st.seats.filter(function (x) { return x.uid === s.uid; })[0];
+        if (e) out.chips = Math.max(0, Math.floor(e.chips || 0));
+        if ('waitingNextHand' in out) delete out.waitingNextHand;
+      }
+      return out;
+    });
+    commitFields({ seats: list, updatedAt: Date.now() }, '좌석 칩 저장');
+  }
+
   function hostNewHand() {
     var st = O.engine;
     if (!st) return;
@@ -952,6 +1050,14 @@
     O.resultPendingAt = 0;
     O.stallKey = '';
     O.lastPending = '';
+    // 중도 입장한 사람은 다음 핸드부터 합류
+    var joined = [];
+    try { joined = syncRoomSeatsIntoEngine(); } catch (e) { joined = []; }
+    if (joined.length) {
+      O.joinedMidHand = false;
+      App.setMySeat(O.mySeat);
+      toast(joined.join('·') + '님이 이번 핸드부터 참가해요');
+    }
     // 칩이 0인 AI 좌석만 리바이 — 사람은 파산한 채로 두고 자동 리필하지 않는다
     st.seats.forEach(function (s, i) {
       if ((s.chips || 0) <= 0 && s.isBot) { s.chips = O.room.stack; s.rebought = true; }
@@ -986,11 +1092,24 @@
   function publicState() {
     var st = O.engine;
     if (!st) return null;
+    // 올인 런아웃 중에는 방장이 깐 만큼만 공개한다 (참가자도 한 장씩 보게 됨)
+    var vis = st.community.length;
+    try {
+      if (window.HoldemApp && window.HoldemApp.communityVisible) vis = window.HoldemApp.communityVisible(st);
+    } catch (e) { vis = st.community.length; }
+    var board = st.community.slice(0, Math.max(0, Math.min(st.community.length, vis)));
+    var runout = board.length < st.community.length;
+    var phase = st.phase;
+    if (runout && (phase === 'flop' || phase === 'turn' || phase === 'river')) {
+      // 아직 안 깐 카드가 있으면 단계 표시도 깐 카드에 맞춘다
+      phase = board.length >= 4 ? 'turn' : board.length >= 3 ? 'flop' : 'preflop';
+    }
     return {
       handNo: st.handNo,
-      phase: st.phase,
+      phase: phase,
       button: st.button,
-      community: st.community.map(function (c) { return H.cardId(c); }),
+      community: board.map(function (c) { return H.cardId(c); }),
+      runout: runout,
       pot: H.potOf(st),
       currentBet: st.currentBet,
       lastRaiseSize: st.lastRaiseSize,
@@ -1001,9 +1120,10 @@
       stats: (window.HoldemApp && window.HoldemApp.getStats) ? window.HoldemApp.getStats() : [],
       seats: st.seats.map(function (s, i) {
         return {
-          seat: i, name: s.name, chips: s.chips, bet: s.bet, totalBet: s.totalBet,
+          seat: i, uid: s.uid || null, name: s.name, chips: s.chips, bet: s.bet, totalBet: s.totalBet,
           folded: s.folded, allIn: s.allIn, lastAction: s.lastAction, mayRaise: s.mayRaise,
           revealed: s.revealed, winAmount: s.winAmount, left: !!s.left,
+          foldAt: s.foldAt || null,
           handName: s.handName || null,
           cards: s.revealed ? s.cards.map(function (c) { return H.cardId(c); }) : null
         };
@@ -1025,7 +1145,11 @@
       patch['game.' + k] = g[k];
     });
     patch['game.lastActionSeq'] = O.appliedSeq || 0;
-    return commitFields(patch, '게임 상태 저장');
+    // 쓰기를 직렬화한다 — 카드 공개처럼 짧은 간격으로 여러 번 쓸 때 순서가 뒤집히지 않게
+    var send = function () { return commitFields(patch, '게임 상태 저장'); };
+    var prev = O.writeChain || Promise.resolve();
+    O.writeChain = prev.then(send, send);
+    return O.writeChain;
   }
 
   function applySeatAction(seatIndex, action) {
@@ -1294,9 +1418,11 @@
       if (token !== O.loopToken || !st) return;
       if (st.phase === 'showdown' || st.phase === 'handover') { await hostHandEnd(); return; }
       if (st.toAct === null) {
-        var evs = H.settle(st);
-        renderHost();
-        if (evs.length) { await writePublic(); await sleep(800); }
+        // 올인 런아웃: 공통패를 한 장씩 2초 간격으로 (방장 화면 + 방 문서 동시에)
+        var runoutNow = !!(H.isRunout && H.isRunout(st));
+        var evs = await App.settleStep(st, function () { renderHost(); writePublic(); });
+        if (token !== O.loopToken) return;
+        if (evs.length && !runoutNow) { renderHost(); await writePublic(); await sleep(800); }
         if (token !== O.loopToken) return;
         if (st.phase === 'showdown' || st.phase === 'handover') { await hostHandEnd(); return; }
         continue;
@@ -1345,19 +1471,33 @@
     App.showResult(st.results || { reason: 'fold', pots: [], winners: [] });
     var btn = $('btnNextHand');
     if (btn) { btn.disabled = false; btn.textContent = '다음 핸드'; }
-    // 내 전적 저장
-    var my = st.seats[O.mySeat];
-    if (my) {
-      var won = false;
-      if (st.results && st.results.winners) {
-        st.results.winners.forEach(function (w) { if (w.i === O.mySeat) won = true; });
-      }
-      saveProfile({
-        handsPlayed: (O.profile.handsPlayed || 0) + 1,
-        handsWon: (O.profile.handsWon || 0) + (won ? 1 : 0),
-        lastPlayedAt: Date.now()
-      });
-    }
+    // 내 전적·칩을 바로 반영 (방장도 참가자와 같은 경로로 집계한다)
+    recordMyHand({ handNo: st.handNo, results: st.results, seats: st.seats, mySeat: O.mySeat, phase: st.phase });
+    flushChips();
+    publishSeatChips();
+  }
+
+  /* 내 전적(플레이·우승) 집계 — 방장·참가자 모두 자기 화면에서 한 번만 센다 */
+  function recordMyHand(view) {
+    if (!view || !view.results) return false;
+    var seatIdx = typeof view.mySeat === 'number' ? view.mySeat : O.mySeat;
+    var me = view.seats ? view.seats[seatIdx] : null;
+    if (!me) return false;
+    var cards = me.cards || [];
+    if (!cards.length) return false;                 // 이번 판에 참가하지 않았으면 세지 않는다
+    if (O.recordedHand === view.handNo) return false; // 같은 판 중복 집계 방지
+    O.recordedHand = view.handNo;
+    var won = false;
+    (view.results.winners || []).forEach(function (w) { if (w.i === seatIdx) won = true; });
+    var patch = {
+      handsPlayed: (Number(O.profile && O.profile.handsPlayed) || 0) + 1,
+      handsWon: (Number(O.profile && O.profile.handsWon) || 0) + (won ? 1 : 0),
+      lastPlayedAt: Date.now()
+    };
+    O.profile = Object.assign({}, O.profile || {}, patch);
+    paintAccount();
+    saveProfile(patch);
+    return true;
   }
 
   /* ================= 참가자: 화면 동기화 ================= */
@@ -1366,8 +1506,22 @@
     if (!g) return null;
     var order = room.order || (room.seats || []).slice().sort(function (a, b) { return a.seat - b.seat; }).map(function (x) { return x.seat; });
     var myRoom = myRoomSeatObj();
-    var mySeat = myRoom ? order.indexOf(myRoom.seat) : -1;
-    if (mySeat < 0 && O.mySeat >= 0 && O.mySeat < (g.seats || []).length) mySeat = O.mySeat;
+    // 좌석 번호는 재입장으로 재사용될 수 있다 → uid 로 내 자리를 찾는다 (옛 방은 좌석 순서로 대신)
+    var anyUid = (g.seats || []).some(function (x) { return !!(x && x.uid); });
+    var mySeat = -1;
+    if (anyUid) {
+      (g.seats || []).forEach(function (x, k) { if (x && x.uid && x.uid === O.uid) mySeat = k; });
+    } else if (myRoom && order) {
+      mySeat = order.indexOf(myRoom.seat);
+    }
+    var waiting = false;
+    if (mySeat < 0 && myRoom) {
+      // 진행 중인 판에 늦게 들어옴: 이번 판은 관전, 다음 핸드부터 참가
+      mySeat = (g.seats || []).length;
+      waiting = true;
+    } else if (mySeat < 0 && !anyUid && O.mySeat >= 0 && O.mySeat < (g.seats || []).length) {
+      mySeat = O.mySeat;
+    }
     var seats = (g.seats || []).map(function (s, k) {
       var cards = [];
       if (k === mySeat) cards = (O.myCards || []).map(parseCard);
@@ -1376,13 +1530,24 @@
         i: k, name: s.name, chips: s.chips, bet: s.bet, totalBet: s.totalBet,
         folded: s.folded, allIn: s.allIn, lastAction: s.lastAction, mayRaise: s.mayRaise !== false,
         revealed: s.revealed, winAmount: s.winAmount || 0, handName: s.handName || null,
-        isHuman: true, cards: cards, hand: null, left: !!s.left
+        isHuman: true, cards: cards, hand: null, left: !!s.left, foldAt: s.foldAt || null
       };
     });
+    if (waiting) {
+      seats.push({
+        i: mySeat, name: (myRoom && myRoom.name) || nick(), chips: Number((myRoom && myRoom.chips) || 0),
+        bet: 0, totalBet: 0, folded: false, allIn: false, lastAction: null, mayRaise: false,
+        revealed: false, winAmount: 0, handName: null, isHuman: true, cards: [], hand: null,
+        left: false, sittingOut: true, foldAt: null
+      });
+    }
     O.mySeat = mySeat;
+    var board = (g.community || []).map(parseCard);
     return {
       handNo: g.handNo, phase: g.phase, button: g.button,
-      community: (g.community || []).map(parseCard),
+      community: board,
+      boardLimit: board.length,
+      runout: !!g.runout,
       currentBet: g.currentBet || 0, lastRaiseSize: g.lastRaiseSize || room.bb, bb: room.bb, sb: room.sb,
       toAct: g.turnSeat === undefined ? null : g.turnSeat,
       turnDeadline: g.turnDeadline || null, turnLimit: g.turnLimit || 30,
@@ -1408,8 +1573,23 @@
     }
     App.setTable(view);
     updateRoomBar();
+    // 중도 입장: 이번 판은 관전, 다음 핸드부터 참가
+    var meSeat = view.seats[O.mySeat];
+    if (meSeat && meSeat.sittingOut) {
+      if (!O.waitNotified) { O.waitNotified = true; toast('이번 판이 끝나면 다음 핸드부터 참가해요'); }
+      var st2 = $('roomStatus');
+      if (st2) st2.textContent = '참가 대기 · 다음 핸드부터';
+    } else if (O.waitNotified && meSeat) {
+      O.waitNotified = false;
+      toast('이번 핸드부터 참가해요');
+    }
     // 결과 표시 (한 사람씩 카드가 공개된 뒤 띄운다)
     var res = view.results;
+    if (res && (view.phase === 'showdown' || view.phase === 'handover')) {
+      // 내 전적을 바로 반영 (방장과 같은 경로, 판당 한 번)
+      recordMyHand(view);
+      flushChips();
+    }
     if (res && view.handNo !== O.lastResultHand && (view.phase === 'showdown' || view.phase === 'handover')) {
       O.lastResultHand = view.handNo;
       if (O.resultTimer) { clearTimeout(O.resultTimer); O.resultTimer = null; }
@@ -1432,7 +1612,8 @@
       if (!O.room || !O.room.game || O.room.game.handNo !== handNo) return;
       App.showResult(res);
       var btn = $('btnNextHand');
-      if (btn) { btn.disabled = true; btn.textContent = '방장이 다음 핸드를 시작해요'; }
+      // 참가자는 결과 창을 직접 닫을 수 있어야 한다 (막혀서 방을 나가지 못하는 일 방지)
+      if (btn) { btn.disabled = false; btn.textContent = '결과 닫기'; }
     }, had ? 380 : 1050);
   }
 
@@ -1498,6 +1679,70 @@
       }
       sendAction(attempt + 1);
     }, ACTION_CONFIRM_MS);
+  }
+
+  /* ================= 채팅 =================
+   * 방 문서(holdem_rooms/{roomId}) 안의 chat 배열(최근 40개)로 동기화한다.
+   * 규칙을 바꾸지 않고도 로그인한 참가자끼리 실시간으로 주고받을 수 있다. */
+  var CHAT_MAX = 40;
+
+  function chatMessages() {
+    var base = (O.room && Array.isArray(O.room.chat)) ? O.room.chat : [];
+    if (!O.chatPending || !O.chatPending.length) return base;
+    var ids = {};
+    base.forEach(function (m) { if (m && m.id) ids[m.id] = 1; });
+    var extra = O.chatPending.filter(function (m) { return m && !ids[m.id]; });
+    if (!extra.length) { O.chatPending = []; return base; }
+    return base.concat(extra);
+  }
+
+  function pushChatMsg(list, msg) {
+    var out = (list || []).slice();
+    if (out.some(function (m) { return m && m.id === msg.id; })) return out;
+    out.push(msg);
+    if (out.length > CHAT_MAX) out = out.slice(-CHAT_MAX);
+    return out;
+  }
+
+  function sendChat(text) {
+    var body = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!body) return Promise.resolve(null);
+    if (!O.roomId || !O.backend || !O.user) return Promise.reject(new Error('NO_ROOM'));
+    var msg = {
+      id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      uid: O.uid || '', name: nick(), text: body, ts: Date.now()
+    };
+    O.chatPending = (O.chatPending || []).concat([msg]);
+    if (App && App.renderChat) App.renderChat(true);
+    return commitRoom(function (data) {
+      if (!data) return null;
+      return { chat: pushChatMsg(data.chat, msg), updatedAt: Date.now() };
+    }, '채팅').then(function (res) {
+      if (!res || res.skipped === true && !res.rev) {
+        // 반영되지 않았으면 낙관적 표시를 되돌린다
+        if (!res) {
+          O.chatPending = (O.chatPending || []).filter(function (m) { return m.id !== msg.id; });
+          if (App && App.renderChat) App.renderChat(true);
+          throw new Error('CHAT_FAIL');
+        }
+      }
+      return msg;
+    });
+  }
+
+  function onRoomChat(room) {
+    if (!App || !App.renderChat) return;
+    var list = (room && Array.isArray(room.chat)) ? room.chat : [];
+    var sig = list.length + '|' + (list.length ? (list[list.length - 1].id || '') : '');
+    if (sig === O.chatSig) return;
+    O.chatSig = sig;
+    // 서버에 반영된 내 메시지는 대기 목록에서 뺐다
+    if (O.chatPending && O.chatPending.length) {
+      var ids = {};
+      list.forEach(function (m) { if (m && m.id) ids[m.id] = 1; });
+      O.chatPending = O.chatPending.filter(function (m) { return m && !ids[m.id]; });
+    }
+    App.renderChat();
   }
 
   /* ================= 계정 UI ================= */
@@ -1589,9 +1834,16 @@
   function saveProfile(patch) {
     O.profile = Object.assign({}, O.profile || {}, patch);
     paintAccount();
-    if (!O.uid || !O.db) return Promise.resolve();
+    if (!O.uid) return Promise.resolve();
+    var data = Object.assign({ nickname: nick() }, O.profile, { updatedAt: Date.now() });
+    // Firestore / 모의 서버 공통 경로 (연습 모드에서도 전적이 저장된다)
+    if (O.backend && O.backend.merge) {
+      return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, data))
+        .catch(function (err) { if (permDenied(err)) { O.rulesNeeded = true; paintAccount(); } });
+    }
+    if (!O.db) return Promise.resolve();
     return O.db.collection('holdem_users').doc(O.uid)
-      .set(Object.assign({ nickname: nick() }, O.profile, { updatedAt: Date.now() }), { merge: true })
+      .set(data, { merge: true })
       .catch(function (err) { if (permDenied(err)) { O.rulesNeeded = true; paintAccount(); } });
   }
 
@@ -1611,13 +1863,44 @@
     if (O.pendingChips == null) return Promise.resolve();
     var n = O.pendingChips;
     O.pendingChips = null;
-    if (!O.uid || !O.backend) { O.chipsDirty = false; return Promise.resolve(); }
+    if (!O.uid || !O.backend || !O.user) { O.chipsDirty = false; return Promise.resolve(); }
     // 백엔드 공통(merge) — Firestore 는 doc.set(merge), 모의 서버는 POST /merge
     return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, { nickname: nick(), chips: n, updatedAt: Date.now() }))
       .then(function () { O.chipsDirty = false; })
       .catch(function (err) {
-        O.chipsDirty = false;
-        if (permDenied(err)) { O.rulesNeeded = true; paintAccount(); }
+        // 쓰지 못했으면 값을 되살려 잠시 뒤 다시 보낸다 (스냅샷이 예전 값으로 덮어쓰지도 않게)
+        if (O.pendingChips == null) O.pendingChips = n;
+        O.chipsDirty = true;
+        if (permDenied(err)) { O.rulesNeeded = true; paintAccount(); return; }
+        if (!O.user || !O.uid) return;
+        if (O.chipsTimer) clearTimeout(O.chipsTimer);
+        O.chipsTimer = setTimeout(function () { O.chipsTimer = null; flushChips(); }, 2500);
+      });
+  }
+
+  /* 통장(보관 칩) 잔고 — 칩과 같은 방식으로 즉시 반영 + 디바운스 + 재시도 */
+  function queueBank(n) {
+    O.pendingBank = Math.max(0, Math.floor(Number(n) || 0));
+    O.bankDirty = true;
+    if (O.bankTimer) clearTimeout(O.bankTimer);
+    O.bankTimer = setTimeout(function () { O.bankTimer = null; flushBank(); }, 400);
+  }
+
+  function flushBank() {
+    if (O.bankTimer) { clearTimeout(O.bankTimer); O.bankTimer = null; }
+    if (O.pendingBank == null) return Promise.resolve();
+    var n = O.pendingBank;
+    O.pendingBank = null;
+    if (!O.uid || !O.backend || !O.user) { O.bankDirty = false; return Promise.resolve(); }
+    return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, { bankChips: n, bankUpdatedAt: Date.now() }))
+      .then(function () { O.bankDirty = false; })
+      .catch(function (err) {
+        if (O.pendingBank == null) O.pendingBank = n;
+        O.bankDirty = true;
+        if (permDenied(err)) { O.rulesNeeded = true; paintAccount(); return; }
+        if (!O.user || !O.uid) return;
+        if (O.bankTimer) clearTimeout(O.bankTimer);
+        O.bankTimer = setTimeout(function () { O.bankTimer = null; flushBank(); }, 2500);
       });
   }
 
@@ -1627,6 +1910,14 @@
       var v = JSON.parse(localStorage.getItem('holdem_chips_backup') || 'null');
       if (!v || !isFinite(Number(v.chips))) return null;
       return { chips: Math.max(0, Math.floor(Number(v.chips))), at: Number(v.at) || 0 };
+    } catch (e) { return null; }
+  }
+
+  function readBankBackup() {
+    try {
+      var v = JSON.parse(localStorage.getItem('holdem_bank_backup') || 'null');
+      if (!v || !isFinite(Number(v.bankChips))) return null;
+      return { bankChips: Math.max(0, Math.floor(Number(v.bankChips))), at: Number(v.at) || 0 };
     } catch (e) { return null; }
   }
 
@@ -1970,6 +2261,8 @@
       qrSvg: inviteQrSvg, inviteUrl: function () { return location.origin + location.pathname + (O.room ? '?room=' + roomCode() : ''); },
       resync: resync, netState: function () { return O.net; },
       saveProfile: saveProfile, queueChips: queueChips, flushChips: flushChips,
+      queueBank: queueBank, flushBank: flushBank,
+      chatMessages: chatMessages, sendChat: sendChat,
       walletChips: function () { return O.profile ? Math.max(0, Math.floor(O.profile.chips || 0)) : 0; },
       debug: {
         turnLimitFor: turnLimitFor, armTurnTimeout: armTurnTimeout, TURN: TURN_LIMIT_MS, AWAY: AWAY_LIMIT_MS,

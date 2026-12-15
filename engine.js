@@ -678,6 +678,15 @@
   function liveSeats(st) { return st.seats.filter(function (s) { return !s.folded; }); }
   function actorsLeft(st) { return st.seats.filter(function (s) { return !s.folded && !s.allIn; }); }
 
+  /* 올인 런아웃: 2명 이상 남았는데 더 베팅할 수 있는 사람이 1명 이하 → 남은 공통패만 깔린다 */
+  function isRunout(st) {
+    if (!st || !st.seats) return false;
+    if (st.phase !== 'preflop' && st.phase !== 'flop' && st.phase !== 'turn') return false;
+    var live = liveSeats(st);
+    if (live.length < 2) return false;
+    return live.filter(function (s) { return !s.allIn; }).length <= 1;
+  }
+
   function nextIdx(st, from) {
     var n = st.seats.length;
     for (var k = 1; k <= n; k++) {
@@ -699,7 +708,7 @@
     st.seats.forEach(function (s) {
       s.bet = 0; s.totalBet = 0; s.cards = []; s.folded = false;
       s.allIn = s.chips <= 0; s.acted = false; s.mayRaise = true;
-      s.lastAction = null; s.revealed = false; s.winAmount = 0;
+      s.lastAction = null; s.revealed = false; s.winAmount = 0; s.foldAt = null;
     });
     // 딜러 버튼: 칩이 있는 다음 좌석으로
     var n = st.seats.length, guard = 0;
@@ -764,7 +773,7 @@
     var la = legal(st, i);
 
     if (action.type === 'fold') {
-      s.folded = true; s.acted = true; s.lastAction = 'fold';
+      s.folded = true; s.acted = true; s.lastAction = 'fold'; s.foldAt = st.phase;
       events.push({ t: 'action', i: i, action: 'fold' });
     } else if (action.type === 'check') {
       if (!la.canCheck) throw new Error('cannot check, to call ' + la.toCall);
@@ -868,7 +877,7 @@
     var events = [];
     var s = st.seats[i];
     if (!s || s.folded) return events;
-    s.folded = true; s.acted = true; s.lastAction = 'fold';
+    s.folded = true; s.acted = true; s.lastAction = 'fold'; s.foldAt = st.phase;
     events.push({ t: 'action', i: i, action: 'fold', left: true });
     if (st.phase === 'preflop' || st.phase === 'flop' || st.phase === 'turn' || st.phase === 'river') {
       if (liveSeats(st).length === 1) { finishByFold(st, events); return events; }
@@ -1071,7 +1080,9 @@
     var out = [];
     (rooms || []).forEach(function (r) {
       if (!r || !r.location) return;
-      if (r.status && r.status !== 'waiting') return;
+      // 대기 중이거나 진행 중인 방 모두 — 진행 중인 방은 핸드가 끝나고 다음 핸드부터 참가
+      if (r.status && r.status !== 'waiting' && r.status !== 'playing' && r.status !== 'ended') return;
+      if (r.status === 'ended') return;
       if (opts.excludeId && (r.code === opts.excludeId || r.id === opts.excludeId)) return;
       var seats = (r.seats || []).filter(function (s) { return s && !s.left; });
       if (!seats.length) return;
@@ -1098,7 +1109,7 @@
     buildPots: buildPots, potOf: potOf, refundUncalled: refundUncalled,
     createTable: createTable, createTableFromSeats: createTableFromSeats, newHand: newHand, legal: legal, applyAction: applyAction,
     settle: settle, roundComplete: roundComplete, aiDecide: aiDecide, showdown: doShowdown,
-    firstActor: firstActor, forceFold: forceFold,
+    firstActor: firstActor, forceFold: forceFold, isRunout: isRunout,
     AI_STYLES: AI_STYLES, AI_NAMES: AI_NAMES, liveSeats: liveSeats
   };
   global.Holdem = api;
