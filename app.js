@@ -924,8 +924,8 @@
       // 승자 표시·팟 이동은 모든 패가 까진 뒤에 (공개 순서가 미리 새지 않도록)
       ref.el.classList.toggle('winner', seat.winAmount > 0 && !seqLive);
       ref.el.classList.toggle('revealing', seqLive && seq.current === i);
-      // 등급별 좌석 연출 (1: 없음 · 2: 은은한 링 · 3: 골드 링 · 4: 골드 스포트라이트)
-      if (seqLive && seq.current === i && spotTierNow > 1) ref.el.dataset.spot = String(spotTierNow);
+      // 등급별 좌석 연출 (1: 발광 없음 · 2: 은은한 링 · 3: 골드 링 · 4: 골드 스포트라이트)
+      if (seqLive && seq.current === i) ref.el.dataset.spot = String(spotTierNow || 1);
       else if (ref.el.dataset.spot) delete ref.el.dataset.spot;
       ref.el.classList.toggle('is-dealer', st.button === i && st.handNo > 0);
       ref.el.classList.toggle('left', !!seat.left);
