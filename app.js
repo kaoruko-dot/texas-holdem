@@ -405,8 +405,8 @@
   /* ---------------- 순차 쇼다운 공개 ---------------- */
   // 쇼다운 때 살아 있는 참가자의 패를 한 번에 열지 않고, 딜러 다음 좌석부터
   // 한 사람씩 카드를 까면서 그 사람이 완성한 최종 족보(조합)를 알려준다.
-  var REVEAL_MS = { slow: 1400, normal: 950, fast: 550 };   // 한 사람당 공개 간격
-  var REVEAL_HOLD_MS = 560;                                  // 마지막 공개 → 결과 창 전 텀
+  var REVEAL_MS = { slow: 2400, normal: 1600, fast: 900 };   // 한 사람당 공개 간격 (조합을 읽을 시간)
+  var REVEAL_HOLD_MS = 1000;                                 // 마지막 공개 → 결과 창 전 텀
   var seq = { key: '', order: [], shown: {}, step: 0, current: -1, active: false, timer: null, waiters: [], halt: '' };
 
   function revealGap() { return REVEAL_MS[S.tempoKey] || REVEAL_MS.normal; }
@@ -510,6 +510,15 @@
     if (seq.key) seq.halt = seq.key;
     seqAbort('');
     endRunout();
+    var el = $('sdSpot');
+    if (el) { el.dataset.show = '0'; el.setAttribute('aria-hidden', 'true'); }
+    spotKey = '';
+    document.body.classList.remove('sd-on');
+    // 남아 있는 공개 강조도 즉시 벗긴다 (다음 렌더를 기다리지 않는다)
+    S.seatEls.forEach(function (se) {
+      se.el.classList.remove('revealing');
+      if (se.el.dataset.spot) delete se.el.dataset.spot;
+    });
   }
 
   /* ---------------- 올인 런아웃: 공통패를 한 장씩 천천히 ---------------- */
@@ -596,16 +605,197 @@
       '|' + st.seats.map(function (s) { return s.folded ? 'f' : (s.cards || []).map(H.cardId).join(''); }).join(',');
     if (comboCache.sig === sig) return comboCache.map;
     var map = {};
+    var hands = {};
     if (st.community.length >= 3) {
       st.seats.forEach(function (s, i) {
         if (s.folded || !s.cards || s.cards.length < 2) return;
         var h = s.hand || seatHandOf(st, i);
+        if (h) hands[i] = h;
         var txt = handComboText(h);
         if (txt) map[i] = txt;
       });
     }
-    comboCache = { sig: sig, map: map };
+    comboCache = { sig: sig, map: map, hands: hands };
     return map;
+  }
+
+  // 좌석의 최종 족보 — combosOf 캐시를 재사용해 매 렌더마다 다시 계산하지 않는다
+  function seatHandCached(st, i) {
+    combosOf(st);
+    var h = comboCache.hands && comboCache.hands[i];
+    return h || seatHandOf(st, i);
+  }
+
+  /* ---------------- 중앙 조합 스포트라이트 ---------------- */
+  // 쇼다운에서 지금 패를 까는 사람의 최종 조합을 테이블 가운데에 띄운다.
+  // 족보 등급(1~4)이 올라갈수록 연출이 세련되게 강해진다.
+  var SPOT_TIER_LABEL = { 1: '베이직', 2: '클래식', 3: '프리미엄', 4: '시그니처' };
+
+  function spotTierOfHand(h) {
+    if (!h) return 1;
+    if (h.cat >= 6) return 4;        // 풀 하우스 · 포카드 · 스트레이트 플러시 · 로열
+    if (h.cat >= 3) return 3;        // 트리플 · 스트레이트 · 플러시
+    if (h.cat >= 1) return 2;        // 원 페어 · 투 페어
+    return 1;                        // 하이카드
+  }
+
+  function spotNameOf(h) {
+    if (!h) return '';
+    if (h.cat === 8 && h.tie && h.tie[0] === 14) return '로열 스트레이트 플러시';
+    return (H.CAT_NAMES && H.CAT_NAMES[h.cat]) || '';
+  }
+
+  // 스트레이트 계열 5장을 읽기 좋은 순서로 (휠은 A·2·3·4·5)
+  function straightRanks(t) {
+    var L = H.rankLabel;
+    if (!t || !t.length) return '';
+    if (t[0] === 5) return 'A·2·3·4·5';
+    var out = [];
+    for (var r = t[0] - 4; r <= t[0]; r++) out.push(L(r));
+    return out.join('·');
+  }
+
+  // 족보를 한눈에 이해할 수 있게 풀어 쓴 한 줄 (예: 'K 트리플 + Q 페어', 'A·J 두 쌍 · 키커 K')
+  function spotDetailOf(h) {
+    if (!h) return '';
+    var t = h.tie || [], L = H.rankLabel, SY = H.SUIT_SYMBOL;
+    var kick = function (from, n) { return t.slice(from, from + n).map(L).join('·'); };
+    switch (h.cat) {
+      case 8: return (SY[h.suit] || '♠') + ' ' + straightRanks(t);
+      case 7: return L(t[0]) + ' 4장 + 키커 ' + L(t[1]);
+      case 6: return L(t[0]) + ' 트리플 + ' + L(t[1]) + ' 페어';
+      case 5: return (SY[h.suit] || '♠') + ' ' + t.slice(0, 5).map(L).join('·');
+      case 4: return straightRanks(t) + ' · ' + (t[0] === 5 ? '5' : L(t[0])) + ' 하이';
+      case 3: return L(t[0]) + ' 트리플 · 키커 ' + kick(1, 2);
+      case 2: return L(t[0]) + '·' + L(t[1]) + ' 두 쌍 · 키커 ' + L(t[2]);
+      case 1: return L(t[0]) + ' 원 페어 · 키커 ' + kick(1, 3);
+      default: return L(t[0]) + ' 하이 · 키커 ' + kick(1, 3);
+    }
+  }
+
+  // 이 좌석의 조합을 스포트라이트에 올릴 정보로 정리한다
+  function spotInfoOf(st, i) {
+    var seat = st && st.seats && st.seats[i];
+    if (!seat) return null;
+    var hand = seatHandCached(st, i);
+    var hole = seatHole(st, i) || [];
+    var holes = {};
+    hole.forEach(function (c) { holes[H.cardId(c)] = 1; });
+    var used = (hand && hand.best) ? hand.best.slice() : [];
+    used.sort(function (a, b) { return b.r - a.r || 0; });
+    var holeN = 0;
+    var chips = used.map(function (c) {
+      var isHole = !!holes[H.cardId(c)];
+      if (isHole) holeN++;
+      return {
+        r: H.rankLabel(c.r), s: H.SUIT_SYMBOL[c.s] || '',
+        red: c.s === 'h' || c.s === 'd', hole: isHole
+      };
+    });
+    var tier = spotTierOfHand(hand);
+    return {
+      seat: i, hand: hand, tier: tier, tierLabel: SPOT_TIER_LABEL[tier],
+      name: spotNameOf(hand), detail: spotDetailOf(hand), chips: chips, holeN: holeN,
+      src: !used.length ? '' : (holeN === 0 ? '보드 5장으로 완성' : '홀카드 ' + holeN + ' + 보드 ' + (5 - holeN))
+    };
+  }
+
+  var spotKey = '';
+
+  // 카드 자리 — 기본은 팟 위(카드 → 팟 → 보드 순으로 가지런히).
+  // 지금 까는 사람의 패를 가리게 되면 보드 아래로 내린다. 까는 사람의 카드는 어떤 경우에도 가리지 않는다.
+  function spotPlace(el) {
+    var wrap = $('tableWrap');
+    var comm = $('community');
+    if (!wrap || !comm) return;
+    var w = wrap.getBoundingClientRect();
+    if (!w.height || !el.offsetHeight) return;
+    var h = el.offsetHeight;
+    var commR = comm.getBoundingClientRect();
+    var pot = document.querySelector('.pot-pill');
+    var potR = pot ? pot.getBoundingClientRect() : commR;
+
+    var high = potR.top - w.top - 5 - h;                      // 팟 위 — 기본 자리
+    var low = commR.bottom - w.top + 10;                      // 보드 아래
+    var cur = (seq.current >= 0 && S.seatEls[seq.current]) ? S.seatEls[seq.current].el : null;
+    var cover = function (top) {
+      if (!cur) return 0;
+      var b = cur.getBoundingClientRect();
+      var cx0 = w.left + w.width / 2 - el.offsetWidth / 2 + 6;
+      var cx1 = w.left + w.width / 2 + el.offsetWidth / 2 - 6;
+      if (b.right < cx0 || b.left > cx1) return 0;            // 가로로 안 겹치면 상관없다
+      var o = Math.min(top + h, b.bottom - w.top) - Math.max(top, b.top - w.top);
+      return o > 0 ? o : 0;
+    };
+    var pos = 'high';
+    var hiC = cover(high);
+    if (hiC > 6 && cover(low) < hiC) pos = 'low';
+    var top = Math.max(4, Math.min(w.height - h - 4, Math.round(pos === 'high' ? high : low)));
+    el.style.top = top + 'px';
+    el.dataset.pos = pos;
+  }
+
+  function spotEnter(el) {
+    var inner = el.querySelector('.sd-in');
+    if (!inner) return;
+    inner.classList.remove('in');
+    if (!S.anim) return;
+    void inner.offsetWidth;                    // 등장 동작을 처음부터 다시 시작
+    inner.classList.add('in');
+  }
+
+  function paintSpot(el, st, i, info) {
+    var seat = st.seats[i];
+    setText('sdAv', avatarChar(seat.name));
+    setText('sdNm', seat.name);
+    var me = $('sdMe');
+    if (me) me.hidden = (i !== mySeatIdx() || String(seat.name || '').trim() === '나');
+    setText('sdStep', Math.min(seq.step, seq.order.length) + ' / ' + seq.order.length);
+    setText('sdBadge', info.tierLabel);
+    var nm = $('sdName');
+    if (nm) {
+      nm.textContent = info.name || '패 공개';
+      nm.classList.toggle('long', (info.name || '').length >= 9);
+    }
+    setText('sdDetail', info.detail || '');
+    setText('sdSrc', info.src || '');
+    var box = $('sdChips');
+    if (box) {
+      paint(box, info.chips.map(function (c) {
+        return '<span class="sd-chip' + (c.hole ? ' hole' : '') + (c.red ? ' red' : '') + '">' +
+          esc(c.r) + '<i class="s">' + esc(c.s) + '</i></span>';
+      }).join(''));
+    }
+  }
+
+  // render()에서 호출 — 지금 까는 좌석의 조합 카드를 갱신/표시/숨김
+  function renderSpotlight(st) {
+    var el = $('sdSpot');
+    if (!el) return;
+    var live = !!(seq.active && seq.current >= 0 && st && st.seats && st.seats[seq.current]);
+    if (!live) {
+      if (el.dataset.show !== '0') {
+        el.dataset.show = '0';
+        el.setAttribute('aria-hidden', 'true');
+      }
+      document.body.classList.remove('sd-on');
+      spotKey = '';
+      return;
+    }
+    var i = seq.current;
+    var info = spotInfoOf(st, i);
+    var key = (st.handNo || 0) + '|' + i + '|' + seq.step + '|' + (info.hand ? info.hand.cat : 'x');
+    document.body.classList.add('sd-on');
+    if (spotKey === key && el.dataset.show === '1') { spotPlace(el); return; }   // 같은 사람 · 같은 차례: 그대로
+    spotKey = key;
+    paintSpot(el, st, i, info);
+    el.dataset.tier = String(info.tier);
+    el.dataset.cat = info.hand ? String(info.hand.cat) : '';
+    el.dataset.seat = String(i);
+    el.dataset.show = '1';
+    el.setAttribute('aria-hidden', 'false');
+    spotPlace(el);
+    spotEnter(el);
   }
 
   function render() {
@@ -653,17 +843,20 @@
     var combos = combosOf(st);
     var pl = $('phaseLine');
     if (st.phase === 'showdown') {
-      // 쇼다운: 지금 패를 까는 사람과 그 사람의 조합을 중앙에 보여 준다
+      // 쇼다운: 지금 까는 사람의 조합은 테이블 가운데 스포트라이트 카드가 설명하고,
+      // 이 줄은 공개 진행 상황만 담담하게 보여 준다.
       pl.classList.add('showdown');
-      var revName = seq.active && seq.current >= 0 ? seatName(seq.current) : '';
-      var revHand = seq.active && seq.current >= 0 ? (combos[seq.current] || '패 공개') : '';
-      if (revName) {
-        pl.innerHTML = '<b class="rev-who">' + esc(revName) + '</b><span class="rev-hand">' + esc(revHand) + '</span>';
+      var total = seq.order.length;
+      if (seq.active && seq.current >= 0 && total) {
+        pl.innerHTML = '<b class="rev-who">패 공개</b><span class="rev-hand">' +
+          Math.min(seq.step, total) + ' / ' + total + '</span>';
       } else {
         pl.innerHTML = '<b class="rev-who">쇼다운</b><span class="rev-hand">' +
-          (seq.order.length ? '전원 공개 완료' : '패 공개') + '</span>';
+          (total ? '전원 공개 완료' : '패 공개') + '</span>';
       }
+      renderSpotlight(st);                    // 가운데 조합 설명 카드
     } else {
+      renderSpotlight(st);
       pl.classList.remove('showdown');
       var runNote = (S.runoutHand === st.handNo && st.community.length > communityVisible(st))
         ? '<span class="run-note">카드 공개 중</span>' : '';
@@ -717,6 +910,8 @@
     document.body.classList.toggle('my-turn', myTurnNow);
     var actBar = $('actions');
     if (actBar) actBar.classList.toggle('my-turn', myTurnNow);
+    // 지금 까는 좌석의 족보 등급 — 좌석 연출의 강도도 등급을 따른다
+    var spotTierNow = (seq.active && seq.current >= 0) ? spotInfoOf(st, seq.current).tier : 0;
     st.seats.forEach(function (seat, i) {
       var ref = S.seatEls[i];
       if (!ref) return;
@@ -729,6 +924,9 @@
       // 승자 표시·팟 이동은 모든 패가 까진 뒤에 (공개 순서가 미리 새지 않도록)
       ref.el.classList.toggle('winner', seat.winAmount > 0 && !seqLive);
       ref.el.classList.toggle('revealing', seqLive && seq.current === i);
+      // 등급별 좌석 연출 (1: 없음 · 2: 은은한 링 · 3: 골드 링 · 4: 골드 스포트라이트)
+      if (seqLive && seq.current === i && spotTierNow > 1) ref.el.dataset.spot = String(spotTierNow);
+      else if (ref.el.dataset.spot) delete ref.el.dataset.spot;
       ref.el.classList.toggle('is-dealer', st.button === i && st.handNo > 0);
       ref.el.classList.toggle('left', !!seat.left);
       ref.ch.textContent = money(seat.chips);
@@ -1959,6 +2157,11 @@
       }
       clearTableForHome();
     } else {
+      // 쇼다운이 끝난 판을 홈에서 돌아올 때 결과로 볼 수 있게 남겨 둔다
+      var st = S.table;
+      if (st && (st.phase === 'showdown' || st.phase === 'handover') && st.results) {
+        S.pendingResult = { table: st, handNo: st.handNo };
+      }
       toast('홈으로 돌아왔어요 · 이어하기로 이어서 할 수 있어요');
     }
     openHome();
@@ -3350,8 +3553,13 @@
       });
     }
 
-    window.addEventListener('resize', function () { positionSeats(); });
-    if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { positionSeats(); });
+    function relayout() {
+      positionSeats();
+      var sp = $('sdSpot');
+      if (sp && sp.dataset.show === '1') spotPlace(sp);
+    }
+    window.addEventListener('resize', relayout);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', relayout);
 
     // 앱을 닫거나 화면을 벗어나는 순간: 그때까지의 손익을 확정하고 자산을 저장한다
     function settleAndFlush() {
@@ -3410,6 +3618,17 @@
       bank: function () { return { wallet: walletChips(), bank: bankChips(), total: totalAssets() }; },
       bankMove: bankMove,
       get prevHand() { return S.prevHand; },
+      get spotlight() {
+        var el = document.getElementById('sdSpot');
+        if (!el) return null;
+        return {
+          show: el.dataset.show === '1', tier: Number(el.dataset.tier || 0),
+          cat: el.dataset.cat === '' ? null : Number(el.dataset.cat), seat: Number(el.dataset.seat || -1),
+          name: (document.getElementById('sdName') || {}).textContent || '',
+          detail: (document.getElementById('sdDetail') || {}).textContent || '',
+          step: (document.getElementById('sdStep') || {}).textContent || ''
+        };
+      },
       setRunoutGap: function (ms) { S.runoutGap = Math.max(0, Number(ms) || 0); return runoutGap(); },
       isRunout: function () { return S.table ? runoutSituation(S.table) : false; },
       get runout() { return { hand: S.runoutHand, limit: S.boardLimit, gap: runoutGap(), visible: S.table ? communityVisible(S.table) : 0 }; },
@@ -3436,6 +3655,14 @@
         if (!st || !st.seats[i]) return '';
         return combosOf(st)[i] || '';
       },
+      spotInfo: function (i) {
+        var st = S.table;
+        if (!st || !st.seats[i]) return null;
+        return spotInfoOf(st, i);
+      },
+      spotTierOfHand: spotTierOfHand,
+      spotName: spotNameOf,
+      spotDetail: spotDetailOf,
       mySeatIdx: mySeatIdx, isMyTurn: isMyTurn, setMode: setMode,
       walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet,
       avatarChar: avatarChar,

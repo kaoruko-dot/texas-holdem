@@ -387,6 +387,231 @@ body.on-home .leave-pill{display:none}
 body.no-anim .seat.revealing::after{animation:none}
 body.no-anim .seat .handtag{transition:none}
 
+/* ---------- 순차 쇼다운: 중앙 조합 스포트라이트 ---------- */
+/* 지금 패를 까는 사람의 최종 조합을 테이블 가운데(보드 위)에 띄운다.
+   족보 등급이 올라갈수록 연출이 세련되게 강해진다(등급은 #sdSpot[data-tier]). */
+.sd-spot{
+  position:absolute; left:50%; top:0; transform:translateX(-50%);
+  width:min(88vw, 348px); z-index:6; pointer-events:none;
+  opacity:0; visibility:hidden;
+  transition:opacity .3s ease, visibility .3s linear, top .26s cubic-bezier(.3,.8,.3,1);
+}
+@media (min-width:760px){ .sd-spot{width:min(46vw, 352px)} }
+.sd-spot[data-show="1"]{opacity:1; visibility:visible}
+/* 스포트라이트가 떠 있는 동안 진행 줄은 카드가 대신한다 */
+body.sd-on .phase-line.showdown{opacity:0; visibility:hidden}
+
+.sd-card{
+  position:relative; overflow:hidden; border-radius:15px; border:1px solid transparent;
+  background:
+    linear-gradient(160deg, rgba(28,60,47,.99), rgba(7,20,15,.995) 62%, rgba(5,14,10,1)) padding-box,
+    linear-gradient(135deg, rgba(239,203,131,.34), rgba(255,255,255,.16) 46%, rgba(239,203,131,.10)) border-box;
+  box-shadow:0 18px 36px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.09);
+}
+/* 얇은 메탈릭 헤어라인 */
+.sd-card::before{
+  content:''; position:absolute; left:13%; right:13%; top:0; height:1px; z-index:3; pointer-events:none;
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent);
+}
+.sd-in{padding:9px 12px 10px}
+
+.sd-head{display:flex; align-items:center; gap:6px; min-width:0}
+.sd-av{
+  flex:0 0 auto; width:21px; height:21px; border-radius:50%; display:grid; place-items:center;
+  font-size:10px; font-weight:800; color:#eaf7ef; letter-spacing:0;
+  background:linear-gradient(155deg,#1c6b4d,#0b3325); border:1px solid rgba(239,203,131,.3);
+}
+.sd-nm{font-size:11px; font-weight:700; color:#dcebe1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:42%}
+.sd-me{flex:0 0 auto; font-size:8px; font-weight:800; color:#2a1f05; background:#efcb83; padding:1px 4px; border-radius:4px}
+.sd-me[hidden]{display:none}
+.sd-step{margin-left:auto; font-size:9px; font-weight:700; letter-spacing:.1em; color:rgba(223,240,230,.42); font-variant-numeric:tabular-nums; white-space:nowrap}
+.sd-badge{
+  flex:0 0 auto; font-size:8px; font-weight:800; letter-spacing:.16em; padding:2px 7px; border-radius:999px;
+  color:#ffe9b8; background:rgba(239,203,131,.14); border:1px solid rgba(239,203,131,.34); white-space:nowrap;
+}
+
+.sd-main{display:flex; align-items:baseline; gap:7px; flex-wrap:wrap; margin-top:6px}
+.sd-name{
+  font-size:21px; font-weight:800; letter-spacing:-.022em; line-height:1.04; color:#f7f1e2;
+  background:linear-gradient(180deg,#fff9ea 8%,#e9c882 96%);
+  -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+}
+.sd-name.long{font-size:18px; letter-spacing:-.03em}
+.sd-detail{font-size:10.5px; font-weight:650; color:rgba(223,240,230,.66); letter-spacing:-.01em; line-height:1.25}
+
+.sd-foot{display:flex; align-items:center; gap:8px; margin-top:7px}
+.sd-chips{display:flex; gap:3px; flex:0 0 auto}
+.sd-chip{
+  width:19px; height:24px; border-radius:4px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.12); color:#e9f2ec;
+  font-size:9px; font-weight:800; line-height:1; letter-spacing:-.03em;
+}
+.sd-chip .s{font-size:8px; line-height:1; opacity:.9; margin-top:1px}
+.sd-chip.red{color:#ff9d92}
+.sd-chip.hole{
+  background:linear-gradient(180deg, rgba(239,203,131,.24), rgba(239,203,131,.10));
+  border-color:rgba(239,203,131,.72); color:#ffeec6; box-shadow:0 0 9px rgba(239,203,131,.22);
+}
+.sd-src{margin-left:auto; font-size:9px; color:rgba(223,240,230,.45); white-space:nowrap}
+
+.sd-glow{
+  position:absolute; left:50%; bottom:-16px; width:84%; height:56px; transform:translateX(-50%);
+  border-radius:50%; filter:blur(12px); opacity:0; z-index:-1; pointer-events:none;
+  background:radial-gradient(ellipse at center, rgba(255,214,138,.42), rgba(239,203,131,0) 70%);
+  transition:opacity .4s ease;
+}
+.sd-sheen{
+  position:absolute; inset:0; z-index:2; opacity:0; pointer-events:none;
+  background:linear-gradient(104deg, transparent 42%, rgba(255,255,255,.17) 50%, transparent 58%);
+}
+
+/* 준비된 등장 동작 (등급별로 다르게) */
+.sd-in.in{animation:sdInRise .5s cubic-bezier(.2,.85,.25,1) both}
+.sd-spot[data-tier="1"] .sd-in.in{animation:sdInFade .32s ease both}
+.sd-spot[data-tier="4"] .sd-in.in{animation:sdInRise .64s cubic-bezier(.16,1,.3,1) both}
+@keyframes sdInFade{from{opacity:0}to{opacity:1}}
+@keyframes sdInRise{from{opacity:0; transform:translateY(9px) scale(.975)}to{opacity:1; transform:none}}
+@keyframes sdSheen{0%{transform:translateX(-135%)}52%{transform:translateX(135%)}100%{transform:translateX(135%)}}
+@keyframes sdPrism{0%{background-position:0 0, 0% 50%}100%{background-position:0 0, 280% 50%}}
+@keyframes sdSparkle{0%,100%{opacity:0}42%{opacity:1}72%{opacity:.35}}
+@keyframes sdAuraPulse{0%,100%{opacity:.5; transform:translateX(-50%) scale(1)}50%{opacity:.95; transform:translateX(-50%) scale(1.07)}}
+
+/* --- Tier 1 · 하이카드: 아주 담백하게 (글로우·빔 없음, 작고 슬림) --- */
+.sd-spot[data-tier="1"]{width:min(84vw, 318px)}
+.sd-spot[data-tier="1"] .sd-card{
+  border-radius:12px;
+  background:linear-gradient(160deg, rgba(19,41,32,.985), rgba(6,17,13,.995) 62%, rgba(4,13,10,1)) padding-box,
+             linear-gradient(135deg, rgba(255,255,255,.16), rgba(255,255,255,.05)) border-box;
+  box-shadow:0 10px 22px rgba(0,0,0,.4);
+}
+.sd-spot[data-tier="1"] .sd-card::before{background:linear-gradient(90deg, transparent, rgba(255,255,255,.28), transparent)}
+.sd-spot[data-tier="1"] .sd-in{padding:8px 11px 9px}
+.sd-spot[data-tier="1"] .sd-av{width:17px; height:17px; font-size:9px; background:linear-gradient(155deg,#2b5041,#12291f); border-color:rgba(255,255,255,.14)}
+.sd-spot[data-tier="1"] .sd-nm{font-size:10px; color:rgba(223,240,230,.72)}
+.sd-spot[data-tier="1"] .sd-step{font-size:8.5px; letter-spacing:.08em; color:rgba(223,240,230,.34)}
+.sd-spot[data-tier="1"] .sd-badge{display:none}
+.sd-spot[data-tier="1"] .sd-main{margin-top:5px}
+.sd-spot[data-tier="1"] .sd-name{font-size:16px; font-weight:700; background:none; -webkit-text-fill-color:currentColor; color:#dbe8df}
+.sd-spot[data-tier="1"] .sd-detail{font-size:9.5px; color:rgba(223,240,230,.5)}
+.sd-spot[data-tier="1"] .sd-foot{margin-top:6px}
+.sd-spot[data-tier="1"] .sd-chips{opacity:.6}
+.sd-spot[data-tier="1"] .sd-chip{width:16px; height:21px; font-size:8px}
+.sd-spot[data-tier="1"] .sd-chip.hole{box-shadow:none; border-color:rgba(239,203,131,.45); background:rgba(239,203,131,.12)}
+.sd-spot[data-tier="1"] .sd-src{display:none}
+
+/* --- Tier 2 · 원 페어 / 투 페어: 실버·에메랄드 --- */
+.sd-spot[data-tier="2"] .sd-card{
+  background:linear-gradient(160deg, rgba(24,58,44,.99), rgba(6,20,14,.995) 64%, rgba(5,14,10,1)) padding-box,
+             linear-gradient(135deg, rgba(206,240,220,.7), rgba(142,240,187,.3) 46%, rgba(255,255,255,.18)) border-box;
+  box-shadow:0 16px 30px rgba(0,0,0,.5), 0 0 22px rgba(142,240,187,.13), inset 0 1px 0 rgba(255,255,255,.1);
+}
+.sd-spot[data-tier="2"] .sd-badge{color:#c9f4dc; background:rgba(142,240,187,.13); border-color:rgba(142,240,187,.4)}
+.sd-spot[data-tier="2"] .sd-name{background:linear-gradient(180deg,#ffffff,#bfe8d3 96%); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+.sd-spot[data-tier="2"] .sd-glow{opacity:.42; background:radial-gradient(ellipse at center, rgba(142,240,187,.3), rgba(142,240,187,0) 70%)}
+
+/* --- Tier 3 · 트리플 / 스트레이트 / 플러시: 샴페인 골드 + 빛 스캔 --- */
+.sd-spot[data-tier="3"] .sd-card{
+  background:linear-gradient(160deg, rgba(38,47,34,.99), rgba(9,18,13,.995) 62%, rgba(5,13,10,1)) padding-box,
+             linear-gradient(135deg, #ffe9b8, #e0b56a 36%, #8ff0e2 64%, #fff4d6) border-box;
+  box-shadow:0 18px 34px rgba(0,0,0,.55), 0 0 26px rgba(239,203,131,.2), inset 0 1px 0 rgba(255,255,255,.13);
+}
+.sd-spot[data-tier="3"] .sd-glow{opacity:.72}
+.sd-spot[data-tier="3"] .sd-sheen{opacity:1; animation:sdSheen 3.2s ease-in-out .4s infinite}
+.sd-spot[data-tier="3"] .sd-name{background:linear-gradient(180deg,#fffaf0,#efc982 55%,#e3b161 96%); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+
+/* --- Tier 4 · 풀 하우스 이상: 시그니처 (프리즘 보더 + 아우라 + 스파클) --- */
+.sd-spot[data-tier="4"] .sd-card{
+  background:linear-gradient(160deg, rgba(55,42,17,.99), rgba(13,10,4,.995) 60%, rgba(9,7,3,1)) padding-box,
+             linear-gradient(120deg, #fff1c9, #f3c76c 24%, #9df0c8 46%, #a9c9ff 66%, #f7bcf7 84%, #fff1c9) border-box;
+  background-size:auto, 280% 280%;
+  box-shadow:0 22px 44px rgba(0,0,0,.6), 0 0 34px rgba(255,214,138,.3), inset 0 0 0 1px rgba(255,236,190,.22);
+  animation:sdPrism 7s linear infinite;
+}
+.sd-spot[data-tier="4"] .sd-glow{opacity:1; animation:sdAuraPulse 2.6s ease-in-out infinite}
+.sd-spot[data-tier="4"] .sd-sheen{opacity:1; animation:sdSheen 2.8s ease-in-out .3s infinite}
+.sd-spot[data-tier="4"] .sd-badge{color:#fff4d8; background:rgba(255,214,138,.16); border-color:rgba(255,226,168,.55); box-shadow:0 0 10px rgba(255,214,138,.18)}
+.sd-spot[data-tier="4"] .sd-name{font-size:23px; background:linear-gradient(180deg,#fffdf4,#f8cf82 62%,#e3a844 98%); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+.sd-spot[data-tier="4"] .sd-card::after{
+  content:''; position:absolute; inset:0; z-index:3; pointer-events:none; opacity:0;
+  background:
+    radial-gradient(circle at 11% 24%, rgba(255,250,226,.95) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 89% 17%, rgba(255,238,196,.85) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 79% 84%, rgba(255,255,255,.75) 0 .9px, transparent 1.6px),
+    radial-gradient(circle at 24% 78%, rgba(255,242,208,.8) 0 .9px, transparent 1.6px);
+  animation:sdSparkle 3.4s ease-in-out .25s infinite;
+}
+
+/* 등급별 좌석 연출 — 지금 패를 까는 좌석(#sdSpot 기준 data-spot) */
+.seat[data-spot="1"].revealing .plate{
+  border-color:rgba(239,203,131,.24); background:rgba(3,16,11,.86);
+  box-shadow:0 2px 8px rgba(0,0,0,.35);
+}
+.seat[data-spot="1"].revealing .card .cf{box-shadow:0 2px 5px rgba(0,0,0,.35)}
+.seat[data-spot="1"].revealing::after{display:none}
+.seat[data-spot="2"].revealing .plate{
+  border-color:rgba(168,242,206,.6); background:rgba(9,40,29,.94);
+  box-shadow:0 0 0 1px rgba(142,240,187,.4), 0 0 16px rgba(142,240,187,.24);
+}
+.seat[data-spot="2"].revealing::after{border-color:rgba(142,240,187,.5); box-shadow:0 0 16px rgba(142,240,187,.22)}
+.seat[data-spot="3"].revealing .plate{
+  border-color:#ffd88a; background:rgba(52,40,14,.96);
+  box-shadow:0 0 0 1px rgba(255,216,138,.85), 0 0 22px rgba(239,203,131,.5);
+}
+.seat[data-spot="3"].revealing::after{border-color:rgba(255,216,138,.75); box-shadow:0 0 24px rgba(239,203,131,.45)}
+.seat[data-spot="4"].revealing .plate{
+  border-color:#ffe6b0; background:rgba(66,50,14,.98);
+  box-shadow:0 0 0 1px rgba(255,232,180,.95), 0 0 26px rgba(255,214,138,.6);
+}
+.seat[data-spot="4"].revealing::after{border-color:rgba(255,232,180,.88); box-shadow:0 0 30px rgba(255,214,138,.55), 0 0 62px rgba(255,200,110,.28)}
+.seat[data-spot="4"].revealing::before{
+  content:''; position:absolute; left:50%; top:50%; width:168px; height:168px; transform:translate(-50%,-50%);
+  z-index:-1; pointer-events:none;
+  background:radial-gradient(circle, rgba(255,214,138,.3), rgba(255,214,138,0) 68%);
+  animation:seatSpot 2.4s ease-in-out infinite;
+}
+@keyframes seatSpot{0%,100%{opacity:.55; transform:translate(-50%,-50%) scale(.94)}50%{opacity:1; transform:translate(-50%,-50%) scale(1.06)}}
+
+/* --- 데스크톱·태블릿: 넓은 테이블에 맞춰 카드를 더 크고 여유있게 --- */
+@media (min-width:760px){
+  .sd-spot{width:min(50vw, 420px)}
+  .sd-spot[data-tier="1"]{width:min(42vw, 364px)}
+  .sd-in{padding:8px 14px 9px}
+  .sd-head{gap:7px}
+  .sd-av{width:21px; height:21px; font-size:10.5px}
+  .sd-nm{font-size:12px; max-width:44%}
+  .sd-me{font-size:9px; padding:1px 5px}
+  .sd-step{font-size:10px}
+  .sd-badge{font-size:8.5px; padding:2px 8px}
+  .sd-main{margin-top:4px; gap:9px}
+  .sd-name{font-size:24px}
+  .sd-name.long{font-size:19px}
+  .sd-spot[data-tier="4"] .sd-name{font-size:26px}
+  .sd-detail{font-size:11.5px}
+  .sd-foot{margin-top:5px; gap:10px}
+  .sd-chip{width:21px; height:27px; font-size:10px; border-radius:5px}
+  .sd-chip .s{font-size:8.5px; margin-top:1px}
+  .sd-src{font-size:9.5px}
+  .sd-spot[data-tier="1"] .sd-in{padding:10px 13px 11px}
+  .sd-spot[data-tier="1"] .sd-av{width:20px; height:20px; font-size:10px}
+  .sd-spot[data-tier="1"] .sd-nm{font-size:11px}
+  .sd-spot[data-tier="1"] .sd-name{font-size:19px}
+  .sd-spot[data-tier="1"] .sd-detail{font-size:11px}
+  .sd-spot[data-tier="1"] .sd-chip{width:19px; height:25px; font-size:9px}
+}
+
+/* 애니메이션 끄기: 등급별 스타일은 그대로, 움직임만 뺀다 */
+body.no-anim .sd-spot,body.no-anim .sd-glow{transition:none}
+body.no-anim .sd-spot{transition:opacity 0s, visibility 0s}
+body.no-anim .sd-in.in{animation:none}
+body.no-anim .sd-spot .sd-sheen,body.no-anim .sd-spot[data-tier="4"] .sd-card,
+body.no-anim .sd-spot[data-tier="4"] .sd-card::after,body.no-anim .sd-spot[data-tier="4"] .sd-glow,
+body.no-anim .seat[data-spot="4"].revealing::before{animation:none}
+@media (prefers-reduced-motion: reduce){
+  .sd-in.in,.sd-spot .sd-sheen,.sd-spot[data-tier="4"] .sd-card,
+  .sd-spot[data-tier="4"] .sd-card::after,.sd-spot[data-tier="4"] .sd-glow,
+  .seat[data-spot="4"].revealing::before{animation:none}
+}
+
 .table-note{
   position:absolute; left:50%; bottom:4%; transform:translateX(-50%);
   font-size:10.5px; color:rgba(234,243,236,.8); background:rgba(3,14,10,.7);
