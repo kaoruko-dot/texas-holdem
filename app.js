@@ -314,7 +314,7 @@
       '<span class="pv-who">' + esc(r.name) + (r.me ? '<b class="me-tag">나</b>' : '') +
         (r.won ? '<span class="pv-win">승</span>' : '') + '</span>' +
       '<span class="pv-net ' + dcls + '">' + netTxt(r.net) + '</span>' +
-      '<span class="pv-hand ' + handCls + '">' + esc(handTxt) + '</span>' +
+      '<span class="pv-hand ' + handCls + (handTxt.length >= 13 ? ' long' : '') + '">' + esc(handTxt) + '</span>' +
       '</div>';
   }
 
@@ -1047,6 +1047,8 @@
       if (ref.handtag) {
         var tagTxt = waiting ? '다음 핸드부터' : combo;
         if (ref.handtag.textContent !== tagTxt) ref.handtag.textContent = tagTxt;
+        ref.handtag.classList.toggle('long-name', (tagTxt || '').length >= 9);
+        ref.handtag.classList.toggle('xlong', (tagTxt || '').length >= 13);
         ref.handtag.classList.toggle('waiting-tag', waiting);
         ref.handtag.classList.toggle('show', !!tagTxt);
       }
@@ -2707,7 +2709,7 @@
       row.className = 'res-row' + (r.i === mySeatIdx() ? ' me' : '') + (winSet[r.i] ? ' won' : '') + (s.folded ? ' folded' : '');
       row.innerHTML = '<span class="rno">' + (winSet[r.i] ? '👑' : '') + (k + 1) + '</span>' +
         '<span class="rname">' + esc(seatName(r.i)) + meBadge(r.i, seatName(r.i)) + '</span>' +
-        '<span class="rhand">' + esc(handTxt || '') + '</span>' +
+        '<span class="rhand' + ((handTxt || '').length >= 13 ? ' long' : '') + '">' + esc(handTxt || '') + '</span>' +
         '<span class="rnet ' + (r.net > 0 ? 'plus' : r.net < 0 ? 'minus' : 'zero') + '">' + netTxt(r.net) + '</span>';
       table.appendChild(row);
     });
