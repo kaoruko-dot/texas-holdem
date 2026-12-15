@@ -300,6 +300,7 @@ python3 -m http.server 8790
 | `tests/match_test.py` | **10판 매치 결산** 화면·순위표·다시 10판, 무제한 모드, 빠른 대전은 항상 한 매치 |
 | `tests/home_dashboard_test.py` | 홈 대시보드 3단 배치(1180×820·1280×800·390×844), 모드 카드 동작, 로비 방 목록·바로 입장, 초대 주소, 닉네임 변경, 진행 속도 3단계·저장·배율 |
 | `tests/seotda_button_test.py` | **섯다 바로가기 버튼**: 쿠폰함 옆 위치·href·라벨, 1280/820/390 겹침·넘침·잘림 0, 클릭 시 이동 |
+| `tests/live_seotda_check.py` | **라이브 섯다 버튼 확인**: kaoruko-dot.github.io/texas-holdem 390/1280에서 버튼·href·아이콘·겹침 0·콘솔 오류 0, 스크린샷 `holdem-seotda-btn-mobile/desktop.png` |
 | `tests/online_test.py` | 모의 Firestore로 방 만들기·입장·비공개 카드·아바타 첫 글자·슬라이더/+100 레이즈·쇼다운 |
 | `tests/showdown_spotlight_test.py` | **쇼다운 중앙 스포트라이트**: 족보별 이름·설명(핵심 카드·키커)·등급 연출(tier 1~4)·배치(보드/팟/패 가리지 않음)·긴 이름 한 줄·애니메이션 끄기·실제 순차 공개·온라인 공유 |
 | `tests/seq_showdown_test.py` | **순차 쇼다운 공개**: 딜러 다음 좌석부터 한 명씩 · 공개 즉시 조합 배지/중앙 안내 · 아직인 좌석은 뒷면 · 결과 창은 전원 공개 뒤 · 템포별 간격(950/550ms) · 애니메이션 끄기 · 도중 새 판 정리 · 온라인 방장/참가자 동일 동작 |
