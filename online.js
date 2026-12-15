@@ -72,6 +72,8 @@
     pendingChips: null,       // 서버에 아직 쓰지 않은 내 칩 (flushChips 대기)
     chipsDirty: false,        // 내 칩이 로컬에서 바뀜 — 스냅샷이 덮어쓰지 않는다
     chipsTimer: null,
+    chipsReady: false,        // 서버의 내 칩을 실제로 읽어 왔는지 (읽기 전 2,000 임시값을 서버에 쓰지 않는다)
+    chipsSavedAt: 0,          // 마지막으로 내 칩을 서버에 쓴 시각 (늦게 온 스냅샷이 되돌리지 않게)
     pendingBank: null,        // 통장 잔고 (flushBank 대기)
     bankDirty: false,
     bankTimer: null,
@@ -144,6 +146,7 @@
     if (!u) {
       O.profile = null; O.uid = null;
       O.pendingChips = null; O.chipsDirty = false;
+      O.chipsReady = false; O.chipsSavedAt = 0;
       if (O.chipsTimer) { clearTimeout(O.chipsTimer); O.chipsTimer = null; }
       try { localStorage.removeItem('holdem_chips_backup'); } catch (e) { /* ignore */ }
       stopLobbyWatch();
@@ -154,7 +157,17 @@
     O.uid = u.uid;
     if (!O.backend) O.backend = new FirestoreBackend();
     var nickname = nickFromEmail(u.email);
-    O.profile = { nickname: nickname, chips: 2000, handsPlayed: 0, handsWon: 0, refills: 0 };
+    // 프로필을 읽기 전에도 '마지막으로 알고 있던 내 칩'으로 시작한다.
+    //  여기서 2,000(신규 기본값)으로 두면, 읽기가 늦거나 실패한 사이에 적립·저장이 일어나
+    //  2,000 위에서 계산된 값이 서버에 덮어써져 지갑이 2,000으로 초기화된 것처럼 보인다.
+    var bk0 = readChipsBackup(), bb0 = readBankBackup();
+    O.chipsReady = false;
+    O.profile = {
+      nickname: nickname,
+      chips: bk0 ? bk0.chips : 2000,
+      bankChips: bb0 ? bb0.bankChips : 0,
+      handsPlayed: 0, handsWon: 0, refills: 0
+    };
     if (MOCK || O.db) startLobbyWatch();
     if (O.pendingJoin) {
       var wanted = O.pendingJoin;
@@ -185,6 +198,9 @@
     }).catch(function (err) {
       handleErr(err, '계정 정보');
     }).then(function () {
+      O.chipsReady = true;            // 이제부터 내 칩·통장 값을 서버에 써도 된다
+      flushChips();                   // 읽기 전에 보류된 내 칩이 있으면 지금 보낸다
+      if (App && App.applyPendingWallet) App.applyPendingWallet();   // 읽기 전 적립분을 실제 잔고 위에 다시 얹는다
       paintAccount(); paintOnline();
     });
     try {
@@ -195,6 +211,8 @@
         // 아직 서버에 닿지 않은 내 칩·통장 잔고가 있으면 스냅샷의 예전 값으로 되돌리지 않는다
         if (O.chipsDirty || O.pendingChips != null) delete next.chips;
         if (O.bankDirty || O.pendingBank != null) delete next.bankChips;
+        // 내가 더 최신 값을 이미 써 놓았으면, 늦게 도착한 옛 스냅샷의 칩으로 되돌리지 않는다
+        if (next.chips != null && O.chipsSavedAt && Number(data.updatedAt || 0) < O.chipsSavedAt) delete next.chips;
         var prev = O.profile || {};
         O.profile = Object.assign({
           nickname: nickname,
@@ -1836,6 +1854,9 @@
     paintAccount();
     if (!O.uid) return Promise.resolve();
     var data = Object.assign({ nickname: nick() }, O.profile, { updatedAt: Date.now() });
+    // 프로필(서버의 내 칩)을 읽기 전에는 칩·통장 값을 덮어쓰지 않는다 (2,000 초기화 방지)
+    //  닉네임·전적 같은 다른 항목만 저장하고, 칩은 읽은 뒤 flushChips 로 보낸다.
+    if (!O.chipsReady) { delete data.chips; delete data.bankChips; }
     // Firestore / 모의 서버 공통 경로 (연습 모드에서도 전적이 저장된다)
     if (O.backend && O.backend.merge) {
       return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, data))
@@ -1861,12 +1882,19 @@
   function flushChips() {
     if (O.chipsTimer) { clearTimeout(O.chipsTimer); O.chipsTimer = null; }
     if (O.pendingChips == null) return Promise.resolve();
+    // 서버의 내 칩을 아직 읽지 못했으면 쓰지 않고 잠시 뒤 다시 시도한다.
+    //  (읽기 전 임시값·백업값이 옛 서버 값을 덮어써 지갑이 초기화되는 일을 막는다)
+    if (!O.chipsReady && O.user) {
+      O.chipsTimer = setTimeout(function () { O.chipsTimer = null; flushChips(); }, 500);
+      return Promise.resolve();
+    }
     var n = O.pendingChips;
     O.pendingChips = null;
     if (!O.uid || !O.backend || !O.user) { O.chipsDirty = false; return Promise.resolve(); }
+    var at = Date.now();
     // 백엔드 공통(merge) — Firestore 는 doc.set(merge), 모의 서버는 POST /merge
-    return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, { nickname: nick(), chips: n, updatedAt: Date.now() }))
-      .then(function () { O.chipsDirty = false; })
+    return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, { nickname: nick(), chips: n, updatedAt: at }))
+      .then(function () { O.chipsDirty = false; O.chipsSavedAt = at; O.chipsReady = true; })
       .catch(function (err) {
         // 쓰지 못했으면 값을 되살려 잠시 뒤 다시 보낸다 (스냅샷이 예전 값으로 덮어쓰지도 않게)
         if (O.pendingChips == null) O.pendingChips = n;
@@ -1889,6 +1917,10 @@
   function flushBank() {
     if (O.bankTimer) { clearTimeout(O.bankTimer); O.bankTimer = null; }
     if (O.pendingBank == null) return Promise.resolve();
+    if (!O.chipsReady && O.user) {               // 프로필(통장 잔고)을 읽기 전에는 덮어쓰지 않는다
+      O.bankTimer = setTimeout(function () { O.bankTimer = null; flushBank(); }, 500);
+      return Promise.resolve();
+    }
     var n = O.pendingBank;
     O.pendingBank = null;
     if (!O.uid || !O.backend || !O.user) { O.bankDirty = false; return Promise.resolve(); }

@@ -432,11 +432,13 @@ body.sd-on .phase-line.showdown{opacity:0; visibility:hidden}
 
 .sd-main{display:flex; align-items:baseline; gap:7px; flex-wrap:wrap; margin-top:6px}
 .sd-name{
-  font-size:21px; font-weight:800; letter-spacing:-.022em; line-height:1.04; color:#f7f1e2;
+  font-size:21px; font-weight:800; letter-spacing:-.022em; line-height:1.04; color:#f7f1e2; white-space:nowrap;
   background:linear-gradient(180deg,#fff9ea 8%,#e9c882 96%);
   -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
 }
 .sd-name.long{font-size:18px; letter-spacing:-.03em}
+/* '스페이드 로열 스트레이트 플러시' 같은 긴 이름도 한 줄로 깔끔하게 */
+.sd-name.xlong{font-size:15.5px; letter-spacing:-.045em}
 .sd-detail{font-size:10.5px; font-weight:650; color:rgba(223,240,230,.66); letter-spacing:-.01em; line-height:1.25}
 
 .sd-foot{display:flex; align-items:center; gap:8px; margin-top:7px}
@@ -492,6 +494,7 @@ body.sd-on .phase-line.showdown{opacity:0; visibility:hidden}
 .sd-spot[data-tier="1"] .sd-badge{display:none}
 .sd-spot[data-tier="1"] .sd-main{margin-top:5px}
 .sd-spot[data-tier="1"] .sd-name{font-size:16px; font-weight:700; background:none; -webkit-text-fill-color:currentColor; color:#dbe8df}
+.sd-spot[data-tier="1"] .sd-name.xlong{font-size:13px}
 .sd-spot[data-tier="1"] .sd-detail{font-size:9.5px; color:rgba(223,240,230,.5)}
 .sd-spot[data-tier="1"] .sd-foot{margin-top:6px}
 .sd-spot[data-tier="1"] .sd-chips{opacity:.6}
@@ -531,6 +534,7 @@ body.sd-on .phase-line.showdown{opacity:0; visibility:hidden}
 .sd-spot[data-tier="4"] .sd-sheen{opacity:1; animation:sdSheen 2.8s ease-in-out .3s infinite}
 .sd-spot[data-tier="4"] .sd-badge{color:#fff4d8; background:rgba(255,214,138,.16); border-color:rgba(255,226,168,.55); box-shadow:0 0 10px rgba(255,214,138,.18)}
 .sd-spot[data-tier="4"] .sd-name{font-size:23px; background:linear-gradient(180deg,#fffdf4,#f8cf82 62%,#e3a844 98%); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+.sd-spot[data-tier="4"] .sd-name.xlong{font-size:16px; letter-spacing:-.045em}
 .sd-spot[data-tier="4"] .sd-card::after{
   content:''; position:absolute; inset:0; z-index:3; pointer-events:none; opacity:0;
   background:

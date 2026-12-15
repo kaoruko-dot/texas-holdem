@@ -38,6 +38,7 @@
     matchHands: 10,       // 한 매치 판수 (0 = 무제한)
     matchDone: false,     // 이번 매치 결산까지 끝났는지
     walletApplied: 0,     // 이번 판에서 자산에 이미 반영한 손익 (중복 정산 방지)
+    walletPendingDelta: 0, // 계정 프로필을 읽기 전에 더한 적립분 (도착하면 다시 반영)
     quick: false,         // ⚡ 빠른 8인 대전 진행 중 (수익만 잔고에 적립)
     quickBaseWallet: 0,   // 빠른 대전을 시작한 순간의 내 잔고 (W)
     quickCreditedGain: 0, // 이번 빠른 대전에서 이미 잔고에 적립한 수익
@@ -342,7 +343,8 @@
   function syncWallet(st) {
     st = st || S.table;
     if (!st || !st.seats) return 0;
-    if (S.quick) return syncQuickWallet(st);   // 빠른 대전은 번 만큼만 적립(손해 반영 없음)
+    // 빠른 대전은 번 만큼만 적립(손해 반영 없음) — S.quick 이 먼저 풀려도 테이블에 남긴 표시로 판단한다
+    if (S.quick || st.quickStack) return syncQuickWallet(st);
     var i = mySeatIdx();
     var me = st.seats[i];
     if (!me || !S.handBase || S.handBase[i] == null) return 0;
@@ -367,9 +369,40 @@
   // 규칙: 들어가면 잔고와 상관없이 항상 2,000칩으로 시작하고,
   //       테이블에서 (2,000칩 - 남은 칩)만큼 잃어도 내 잔고는 그대로, 번 만큼만 적립된다.
   function resetQuick() {
+    repairQuickWallet(S.table);   // 어떤 이유로 잔고가 줄었어도 기준점 + 적립분으로 되돌리고 접는다
     S.quick = false;
     S.quickBaseWallet = 0;
     S.quickCreditedGain = 0;
+  }
+
+  // 빠른 대전은 내 지갑을 줄이지 않는다 — 이번 대전에서 내 지갑은 '기준점 + 적립분'이어야 한다.
+  //  (프로필 스냅샷·기본값 2,000 같은 바깥 이유로 잔고가 낮아졌다면 여기서 되돌린다)
+  function quickStackOf(st) { return (st && st.quickStack) || QUICK_STACK; }
+
+  function quickBaseOf(st) {
+    if (S.quickBaseWallet) return S.quickBaseWallet;
+    return (st && st.quickBase) || 0;
+  }
+
+  function quickCreditedOf(st) {
+    if (typeof (st && st.quickCredited) === 'number') return st.quickCredited;
+    return S.quickCreditedGain || 0;
+  }
+
+  function quickWalletFloor(st) {
+    return Math.max(0, quickBaseOf(st) + quickCreditedOf(st));
+  }
+
+  function repairQuickWallet(st) {
+    st = st || S.table;
+    if (!S.quick && !(st && st.quickStack)) return 0;
+    var want = quickWalletFloor(st);
+    if (walletChips() >= want) return 0;
+    var d = want - walletChips();
+    walletSet(want);
+    flushWallet();
+    paintHome();
+    return d;
   }
 
   // 테이블에 남아 있는 내 칩 — 판 도중 베팅으로 팟에 나간 칩은 뺀, 화면에 보이는 '내 칩'
@@ -385,9 +418,11 @@
     if (!st || !st.seats) return 0;
     var me = st.seats[mySeatIdx()];
     if (!me) return 0;
-    var gain = Math.max(0, tableStack(me) - QUICK_STACK);
-    var d = gain - (S.quickCreditedGain || 0);
-    if (!d) return 0;
+    var gain = Math.max(0, tableStack(me) - quickStackOf(st));
+    var credited = quickCreditedOf(st);
+    var d = gain - credited;
+    if (!d) { repairQuickWallet(st); return 0; }
+    st.quickCredited = gain;
     S.quickCreditedGain = gain;
     walletAdd(d);
     paintHome();
@@ -396,7 +431,7 @@
 
   // 빠른 대전을 확정하고 접는다 (이미 적립된 수익은 그대로 남는다)
   function endQuickSession() {
-    if (!S.quick) return;
+    if (!S.quick && !(S.table && S.table.quickStack)) return;
     if (S.table) syncQuickWallet(S.table);
     flushWallet();
     resetQuick();
@@ -580,23 +615,31 @@
     return evs;
   }
 
-  // 족보 → 짧은 조합 이름 (예: '원 페어 · K', '투 페어 · A·Q', '스트레이트 · 10 하이')
-  function handComboText(h) {
+  // 족보의 주인공(핵심 카드)이 제목만 봐도 보이는 이름
+  //  '8 원 페어' · '9 & 6 투 페어' · 'K 트리플' · '하트 8 플러시' · '8 & K 풀 하우스' · 'Q 포카드'
+  //  'J 하이 스트레이트' · '하트 9 스트레이트 플러시' · '스페이드 로열 스트레이트 플러시' · 'A 하이'
+  function handTitleOf(h) {
     if (!h) return '';
-    var t = h.tie || [], L = H.rankLabel, SY = H.SUIT_SYMBOL;
-    var high = function (r) { return r === 5 ? '5' : L(r); };
+    var t = h.tie || [], L = H.rankLabel, SN = H.SUIT_NAME || {};
+    var suit = SN[h.suit] || '';
+    var rank = function (r) { return L(r); };
     switch (h.cat) {
       case 8:
-        return (SY[h.suit] || '♠') + ' ' + (t[0] === 14 ? '로열 스트레이트 플러시' : high(t[0]) + ' 스트레이트 플러시');
-      case 7: return '포카드 · ' + L(t[0]);
-      case 6: return '풀 하우스 · ' + L(t[0]) + '·' + L(t[1]);
-      case 5: return '플러시 · ' + (SY[h.suit] || '♠') + ' ' + L(t[0]) + ' 하이';
-      case 4: return '스트레이트 · ' + high(t[0]) + ' 하이';
-      case 3: return '트리플 · ' + L(t[0]);
-      case 2: return '투 페어 · ' + L(t[0]) + '·' + L(t[1]);
-      case 1: return '원 페어 · ' + L(t[0]);
-      default: return '하이카드 · ' + L(t[0]);
+        return (suit ? suit + ' ' : '') + (t[0] === 14 ? '로열 스트레이트 플러시' : rank(t[0]) + ' 스트레이트 플러시');
+      case 7: return L(t[0]) + ' 포카드';
+      case 6: return L(t[0]) + ' & ' + L(t[1]) + ' 풀 하우스';
+      case 5: return (suit ? suit + ' ' : '') + L(t[0]) + ' 플러시';
+      case 4: return rank(t[0]) + ' 하이 스트레이트';
+      case 3: return L(t[0]) + ' 트리플';
+      case 2: return L(t[0]) + ' & ' + L(t[1]) + ' 투 페어';
+      case 1: return L(t[0]) + ' 원 페어';
+      default: return L(t[0]) + ' 하이';
     }
+  }
+
+  // 족보 → 짧은 조합 이름 (좌석 배지·직전 판 목록) — 핵심 카드가 그대로 보인다
+  function handComboText(h) {
+    return handTitleOf(h);
   }
 
   // 좌석별 최종 조합 (판이 바뀌기 전까지 캐시)
@@ -642,9 +685,7 @@
   }
 
   function spotNameOf(h) {
-    if (!h) return '';
-    if (h.cat === 8 && h.tie && h.tie[0] === 14) return '로열 스트레이트 플러시';
-    return (H.CAT_NAMES && H.CAT_NAMES[h.cat]) || '';
+    return handTitleOf(h);
   }
 
   // 스트레이트 계열 5장을 읽기 좋은 순서로 (휠은 A·2·3·4·5)
@@ -657,21 +698,24 @@
     return out.join('·');
   }
 
-  // 족보를 한눈에 이해할 수 있게 풀어 쓴 한 줄 (예: 'K 트리플 + Q 페어', 'A·J 두 쌍 · 키커 K')
+  // 제목 아래에 붙는 한 줄 — 무엇이 몇 장이고 키커가 무엇인지
+  //  '8 한 쌍 · 키커 A·J·4' · '8 트리플 + K 페어' · '하트 5장 · 8·7·5·4·2' · '키커 K·Q·8·5'
   function spotDetailOf(h) {
     if (!h) return '';
-    var t = h.tie || [], L = H.rankLabel, SY = H.SUIT_SYMBOL;
+    var t = h.tie || [], L = H.rankLabel, SN = H.SUIT_NAME || {};
     var kick = function (from, n) { return t.slice(from, from + n).map(L).join('·'); };
+    var suit = SN[h.suit] || '';
     switch (h.cat) {
-      case 8: return (SY[h.suit] || '♠') + ' ' + straightRanks(t);
-      case 7: return L(t[0]) + ' 4장 + 키커 ' + L(t[1]);
+      case 8:
+        return (suit ? suit + ' 5장 · ' : '') + straightRanks(t);
+      case 7: return L(t[0]) + ' 4장 · 키커 ' + L(t[1]);
       case 6: return L(t[0]) + ' 트리플 + ' + L(t[1]) + ' 페어';
-      case 5: return (SY[h.suit] || '♠') + ' ' + t.slice(0, 5).map(L).join('·');
-      case 4: return straightRanks(t) + ' · ' + (t[0] === 5 ? '5' : L(t[0])) + ' 하이';
-      case 3: return L(t[0]) + ' 트리플 · 키커 ' + kick(1, 2);
+      case 5: return (suit ? suit + ' 5장 · ' : '') + t.slice(0, 5).map(L).join('·');
+      case 4: return straightRanks(t) + ' · ' + L(t[0]) + ' 하이';
+      case 3: return L(t[0]) + ' 세 장 · 키커 ' + kick(1, 2);
       case 2: return L(t[0]) + '·' + L(t[1]) + ' 두 쌍 · 키커 ' + L(t[2]);
-      case 1: return L(t[0]) + ' 원 페어 · 키커 ' + kick(1, 3);
-      default: return L(t[0]) + ' 하이 · 키커 ' + kick(1, 3);
+      case 1: return L(t[0]) + ' 한 쌍 · 키커 ' + kick(1, 3);
+      default: return '키커 ' + kick(1, 4);
     }
   }
 
@@ -757,7 +801,9 @@
     var nm = $('sdName');
     if (nm) {
       nm.textContent = info.name || '패 공개';
-      nm.classList.toggle('long', (info.name || '').length >= 9);
+      var nlen = (info.name || '').length;
+      nm.classList.toggle('long', nlen >= 8);
+      nm.classList.toggle('xlong', nlen >= 13);     // '스페이드 로열 스트레이트 플러시' — 한 줄 유지
     }
     setText('sdDetail', info.detail || '');
     setText('sdSrc', info.src || '');
@@ -1644,13 +1690,24 @@
   var BANK_BACKUP_KEY = 'holdem_bank_backup';      // 로그인 계정용 통장 로컬 백업
   var START_CHIPS = 2000;      // 신규(처음 한 번) 받는 칩 — 파산해도 자동으로 다시 들어오지 않는다
   var QUICK_STACK = 2000;      // ⚡ 빠른 8인 대전은 잔고와 상관없이 항상 2,000칩으로 시작
+  var walletMem = null;        // 저장소를 읽지 못해도 2,000으로 되돌아가지 않게 하는 마지막 지갑 값
+  var bankMem = null;
 
   function guestChips() {
-    try {
-      var v = localStorage.getItem(WALLET_KEY);
-      if (v == null || v === '' || !isFinite(Number(v))) return START_CHIPS;
-      return Math.max(0, Math.floor(Number(v)));
-    } catch (e) { return START_CHIPS; }
+    var raw = null;
+    try { raw = localStorage.getItem(WALLET_KEY); } catch (e) { raw = null; }
+    if (raw == null || raw === '' || !isFinite(Number(raw))) {
+      // 저장값을 읽지 못했다고 2,000으로 되돌리지 않는다 — 이번 판에서 알고 있는 값을 그대로 쓴다
+      return walletMem == null ? START_CHIPS : Math.max(0, Math.floor(walletMem));
+    }
+    walletMem = Math.max(0, Math.floor(Number(raw)));
+    return walletMem;
+  }
+
+  function guestSetChips(n) {
+    walletMem = Math.max(0, Math.floor(Number(n) || 0));
+    try { localStorage.setItem(WALLET_KEY, String(walletMem)); } catch (e) { /* ignore */ }
+    return walletMem;
   }
 
   // 로그인 상태의 로컬 백업 — 서버 저장이 늦거나 실패해도 다음 접속에 마지막 자산을 되살린다
@@ -1660,7 +1717,13 @@
 
   function walletChips() {
     var O = onlineState();
-    if (O && O.user && O.profile) return Math.max(0, Math.floor(O.profile.chips || 0));
+    if (O && O.user && O.profile) {
+      var v = O.profile.chips;
+      if (typeof v === 'number' && isFinite(v)) return Math.max(0, Math.floor(v));
+      // 프로필을 아직 못 읽었으면 마지막으로 저장해 둔 내 지갑 값을 쓴다 (2,000 으로 떨어지지 않게)
+      var bk = readChipsBackup();
+      return bk ? bk.chips : START_CHIPS;
+    }
     return guestChips();
   }
 
@@ -1676,13 +1739,26 @@
       }
       return n;
     }
-    try { localStorage.setItem(WALLET_KEY, String(n)); } catch (e) { /* ignore */ }
-    return n;
+    return guestSetChips(n);
   }
 
   function walletAdd(delta) {
     if (!delta || !isFinite(delta)) return walletChips();
+    var O = onlineState();
+    // 계정 프로필을 아직 읽지 못했으면, 이번에 더한 만큼을 기억해 두었다가 프로필이 도착하면 다시 반영한다
+    if (O && O.user && O.profile && O.chipsReady === false) S.walletPendingDelta = (S.walletPendingDelta || 0) + Math.round(delta);
     return walletSet(walletChips() + Math.round(delta));
+  }
+
+  // 온라인(계정) 프로필이 도착한 뒤 — 읽기 전에 더해 둔 적립분을 실제 잔고 위에 다시 얹는다
+  function applyPendingWallet() {
+    var d = S.walletPendingDelta || 0;
+    S.walletPendingDelta = 0;
+    if (!d) { paintHome(); return 0; }
+    walletAdd(d);
+    flushWallet();
+    paintHome();
+    return d;
   }
 
   // 보류 중인 자산 저장을 지금 서버로 보낸다 (앱을 닫거나 화면을 벗어날 때)
@@ -1699,11 +1775,19 @@
   // 로그인: holdem_users/{uid}.bankChips · 비로그인: localStorage['holdem_bank']
   //  통장에 넣은 칩은 테이블에 걸리지 않으므로, 한 판에 전 재산을 잃는 일을 막을 수 있다.
   function guestBank() {
-    try {
-      var v = localStorage.getItem(BANK_KEY);
-      if (v == null || v === '' || !isFinite(Number(v))) return 0;
-      return Math.max(0, Math.floor(Number(v)));
-    } catch (e) { return 0; }
+    var raw = null;
+    try { raw = localStorage.getItem(BANK_KEY); } catch (e) { raw = null; }
+    if (raw == null || raw === '' || !isFinite(Number(raw))) {
+      return bankMem == null ? 0 : Math.max(0, Math.floor(bankMem));
+    }
+    bankMem = Math.max(0, Math.floor(Number(raw)));
+    return bankMem;
+  }
+
+  function guestSetBank(n) {
+    bankMem = Math.max(0, Math.floor(Number(n) || 0));
+    try { localStorage.setItem(BANK_KEY, String(bankMem)); } catch (e) { /* ignore */ }
+    return bankMem;
   }
 
   function writeBankBackup(n) {
@@ -1728,8 +1812,7 @@
       }
       return n;
     }
-    try { localStorage.setItem(BANK_KEY, String(n)); } catch (e) { /* ignore */ }
-    return n;
+    return guestSetBank(n);
   }
 
   function bankAdd(delta) {
@@ -1750,6 +1833,7 @@
       if (amount > wallet) return { ok: false, msg: '지갑에는 ' + money(wallet) + '칩까지 넣을 수 있어요.' };
       walletSet(wallet - amount);
       bankSet(bank + amount);
+      if (S.quick) S.quickBaseWallet = Math.max(0, (S.quickBaseWallet || 0) - amount);  // 빠른 대전 중 통장 이체
       flushWallet();
       return { ok: true, amount: amount, wallet: wallet - amount, bank: bank + amount, msg: '🏦 통장에 ' + money(amount) + '칩을 넣었어요' };
     }
@@ -1757,6 +1841,7 @@
     if (amount > bank) return { ok: false, msg: '통장에는 ' + money(bank) + '칩까지 있어요.' };
     bankSet(bank - amount);
     walletSet(wallet + amount);
+    if (S.quick) S.quickBaseWallet = (S.quickBaseWallet || 0) + amount;              // 빠른 대전 중 통장 이체
     flushWallet();
     return { ok: true, amount: amount, wallet: wallet + amount, bank: bank - amount, msg: '💵 통장에서 ' + money(amount) + '칩을 꺼냈어요' };
   }
@@ -1850,11 +1935,18 @@
     if (usedCoupons().indexOf(code) >= 0) return { ok: false, msg: '이미 사용한 쿠폰이에요. 한 쿠폰은 한 번만 쓸 수 있어요.' };
     var amount = COUPONS[code];
     addUsedCoupon(code);
-    var next = walletAdd(amount);
-    // 게임 중이면 테이블 위 내 칩에도 같이 반영
-    if (S.table && S.mode !== 'online' && S.table.seats[mySeatIdx()]) {
+    var next;
+    if (S.quick) {
+      // 빠른 대전: 지갑에 바로 넣고 기준점도 올린다 (테이블 칩에 또 넣으면 수익으로 두 번 적립된다)
+      next = walletAdd(amount);
+      S.quickBaseWallet = (S.quickBaseWallet || 0) + amount;
+    } else if (S.table && S.mode !== 'online' && S.table.handNo > 0 && S.table.seats[mySeatIdx()]) {
+      // 연습·온라인: 테이블 위 내 칩에 넣고 정산으로 지갑에 반영한다 (지갑과 따로 더하면 두 번 들어간다)
       S.table.seats[mySeatIdx()].chips = (S.table.seats[mySeatIdx()].chips || 0) + amount;
-      if (S.table.handNo > 0) render();
+      render();
+      next = walletChips();
+    } else {
+      next = walletAdd(amount);
     }
     paintHome();
     return { ok: true, amount: amount, code: code, balance: next, msg: '🎉 ' + money(amount) + ' 칩을 받았어요!' };
@@ -2083,6 +2175,7 @@
   function openHome() {
     var h = $('home');
     if (!h) return;
+    repairQuickWallet(S.table);     // 빠른 대전 중 홈으로 나와도 지갑은 기준점 + 적립분 아래로 내려가지 않는다
     paintHome();
     h.hidden = false;
     document.body.classList.add('on-home');
@@ -2165,6 +2258,7 @@
         S.pendingResult = { table: st, handNo: st.handNo };
       }
       stopShowdownReveal();     // 공개 타이머·강조를 즉시 정리 (홈에서 남지 않게)
+      repairQuickWallet(S.table);   // 빠른 대전은 패 유지 + 지갑도 줄지 않게
       toast('홈으로 돌아왔어요 · 이어하기로 이어서 할 수 있어요');
     }
     openHome();
@@ -2336,6 +2430,7 @@
     S.mySeat = 0;
     S.actionHandler = null;
     var buy;
+    var quickBase = 0;
     if (quick) {
       // 잔고와 무관하게 항상 2,000칩 — 0칩이어도 들어갈 수 있다
       S.quick = true;
@@ -2344,6 +2439,7 @@
       S.quickHands = S.matchHands > 0 ? S.matchHands : 10;
       S.count = 8;
       buy = QUICK_STACK;
+      quickBase = S.quickBaseWallet;
     } else {
       if (S.quick) { S.table = null; }      // 이전 빠른 대전 테이블은 접는다 (수익은 이미 적립됨)
       resetQuick();
@@ -2357,6 +2453,11 @@
     S.table = H.createTable({ playerCount: S.count, stack: buy, sb: S.sb, bb: S.bb });
     S.table.stack = buy;
     S.table.button = S.count - 1;
+    if (quick) {                       // 이 테이블이 빠른 대전임을 테이블에도 남긴다 (정산 근거)
+      S.table.quickStack = QUICK_STACK;
+      S.table.quickBase = quickBase;
+      S.table.quickCredited = 0;
+    }
     S.eqCache = { sig: '', eq: null, best: null };
     S.anCache = { sig: '', data: null };
     S.stats = {}; S.statsHand = 0; S.statsDone = 0; S.handBase = null;
@@ -2553,7 +2654,10 @@
     if (winList.length) {
       var top = winList[0];
       var topSeat = st.seats[top.i];
-      var handName = top.hand || (topSeat && (topSeat.hand ? H.describe(topSeat.hand) : topSeat.handName)) || (res.reason === 'fold' ? '상대 전원 폴드' : '');
+      // 어떤 카드로 이겼는지 제목만 봐도 보이게: '8 원 페어' · '하트 8 플러시' · '8 & K 풀 하우스'
+      var handName = (topSeat && topSeat.hand && topSeat.hand.tie ? handTitleOf(topSeat.hand) : '')
+        || (typeof top.hand === 'string' ? top.hand : '')
+        || (topSeat && topSeat.handName) || (res.reason === 'fold' ? '상대 전원 폴드' : '');
       var topStrong = handName ? H.strongHand(seatHole(st, top.i) || [], st.community, seatHandOf(st, top.i)) : null;
       var topNet = nets[top.i] ? nets[top.i].net : top.amount;
       var potTotal = (res.pots || []).reduce(function (a, p) { return a + (p.amount || 0); }, 0);
@@ -2597,7 +2701,7 @@
     rows.forEach(function (r, k) {
       var s = r.seat;
       var dealt = s.cards && s.cards.length;
-      var handTxt = s.folded ? '폴드' : (dealt ? (s.hand ? H.describe(s.hand) : (s.handName || '')) : '—');
+      var handTxt = s.folded ? '폴드' : (dealt ? (s.hand && s.hand.tie ? handTitleOf(s.hand) : (s.handName || '')) : '—');
       if (!s.folded && !handTxt) handTxt = res.reason === 'fold' ? '상대 폴드' : '—';
       var row = document.createElement('div');
       row.className = 'res-row' + (r.i === mySeatIdx() ? ' me' : '') + (winSet[r.i] ? ' won' : '') + (s.folded ? ' folded' : '');
@@ -3667,8 +3771,7 @@
       spotName: spotNameOf,
       spotDetail: spotDetailOf,
       mySeatIdx: mySeatIdx, isMyTurn: isMyTurn, setMode: setMode,
-      walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet,
-      avatarChar: avatarChar,
+      walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet, applyPendingWallet: applyPendingWallet,
       useCoupon: useCoupon, openCoupons: openCoupons,
       settleLeave: function () {
         // 방을 나가거나 앱을 닫을 때: 그때까지의 손익을 즉시 확정한다
@@ -3682,12 +3785,18 @@
       matchEndReason: function () { return S.table ? matchEndReason(S.table) : ''; },
       startGame: startGame, newHand: newHand, openSettings: openSettings, openRefill: openRefill,
       openNeedChips: openNeedChips, goQuick: goQuickFromNeedChips, matchLimit: matchLimit,
-      quickInfo: function () { return { quick: S.quick, base: S.quickBaseWallet, credited: S.quickCreditedGain, hands: S.quickHands }; },
+      quickInfo: function () {
+        return {
+          quick: S.quick, base: quickBaseOf(S.table), credited: quickCreditedOf(S.table), hands: S.quickHands,
+          floor: quickWalletFloor(S.table), stack: (S.table && S.table.seats[mySeatIdx()]) ? S.table.seats[mySeatIdx()].chips : null
+        };
+      },
       renderAnalysis: renderAnalysis, closeAnalysis: closeAnalysis,
       renderChat: renderChat, setPanelTab: setPanelTab, sendChat: sendChat,
       openHome: openHome, closeHome: closeHome, paintHome: paintHome,
       walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet,
-      bankChips: bankChips, bankMove: bankMove, totalAssets: totalAssets,
+      bankChips: bankChips, bankMove: bankMove, totalAssets: totalAssets, bankSet: bankSet,
+      repairQuickWallet: repairQuickWallet,
       settleStep: settleStep, communityVisible: communityVisible, endRunout: endRunout,
       isRunout: function (st) { return runoutSituation(st || S.table); },
       openQr: openQr,
