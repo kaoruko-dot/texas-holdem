@@ -780,6 +780,8 @@
     if (r < (box.gemChance || 0) + 26) {
       var back = box.chipBack || [0.15, 0.6];
       var amt = Math.round(box.price * (back[0] + Math.random() * (back[1] - back[0])) / 100) * 100;
+      /* 캐시백이 상자 가격을 넘지 않도록 상한(0.85배) — 열수록 이익이 되는 구간을 막는다 */
+      amt = Math.min(amt, Math.round(box.price * 0.85 / 100) * 100);
       if (amt > 0) return { type: 'chips', amount: amt };
     }
     return null;
