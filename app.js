@@ -508,7 +508,9 @@
   // (이 판의 결과 창은 늦게 뜨지 않도록 halt 로 표시한다)
   function stopShowdownReveal() {
     if (seq.key) seq.halt = seq.key;
+    var keepKey = seq.key;
     seqAbort('');
+    seq.key = keepKey;          // 같은 판에서 다시 공개가 시작되지 않게 키를 남긴다
     endRunout();
     var el = $('sdSpot');
     if (el) { el.dataset.show = '0'; el.setAttribute('aria-hidden', 'true'); }
@@ -2162,6 +2164,7 @@
       if (st && (st.phase === 'showdown' || st.phase === 'handover') && st.results) {
         S.pendingResult = { table: st, handNo: st.handNo };
       }
+      stopShowdownReveal();     // 공개 타이머·강조를 즉시 정리 (홈에서 남지 않게)
       toast('홈으로 돌아왔어요 · 이어하기로 이어서 할 수 있어요');
     }
     openHome();
