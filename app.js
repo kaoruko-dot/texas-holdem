@@ -3032,20 +3032,26 @@
     if (sheet) sheet.scrollTop = 0;              // 항상 승자·이유부터 보이게
     var nb = $('btnNextHand');
     var broke = !!(st.seats[mySeatIdx()] && st.seats[mySeatIdx()].chips <= 0);
+    var foeOut = !!(S.boss && st.seats[1] && st.seats[1].chips <= 0);
     if (nb) {
       var lastOfMatch = S.mode !== 'online' && matchLimit() > 0 && st.handNo >= matchLimit();
       nb.disabled = false;
-      nb.textContent = lastOfMatch ? '최종 결과 보기'
-        : (broke ? '관전하며 다음 핸드' : '다음 핸드');
+      nb.textContent = S.boss
+        ? (foeOut ? '보스 격파 확인' : (broke ? '패배 확인' : '다음 핸드'))
+        : (lastOfMatch ? '최종 결과 보기' : (broke ? '관전하며 다음 핸드' : '다음 핸드'));
     }
     var hold = $('resultHold');
     if (hold) {
       hold.hidden = S.mode === 'online';
-      hold.textContent = (matchLimit() > 0 && st.handNo >= matchLimit())
-        ? '매치 마지막 판이에요 · 최종 결과를 확인해 보세요'
-        : (broke ? '파산했어요 · 다음 핸드부터 관전 모드로 상대 패를 볼 수 있어요 ↕ 통장에서 꺼내면 다시 참여해요'
-          : (S.quick ? '빠른 대전 · 번 만큼만 내 잔고에 적립돼요'
-            : '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요'));
+      hold.textContent = S.boss
+        ? (foeOut ? '보스 칩을 모두 가져왔어요 · 결과와 보상을 확인해 보세요'
+          : (broke ? '내 칩을 모두 잃었어요 · 결과를 확인해 보세요'
+            : '보스전 진행 중 · 다음 핸드를 누르면 계속해요'))
+        : ((matchLimit() > 0 && st.handNo >= matchLimit())
+          ? '매치 마지막 판이에요 · 최종 결과를 확인해 보세요'
+          : (broke ? '파산했어요 · 다음 핸드부터 관전 모드로 상대 패를 볼 수 있어요 ↕ 통장에서 꺼내면 다시 참여해요'
+            : (S.quick ? '빠른 대전 · 번 만큼만 내 잔고에 적립돼요'
+              : '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요')));
     }
   }
 
