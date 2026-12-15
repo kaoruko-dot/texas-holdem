@@ -861,7 +861,7 @@
     if (!rows.some(function (r) { return r.uid === (LB.myUid || '') && LB.myUid; })) {
       if (!M.hideLb) rows.push(me);
     }
-    if (!rows.length) return { rows: [], source: LB.state };
+    if (!rows.length) return { rows: rivalRows(), source: 'local' };
     var usedPublic = rows.filter(function (r) { return !r.me; }).length > 0;
     if (!usedPublic) rows = rows.concat(rivalRows());
     else rows = rows.concat(rivalRows().slice(0, 2));
