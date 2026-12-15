@@ -964,7 +964,12 @@
     'WELCOME': 2000,
     'CHUNSAM777': 5000,
     'LUCKY2026': 3000,
-    'HOLDEM10000': 10000
+    'HOLDEM10000': 10000,
+    'ROYAL5000': 5000,
+    'FLUSH5000': 5000,
+    'ALLIN5000': 5000,
+    'WINTER5000': 5000,
+    'ACE5000': 5000
   };
   var USED_COUPON_KEY = 'holdem_used_coupons';
 
