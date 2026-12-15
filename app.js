@@ -783,7 +783,8 @@
         if (showFace) S.seenFace[seenKey] = 1;
       }
       var badgeMap = { fold: '폴드', check: '체크', call: '콜', bet: '벳', raise: '레이즈', allin: '올인' };
-      var btxt = seat.folded ? '' : (badgeMap[seat.lastAction] || '');
+      // 폴드한 좌석도 무슨 행동을 했는지 배지로 보여 준다 (흐려진 좌석 + '폴드' 배지)
+      var btxt = badgeMap[seat.lastAction] || '';
       ref.badge.textContent = btxt;
       if (btxt && seat.lastAction) ref.badge.dataset.act = seat.lastAction;
       else if (ref.badge.dataset.act) delete ref.badge.dataset.act;

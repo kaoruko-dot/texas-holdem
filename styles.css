@@ -1510,18 +1510,18 @@ button.pill:hover{background:rgba(255,255,255,.08); color:#eef6f0}
    내 턴 강조 · 제한시간 · 상대 액션 배지
    ============================================================ */
 .turn-banner{
-  position:absolute; left:50%; top:6px; transform:translateX(-50%); z-index:22;
+  position:absolute; left:10px; top:6px; z-index:22;
   display:flex; align-items:center; gap:6px; padding:6px 14px; border-radius:999px;
   background:linear-gradient(180deg,rgba(255,214,128,.97),rgba(226,166,52,.95));
   color:#2a1c02; font-size:12.5px; font-weight:900; letter-spacing:-.3px;
   box-shadow:0 6px 22px rgba(0,0,0,.45), 0 0 0 1px rgba(255,240,200,.6);
   animation:turnBannerIn .22s ease-out, turnBannerPulse 1.5s ease-in-out .22s infinite;
-  pointer-events:none; max-width:calc(100% - 20px); white-space:nowrap;
+  pointer-events:none; max-width:calc(100% - 20px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
 .turn-banner[hidden]{display:none}
 .turn-banner .tb-fire{font-size:14px}
 .turn-banner .tb-sub{font-size:10px; font-weight:800; opacity:.82}
-@keyframes turnBannerIn{from{opacity:0; transform:translate(-50%,-8px) scale(.94)} to{opacity:1; transform:translate(-50%,0) scale(1)}}
+@keyframes turnBannerIn{from{opacity:0; transform:translateY(-8px) scale(.94)} to{opacity:1; transform:translateY(0) scale(1)}}
 @keyframes turnBannerPulse{0%,100%{box-shadow:0 6px 22px rgba(0,0,0,.45), 0 0 0 1px rgba(255,240,200,.6)} 50%{box-shadow:0 6px 26px rgba(239,203,131,.6), 0 0 0 3px rgba(255,214,128,.4)}}
 @media (min-width:760px){ .turn-banner{font-size:14px; padding:8px 18px; top:8px} .turn-banner .tb-sub{font-size:11px} }
 @media (max-width:430px){ .turn-banner .tb-sub{display:none} }
