@@ -16,6 +16,7 @@
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
 <link rel="manifest" href="./manifest.json" />
 <link rel="stylesheet" href="./styles.css" />
+<link rel="stylesheet" href="./meta.css" />
 </head>
 <body>
 <div class="app" id="app">
@@ -38,6 +39,7 @@
       <button class="tool" id="btnGuide" type="button"><i>📖</i>가이드</button>
       <button class="tool" id="btnRanks" type="button"><i>🏆</i>족보</button>
       <button class="tool toggle on" id="btnHelper" type="button" aria-pressed="true"><i>💡</i>도우미</button>
+      <button class="tool tool-snd" id="topSound" type="button" aria-label="효과음 켜기/끄기">🔊</button>
       <button class="tool" id="btnSettings" type="button"><i>⚙️</i>설정</button>
       <button class="tool" id="btnNew" type="button"><i>🔄</i>새 게임</button>
     </nav>
@@ -219,27 +221,26 @@
         <span class="home-name">텍사스 홀덤</span>
         <span class="home-sub">가상 칩</span>
       </div>
-      <button class="nick-chip" id="homeNick" type="button" data-home="account" aria-label="계정 · 닉네임 바꾸기">
-        <span class="nick-av" id="homeNickAv">?</span>
-        <b id="homeNickName">로그인</b>
-        <i id="homeNickAct">변경</i>
-      </button>
+
+      <!-- 내 프로필 배지 — 누르면 꾸미기, 옆 톱니로 계정/닉네임 -->
+      <div class="home-profile" id="homeProfile">
+        <button class="hp-main" id="homeNick" type="button" aria-label="내 계정 꾸미기 열기">
+          <span class="hp-av" id="homeNickAv">?</span>
+          <span class="hp-id">
+            <b id="homeNickName">로그인</b>
+            <i id="homeTitleChip" class="hp-title off">꾸미기</i>
+          </span>
+          <i class="hp-act" id="homeNickAct">꾸미기</i>
+        </button>
+        <button class="hp-gear" id="homeAccount" type="button" data-home="account" aria-label="계정 · 닉네임 바꾸기" title="계정 · 닉네임">⚙</button>
+        <span class="hp-gems" id="homeGems" title="보유 보석">💎 0</span>
+      </div>
+
       <div class="home-tools">
         <span class="pill live off" id="homeLive"><span class="live-dot"></span><span id="homeLiveText">오프라인</span></span>
+        <span class="pill net-count" id="homeOnlineCount" title="지금 접속 중인 인원">⚪ 접속 —</span>
         <button class="pill" id="homeRecord" type="button" data-home="account"><span id="homeRecordText">전적 —</span></button>
-        <button class="pill coupon-pill" id="homeCoupons" type="button">🎟 쿠폰함<i class="cp-dot" id="couponDot" hidden></i></button>
-        <a class="pill seotda-pill" id="homeSeotda" href="https://kaybo0526.github.io/pickle--/seotda/" title="섯다 놀러가기">
-          <svg class="sd-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <rect x="1.4" y="7.2" width="11" height="14.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".7"/>
-            <rect x="9.6" y="2" width="11" height="14.8" rx="2" fill="#10241b" stroke="currentColor" stroke-width="1.7"/>
-            <circle cx="15.1" cy="9.4" r="2.6" fill="#c8813f" opacity=".9"/>
-            <circle cx="15.1" cy="9.4" r="2.6" fill="none" stroke="#efcb83" stroke-width="1.3"/>
-          </svg>
-          <span>섯다</span>
-        </a>
-        <button class="pill" type="button" data-home="ranks">족보표</button>
-        <button class="pill" type="button" data-home="guide">게임 방법</button>
-        <button class="pill" type="button" id="homeSettings">설정</button>
+        <button class="pill sound-pill" id="homeSound" type="button" aria-label="효과음 켜기/끄기" title="효과음">🔊</button>
       </div>
     </header>
 
@@ -278,6 +279,17 @@
           </div>
           <p class="cc-bank-note" id="bankNote">통장에 넣은 칩은 게임에 걸리지 않아요</p>
         </div>
+        <div class="cc-today">
+          <span class="cc-rate" id="ccRate">오늘 —</span>
+          <span class="cc-base" id="ccBase">기준 —칩</span>
+          <span class="cc-spent" id="ccSpent" hidden></span>
+        </div>
+        <div class="cc-shop">
+          <button class="cc-gem" id="ccGems" type="button" aria-label="보석 상점 열기">💎 <b>0</b></button>
+          <button class="cc-box" id="ccBox" type="button"><span class="cc-box-ic" aria-hidden="true">🎁</span>상자 뽑기<small id="ccBoxNext">일반 50,000칩~</small></button>
+        </div>
+        <div class="cc-goal" id="ccGoal" aria-label="다음 목표"></div>
+        <div class="cc-recent" id="ccRecent" aria-label="최근 만난 상대"></div>
         <div class="cc-record" id="chipsRecord">0승 0패</div>
         <button class="cc-manage" id="chipsManage" type="button"><span id="chipsManageText">계정 연동</span><i aria-hidden="true">›</i></button>
       </section>
@@ -319,24 +331,98 @@
           </span>
           <span class="mbody"><b class="mtitle" id="quickTitle">빠른 8인 대전</b><span class="msub" id="quickSub">설정 없이 바로 한 판 시작</span></span>
         </button>
+
+        <!-- 1:1 보스전 -->
+        <button class="mode-card m-boss" id="homeBoss" type="button">
+          <span class="mtag chal">도전</span>
+          <span class="art art-ico" aria-hidden="true">
+            <svg viewBox="0 0 64 64" class="ico2d" focusable="false">
+              <defs><linearGradient id="bsg" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#f7dfa4"/><stop offset="1" stop-color="#c8a052"/>
+              </linearGradient></defs>
+              <path d="M18 31l6-13 8 7.5 8-7.5 6 13z" fill="none" stroke="url(#bsg)" stroke-width="2.4" stroke-linejoin="round"/>
+              <rect x="20" y="36" width="24" height="15" rx="4" fill="none" stroke="#7fd6ab" stroke-width="2.2"/>
+              <circle cx="32" cy="43.5" r="3.6" fill="none" stroke="#7fd6ab" stroke-width="1.8"/>
+            </svg>
+          </span>
+          <span class="mbody"><b class="mtitle">1:1 보스전</b><span class="msub" id="bossSub">루키 → 전설의 샤크 6단계</span></span>
+          <span class="mprog" id="bossProg">0/6</span>
+        </button>
+
+        <!-- 기록 업적 -->
+        <button class="mode-card m-ach" id="homeAch" type="button">
+          <span class="mtag chal">기록</span>
+          <span class="art art-ico" aria-hidden="true">
+            <svg viewBox="0 0 64 64" class="ico2d" focusable="false">
+              <defs><linearGradient id="acg" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#f7dfa4"/><stop offset="1" stop-color="#c8a052"/>
+              </linearGradient></defs>
+              <path d="M22 10h20v10a10 10 0 0 1-20 0z" fill="none" stroke="url(#acg)" stroke-width="2.3" stroke-linejoin="round"/>
+              <path d="M22 13H15v3a8 8 0 0 0 8 8M42 13h7v3a8 8 0 0 1-8 8" fill="none" stroke="url(#acg)" stroke-width="1.9"/>
+              <path d="M32 30v10M25 48h14M27 48c0-4 2-8 5-8s5 4 5 8" fill="none" stroke="#7fd6ab" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <span class="mbody"><b class="mtitle">기록 업적</b><span class="msub" id="achSub">족보 · 연승 · 보스 도전</span></span>
+          <span class="mprog" id="achProg">0/24</span>
+        </button>
       </section>
 
-      <!-- 오른쪽: 현재 열린 방 · 접속 현황 -->
-      <section class="hcard lobby-card" aria-label="현재 열린 방">
-        <header class="lc-head">
-          <h2 id="lobbyTitle">온라인 로비</h2>
-          <span class="lc-badge" id="lobbyCount">0</span>
-        </header>
-        <div class="lc-body" id="lobbyBody"></div>
-      </section>
+      <!-- 오른쪽: 순위표 + 온라인 로비 -->
+      <aside class="home-right">
+        <section class="hcard rank-card" aria-label="순위표">
+          <header class="rk-head">
+            <h2>순위표</h2>
+            <div class="rk-quick">
+              <button type="button" id="rkLive" title="실시간 접속자 목록">👥 <b id="rkLiveN">1</b></button>
+              <button type="button" id="rkAch" title="기록 업적 보기">🏆 업적</button>
+            </div>
+            <div class="rk-tabs" id="rkTabs" role="tablist" aria-label="순위 기준">
+              <button type="button" data-rk="today" class="on" role="tab" aria-selected="true">오늘자 이익</button>
+              <button type="button" data-rk="all" role="tab" aria-selected="false">전체 순위</button>
+            </div>
+          </header>
+          <div class="rk-body" id="rkBody"></div>
+          <p class="rk-foot" id="rkFoot"></p>
+        </section>
+
+        <section class="hcard lobby-card" aria-label="현재 열린 방">
+          <header class="lc-head">
+            <h2 id="lobbyTitle">온라인 로비</h2>
+            <span class="lc-badge" id="lobbyCount">0</span>
+          </header>
+          <div class="lc-body" id="lobbyBody"></div>
+        </section>
+      </aside>
     </div>
 
-    <!-- 하단 초대 주소 -->
-    <div class="invite" id="inviteBar">
-      <span class="invite-lbl">친구에게 이 주소를 보내면 같이 대전할 수 있습니다</span>
-      <code class="invite-url" id="inviteUrl">kaoruko-dot.github.io/texas-holdem/</code>
-      <button class="invite-copy" id="inviteCopy" type="button">복사</button>
-      <button class="invite-qr" id="inviteQr" type="button" aria-label="QR 코드로 초대">📱 QR</button>
+    <!-- 하단 유틸 바 -->
+    <div class="home-bottom">
+      <nav class="util-bar" id="utilBar" aria-label="편의 기능">
+        <button class="pill coupon-pill" id="homeCoupons" type="button">🎟 쿠폰함<i class="cp-dot" id="couponDot" hidden></i></button>
+        <a class="pill seotda-pill" id="homeSeotda" href="https://kaybo0526.github.io/pickle--/seotda/" title="섯다 놀러가기">
+          <svg class="sd-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <rect x="1.4" y="7.2" width="11" height="14.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".7"/>
+            <rect x="9.6" y="2" width="11" height="14.8" rx="2" fill="#10241b" stroke="currentColor" stroke-width="1.7"/>
+            <circle cx="15.1" cy="9.4" r="2.6" fill="#c8813f" opacity=".9"/>
+            <circle cx="15.1" cy="9.4" r="2.6" fill="none" stroke="#efcb83" stroke-width="1.3"/>
+          </svg>
+          <span>섯다</span>
+        </a>
+        <button class="pill" type="button" data-home="ranks">♠ 족보표</button>
+        <button class="pill" type="button" data-home="guide">📖 게임 방법</button>
+        <button class="pill" type="button" id="homeSettings">⚙️ 설정</button>
+        <button class="pill" type="button" data-home="account" id="homeHistory">📊 전적</button>
+        <button class="pill util-key" type="button" id="homeFriends">👥 친구</button>
+        <button class="pill util-key" type="button" id="homeSave">💾 저장 코드</button>
+        <button class="pill util-key" type="button" id="homeAchBar">🏅 업적 <b>0/24</b></button>
+      </nav>
+
+      <div class="invite" id="inviteBar">
+        <span class="invite-lbl">친구에게 이 주소를 보내면 같이 대전할 수 있습니다</span>
+        <code class="invite-url" id="inviteUrl">kaoruko-dot.github.io/texas-holdem/</code>
+        <button class="invite-copy" id="inviteCopy" type="button">복사</button>
+        <button class="invite-qr" id="inviteQr" type="button" aria-label="QR 코드로 초대">📱 QR</button>
+      </div>
     </div>
 
   </div>
@@ -557,5 +643,8 @@
 <script src="./app.js"></script>
 <script src="./qr.js"></script>
 <script src="./online.js"></script>
+<script src="./meta-catalog.js"></script>
+<script src="./meta-core.js"></script>
+<script src="./meta-ui.js"></script>
 </body>
 </html>

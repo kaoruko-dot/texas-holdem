@@ -699,6 +699,37 @@
     if (App && App.openCoupons) App.openCoupons();
   }
 
+  /* 꾸미기(아바타·테두리·칭호·배경) — 방 좌석에 함께 실어 서로에게 보이게 한다 */
+  function myDecor() {
+    if (!window.HM || typeof window.HM.decor !== 'function') return null;
+    try { return window.HM.decor(); } catch (e) { return null; }
+  }
+  function attachDecor(st, defs) {
+    if (!st || !st.seats) return st;
+    st.seats.forEach(function (s, i) {
+      var d = defs && defs[i] ? defs[i].decor : null;
+      if (d) s.decor = d;
+    });
+    return st;
+  }
+  function roomSeatOf(room, seat) {
+    if (!room || !room.seats) return null;
+    var byUid = null, byName = null;
+    room.seats.forEach(function (s) {
+      if (!s) return;
+      if (seat && s.uid && s.uid === seat.uid) byUid = s;
+      else if (!byName && seat && s.name && s.name === seat.name) byName = s;
+    });
+    return byUid || byName;
+  }
+  function rememberRoomFaces(room) {
+    if (!window.HM || typeof window.HM.rememberOpponents !== 'function') return;
+    if (!room || !room.seats) return;
+    var names = room.seats.filter(function (s) { return s && !s.isBot && s.uid !== O.uid; })
+      .map(function (s) { return s.name; });
+    if (names.length) { try { window.HM.rememberOpponents(names); } catch (e) { /* ignore */ } }
+  }
+
   /* ================= 방 만들기 / 입장 / 나가기 ================= */
   function requireLogin() {
     if (!O.user) { O.error = '온라인은 로그인이 필요해요.'; paintOnline(); return false; }
@@ -731,7 +762,7 @@
       var doc = {
         code: code, name: name, hostUid: O.uid, hostName: nick(),
         maxPlayers: maxPlayers, sb: sb, bb: sb * 2, stack: stack,
-        status: 'waiting', seats: [{ seat: 0, uid: O.uid, name: nick(), chips: myChips, isBot: false }],
+        status: 'waiting', seats: [{ seat: 0, uid: O.uid, name: nick(), chips: myChips, isBot: false, decor: myDecor() }],
         game: null, nearby: !!wantNearby, createdAt: Date.now(), updatedAt: Date.now()
       };
       if (loc) doc.location = { lat: H.roundCoord(loc.lat, 3), lng: H.roundCoord(loc.lng, 3), at: Date.now() };
@@ -766,7 +797,7 @@
     if (myChips <= 0) { O.error = '지갑 칩이 없어요. 통장에서 꺼내거나 쿠폰·⚡ 빠른 8인 대전으로 칩을 마련한 뒤 다시 시도해 주세요.'; paintOnline(); return; }
     O.busy = true; O.error = ''; paintOnline();
     O.roomId = code;
-    O.backend.join(roomPath(), { uid: O.uid, name: nick(), chips: myChips, isBot: false })
+    O.backend.join(roomPath(), { uid: O.uid, name: nick(), chips: myChips, isBot: false, decor: myDecor() })
       .then(function (room) {
         O.busy = false; O.room = room; O.phase = room && room.status === 'playing' ? 'playing' : 'waiting';
         O.isHost = !!(room && room.hostUid === O.uid);
@@ -880,6 +911,7 @@
       if (O.roomId) { toast('방이 닫혔어요'); leaveRoom(true); }
       return;
     }
+    rememberRoomFaces(room);
     var wasHost = O.isHost;
     var prevHostUid = O.room ? O.room.hostUid : null;
     O.room = room;
@@ -964,10 +996,11 @@
       var chips = Number(s.chips || 0);
       // 진행 중이던 판은 이어갈 수 없다(덱을 모른다) → 베팅을 돌려주고 새 판으로
       if (playing && src && typeof src.totalBet === 'number') chips += Number(src.totalBet || 0);
-      return { name: s.name || '플레이어', isBot: !!s.isBot, uid: s.uid || null, chips: Math.max(0, chips) };
+      return { name: s.name || '플레이어', isBot: !!s.isBot, uid: s.uid || null, chips: Math.max(0, chips), decor: s.decor || null };
     });
     var st = H.createTableFromSeats(defs, { sb: room.sb || 10, bb: room.bb || (room.sb || 10) * 2 });
     st.button = defs.length - 1;
+    attachDecor(st, defs);
     var myAt = -1;
     seats.forEach(function (s, i) { if (s.uid === O.uid) myAt = i; });
     O.engine = st;
@@ -1009,10 +1042,11 @@
     O.order = seats.map(function (s) { return s.seat; });
     O.appliedSeq = 0; O.lastPending = ''; O.handEndedHand = -1;
     var defs = seats.map(function (s) {
-      return { name: s.name, isBot: !!s.isBot, uid: s.uid || null, chips: s.chips || O.room.stack };
+      return { name: s.name, isBot: !!s.isBot, uid: s.uid || null, chips: s.chips || O.room.stack, decor: s.decor || null };
     });
     O.engine = H.createTableFromSeats(defs, { sb: O.room.sb, bb: O.room.bb });
     O.engine.button = defs.length - 1;
+    attachDecor(O.engine, defs);
     var atMe = O.engine.seats.map(function (s) { return s.uid; }).indexOf(O.uid);
     O.mySeat = atMe >= 0 ? atMe : O.order.indexOf(O.myRoomSeat);
     App.setMySeat(O.mySeat);
@@ -1607,11 +1641,13 @@
       if (k === mySeat) cards = (O.myCards || []).map(parseCard);
       else if (s.cards) cards = s.cards.map(parseCard);
       else if (O.spectateCards && O.spectateCards[k]) cards = O.spectateCards[k].map(parseCard);
+      var rs = roomSeatOf(room, s);
       return {
         i: k, name: s.name, chips: s.chips, bet: s.bet, totalBet: s.totalBet,
         folded: s.folded, allIn: s.allIn, lastAction: s.lastAction, mayRaise: s.mayRaise !== false,
         revealed: s.revealed, winAmount: s.winAmount || 0, handName: s.handName || null,
-        isHuman: true, cards: cards, hand: null, left: !!s.left, out: !!s.out, foldAt: s.foldAt || null
+        isHuman: true, cards: cards, hand: null, left: !!s.left, out: !!s.out, foldAt: s.foldAt || null,
+        decor: rs ? (rs.decor || null) : null
       };
     });
     if (waiting) {

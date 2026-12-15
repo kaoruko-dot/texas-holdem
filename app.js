@@ -69,8 +69,20 @@
     chat: [],             // 싱글 모드 로컬 채팅
     chatSeq: 0,
     chatSeenAt: 0,        // 마지막으로 채팅 탭을 보던 시각 (안 읽은 메시지 계산)
-    chatAI: 0
+    chatAI: 0,
+    boss: null,           // 1:1 보스전 진행 중 { lv, name, entry, bb }
+    posMySeat: -1,
+    posCount: 0
   };
+
+  /* 메타(보석·업적·효과음) 연동 — meta-core.js 가 없어도 게임은 그대로 동작한다 */
+  function meta() { return window.HM || null; }
+  function metaCall(fn) {
+    var m = meta();
+    if (!m || typeof m[fn] !== 'function') return null;
+    try { return m[fn].apply(m, Array.prototype.slice.call(arguments, 1)); } catch (e) { return null; }
+  }
+  function sfx(name) { metaCall('sfx', name); }
 
   /* ---------------- 설정 저장 ---------------- */
   function loadSettings() {
@@ -261,6 +273,34 @@
     });
     capturePrevHand(st);
     settleWallet(st);
+    metaHandSummary(st, winners);
+  }
+
+  /* 업적·오늘 손익용 한 판 요약 (내 패 족보·올인·쇼다운 여부) */
+  function metaHandSummary(st, winners) {
+    if (!meta() || !st) return;
+    var i = mySeatIdx();
+    var me = st.seats[i];
+    if (!me) return;
+    var base = (S.handBase && S.handBase[i] != null) ? S.handBase[i] : me.chips;
+    var hand = me.hand || null;
+    if (!hand && me.cards && me.cards.length && st.community && st.community.length >= 3) {
+      try { hand = H.evaluate7(me.cards.concat(st.community)); } catch (e) { hand = null; }
+    }
+    var cat = hand ? hand.cat : null;
+    var royal = !!(hand && hand.cat === 8 && hand.tie && hand.tie[0] === 14);
+    metaCall('onHand', {
+      handNo: st.handNo,
+      reason: (st.results && st.results.reason) || '',
+      me: {
+        won: !!winners[i],
+        net: (me.chips || 0) - base,
+        folded: !!me.folded,
+        allin: !!me.allIn,
+        sd: (st.results && st.results.reason === 'showdown') && !!winners[i],
+        cat: cat, royal: royal
+      }
+    });
   }
 
   /* ---------------- 전 핸드 결과 (승리 순위 아래) ---------------- */
@@ -990,6 +1030,8 @@
       ref.el.classList.toggle('left', !!seat.left);
       ref.el.classList.toggle('busted', isOut);
       ref.ch.textContent = money(seat.chips);
+      // 좌석 아바타·테두리·칭호 (꾸미기 반영 — 내 좌석은 장착 아이템, 상대는 공개된 꾸미기)
+      metaCall('paintSeat', ref.el, seat, i === mySeatIdx());
 
       // 턴 타이머 바
       if (isTurn) {
@@ -1625,6 +1667,7 @@
       d.hidden = n <= 0;
       if (d.textContent !== label) d.textContent = label;
     });
+    metaCall('onChat', list, myChatUid());
   }
 
   function setPanelTab(tab) {
@@ -2218,6 +2261,7 @@
     setText('inviteUrl', homeUrl().replace(/^https?:\/\//, ''));
     paintCouponBox();
     paintLobby(lobbyBodyHtml());
+    metaCall('paintHome');
   }
 
   function openHome() {
@@ -2591,6 +2635,7 @@
   function startGame(opts) {
     opts = opts || {};
     var quick = !!opts.quick;
+    S.boss = null;
     // 이전 판에서 베팅한 칩까지 자산에 정산하고 새 판을 연다
     if (S.table && S.table.handNo) {
       if (S.quick) syncQuickWallet(S.table);
@@ -2650,11 +2695,16 @@
     var st = S.table;
     if (!st) return;
     if (S.matchDone) return;
+    // 1:1 보스전 — 한쪽이 칩을 모두 잃으면 바로 끝난다
+    if (S.boss) {
+      var br = bossCheck(st);
+      if (br) { finishBoss(br); return; }
+    }
     // 매치(10판) 종료 조건 — 판수 완료 · 상대 전원 파산 · 내 파산
     var endWhy = matchEndReason(st);
     if (endWhy) { showMatchEnd(endWhy); return; }
     // 칩이 없는 AI 는 자동 리바이 (무제한 연습에서만 — 매치에서는 파산하면 탈락)
-    if (!(matchLimit() > 0)) {
+    if (!(matchLimit() > 0) && !S.boss) {
       st.seats.forEach(function (s) {
         if (!s.isHuman && s.chips <= 0) s.chips = st.stack || S.stack;
       });
@@ -2668,11 +2718,92 @@
     // 파산해도 나가지 않고 관전자 모드 — 남은 플레이어끼리 계속 진행한다
     if (st.seats[mySeatIdx()].chips <= 0) spectateNotice();
     H.newHand(st);
+    sfx('deal');
     S.inHand = true;
     S.prevCount = 0;
     S.raiseValue = 0;
     render();
     runLoop();
+  }
+
+  /* ---------------- 1:1 보스전 ---------------- */
+  // 입장료는 meta-core 가 지갑→통장 순서로 미리 냈다. 테이블은 그 금액만큼의 스택으로 시작하고,
+  //  보스도 같은 칩을 들고 앉는다. 한쪽이 전부 잃으면 끝나고, 이기면 보스 칩을 모두 가져온다.
+  function startBossGame(o) {
+    o = o || {};
+    var entry = Math.max(1, Math.floor(Number(o.entry) || 0));
+    if (!entry) return { err: '입장료가 없어 보스전을 열 수 없어요' };
+    if (S.table && S.table.handNo) {
+      if (S.quick) syncQuickWallet(S.table);
+      else syncWallet(S.table);
+      flushWallet();
+    }
+    resetQuick();
+    S.mode = 'single';
+    S.mySeat = 0;
+    S.actionHandler = null;
+    S.matchDone = false;
+    S.boss = { lv: Number(o.lv) || 1, name: String(o.name || '보스'), entry: entry, bb: Number(o.bb) || Math.floor(entry / 50) };
+    var bb = Math.max(2, Math.floor(S.boss.bb));
+    var sb = Math.max(1, Math.floor(bb / 2));
+    S.sb = sb; S.bb = bb;
+    S.count = 2;
+    var st = H.createTableFromSeats([
+      { name: '나', isBot: false, chips: entry },
+      { name: S.boss.name, isBot: true, chips: entry, style: o.style || H.AI_STYLES[0] }
+    ], { sb: sb, bb: bb });
+    st.stack = entry;
+    st.bossLevel = S.boss.lv;
+    st.bossName = S.boss.name;
+    S.table = st;
+    S.eqCache = { sig: '', eq: null, best: null };
+    S.anCache = { sig: '', data: null };
+    S.stats = {}; S.statsHand = 0; S.statsDone = 0; S.handBase = null;
+    S.handBaseKey = ''; S.statsDoneKey = ''; S.walletApplied = 0;
+    S.dealtSeats = {}; S.seenFace = {}; S.lastTotalBet = []; S.potFlewFor = 0;
+    S.prevCount = 0;
+    S.raiseValue = 0;
+    S.inHand = false;
+    S.spectate = false;
+    S.rejoinChips = 0;
+    closeAnalysis();
+    closeHome();
+    closeModal('settingsModal');
+    closeModal('guideModal');
+    buildSeats();
+    render();
+    newHand();
+    return { ok: true };
+  }
+
+  // '' = 계속, 'win' = 보스 파산, 'lose' = 내 파산
+  function bossCheck(st) {
+    if (!S.boss || !st || !st.handNo || !st.seats || st.seats.length < 2) return '';
+    // 핸드가 끝난 뒤(또는 대기)에만 파산을 판정한다
+    if (st.phase !== 'showdown' && st.phase !== 'handover' && st.phase !== 'idle') return '';
+    var me = st.seats[mySeatIdx()];
+    var foe = st.seats[1];
+    if (!me || !foe) return '';
+    if ((me.chips || 0) <= 0) return 'lose';
+    if ((foe.chips || 0) <= 0) return 'win';
+    return '';
+  }
+
+  function finishBoss(result) {
+    var b = S.boss;
+    var lv = b ? b.lv : 0;
+    var st = S.table;
+    S.boss = null;
+    stopShowdownReveal();
+    endRunout();
+    if (st) syncWallet(st);
+    flushWallet();
+    clearTableForHome();
+    var res = metaCall('onBossEnd', result, { lv: lv });
+    openHome();
+    paintHome();
+    updateLeaveBtn();
+    metaCall('showBossResult', res, result);
   }
 
   /* ---------------- 매치(10판) ---------------- */
@@ -2682,7 +2813,7 @@
   // '' = 계속, 'hands' = 판수 완료, 'sweep' = 상대 전원 파산
   //  (내 파산은 매치를 끝내지 않는다 — 관전자 모드로 남아 통장에서 꺼내 다시 참여할 수 있다)
   function matchEndReason(st) {
-    if (!st || S.mode === 'online' || !(matchLimit() > 0)) return '';
+    if (!st || S.mode === 'online' || S.boss || !(matchLimit() > 0)) return '';
     if (!st.handNo) return '';                     // 아직 첫 핸드 전
     if (st.handNo >= matchLimit()) return 'hands';
     var me = st.seats[mySeatIdx()];
@@ -2762,6 +2893,7 @@
     var st = S.table;
     S.inHand = false;
     render();                                   // 쇼다운: 한 사람씩 카드 공개 + 조합 안내
+    if (st && st.results && st.results.reason === 'showdown') sfx('showdown');
     var hadSeq = seq.active;                    // 순차 공개가 돌고 있었는지 (폴드 승부면 바로 결과)
     var seqKey = seq.key;
     return revealWait().then(function () {      // 모든 패가 까질 때까지 기다린다
@@ -2805,6 +2937,8 @@
   function showResult(res) {
     var st = S.table;
     if (!st) return;
+    if (res && res.winners && res.winners.some(function (w) { return w.i === mySeatIdx(); })) sfx('win');
+    else if (st.seats[mySeatIdx()]) sfx('lose');
     $('resultTitle').textContent = res.reason === 'fold' ? '모두 폴드' : '쇼다운 결과';
     var body = $('resultBody');
     body.innerHTML = '';
@@ -3150,6 +3284,11 @@
         console.warn('AI action fallback', e);
         try { events = H.applyAction(st, i, H.legal(st, i).canCheck ? { type: 'check' } : { type: 'fold' }); } catch (e2) { return; }
       }
+      var aiSeat = st.seats[i];
+      sfx(aiSeat && aiSeat.allIn && act.type !== 'fold' ? 'allin'
+        : act.type === 'fold' ? 'fold'
+          : act.type === 'check' ? 'check'
+            : (act.type === 'raise' || act.type === 'bet') ? 'raise' : 'call');
       render();
       await sleep(280);
     }
@@ -3162,6 +3301,11 @@
     var events = [];
     try { events = H.applyAction(st, mySeatIdx(), action); }
     catch (e) { console.warn(e); toast('지금은 그 행동을 할 수 없어요.'); return; }
+    var meNow = st.seats[mySeatIdx()];
+    sfx(meNow && meNow.allIn && action.type !== 'fold' ? 'allin'
+      : action.type === 'fold' ? 'fold'
+        : action.type === 'check' ? 'check'
+          : (action.type === 'raise' || action.type === 'bet') ? 'raise' : 'call');
     S.raiseValue = 0;
     render();
     await sleep(380);
@@ -4042,6 +4186,8 @@
       renderAnalysis: renderAnalysis, closeAnalysis: closeAnalysis,
       renderChat: renderChat, setPanelTab: setPanelTab, sendChat: sendChat,
       openHome: openHome, closeHome: closeHome, paintHome: paintHome,
+      startBossGame: startBossGame, bossCheck: bossCheck, finishBoss: finishBoss,
+      get boss() { return S.boss; },
       walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet,
       bankChips: bankChips, bankMove: bankMove, totalAssets: totalAssets, bankSet: bankSet,
       repairQuickWallet: repairQuickWallet,
