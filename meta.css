@@ -625,6 +625,100 @@
 .bo-again{color:#dfe9e2; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.14)}
 .bo-ok{color:#241a05; background:linear-gradient(180deg,#f7dfa4,#d5a950); border:1px solid #8b6d2c}
 
+/* 상자 오픈 연출 — 흔들림 → 빛 모임 → 뚜껑 열림 → 보상 */
+.bo-stage{
+  --glow:#7fe0b0; --glow2:rgba(127,224,176,.35); --gold:#e8c887;
+  position:relative; width:min(420px,92vw); height:320px; display:grid; place-items:center;
+  grid-template-rows:1fr auto; gap:4px;
+}
+.bo-stage.common{--glow:#8ad9b4; --glow2:rgba(138,217,180,.32); --gold:#d9c79a}
+.bo-stage.advanced{--glow:#6ff0b6; --glow2:rgba(111,240,182,.4); --gold:#f0d9a3}
+.bo-stage.legend{--glow:#ffd479; --glow2:rgba(255,212,121,.45); --gold:#ffe6b0}
+.bs-halo{position:absolute; top:50%; left:50%; width:260px; height:260px; margin:-150px 0 0 -130px;
+  border-radius:50%; background:radial-gradient(circle, var(--glow2), transparent 66%);
+  opacity:.28; transform:scale(.7); transition:opacity .42s ease, transform .42s ease}
+.bo-stage.gather .bs-halo{opacity:.95; transform:scale(1.15)}
+.bs-rays{position:absolute; top:50%; left:50%; width:300px; height:300px; margin:-170px 0 0 -150px;
+  border-radius:50%; opacity:0; transform:scale(.55);
+  background:conic-gradient(from 0deg, transparent 0 6deg, var(--glow2) 6deg 8deg, transparent 8deg 30deg,
+    transparent 30deg 36deg, var(--glow2) 36deg 38deg, transparent 38deg 60deg,
+    transparent 60deg 66deg, var(--glow2) 66deg 68deg, transparent 68deg 90deg,
+    transparent 90deg 96deg, var(--glow2) 96deg 98deg, transparent 98deg 120deg,
+    transparent 120deg 126deg, var(--glow2) 126deg 128deg, transparent 128deg 150deg,
+    transparent 150deg 156deg, var(--glow2) 156deg 158deg, transparent 158deg 180deg,
+    transparent 180deg 186deg, var(--glow2) 186deg 188deg, transparent 188deg 210deg,
+    transparent 210deg 216deg, var(--glow2) 216deg 218deg, transparent 218deg 240deg,
+    transparent 240deg 246deg, var(--glow2) 246deg 248deg, transparent 248deg 270deg,
+    transparent 270deg 276deg, var(--glow2) 276deg 278deg, transparent 278deg 300deg,
+    transparent 300deg 306deg, var(--glow2) 306deg 308deg, transparent 308deg 330deg,
+    transparent 330deg 336deg, var(--glow2) 336deg 338deg, transparent 338deg 360deg);
+  -webkit-mask-image:radial-gradient(circle, transparent 34%, #000 52%, transparent 82%);
+  mask-image:radial-gradient(circle, transparent 34%, #000 52%, transparent 82%)}
+.bo-stage.gather .bs-rays{opacity:.85; transform:scale(1); transition:opacity .38s ease, transform .5s ease}
+.bo-stage.open .bs-rays{opacity:1; transform:scale(1.12) rotate(14deg); transition:opacity .3s ease, transform .6s ease}
+.bs-chest{position:relative; width:186px; height:132px; perspective:760px; margin-top:14px}
+.bo-stage.shake .bs-chest{animation:bs-idle .18s ease-in-out infinite alternate}
+.bs-glow{position:absolute; left:50%; bottom:28px; width:150px; height:150px; margin-left:-75px;
+  border-radius:50%; pointer-events:none;
+  background:radial-gradient(circle, var(--glow), transparent 62%);
+  opacity:.16; transform:scale(.55); transition:opacity .45s ease, transform .45s ease}
+.bo-stage.gather .bs-glow{opacity:.85; transform:scale(1.1)}
+.bo-stage.open .bs-glow{opacity:.5; transform:scale(1.55)}
+.bs-lid{position:absolute; left:-7px; right:-7px; top:-6px; height:52px; z-index:3;
+  border-radius:15px 15px 5px 5px; transform-origin:50% 100%;
+  background:linear-gradient(180deg,#3d6b53,#1b3a2c);
+  border:2px solid var(--gold); box-shadow:0 3px 10px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.14);
+  transition:transform .3s cubic-bezier(.3,.7,.2,1)}
+.bs-lid-band{position:absolute; left:50%; top:0; bottom:0; width:22px; margin-left:-11px;
+  background:linear-gradient(180deg, var(--gold), #8b6d2c); opacity:.75}
+.bo-stage.open .bs-lid{transform:rotateX(-118deg) translateY(-4px); transition:transform .36s cubic-bezier(.2,.9,.2,1)}
+.bs-box{position:absolute; left:0; right:0; bottom:0; height:110px; border-radius:6px 6px 15px 15px;
+  background:linear-gradient(180deg,#2c5642,#0f2a20);
+  border:2px solid var(--gold); box-shadow:inset 0 2px 12px rgba(0,0,0,.55), 0 10px 24px rgba(0,0,0,.45)}
+.bs-band{position:absolute; left:50%; top:0; bottom:0; width:22px; margin-left:-11px;
+  background:linear-gradient(180deg, var(--gold), #8b6d2c); opacity:.7}
+.bs-lock{position:absolute; left:50%; top:26px; width:30px; height:30px; margin-left:-15px; z-index:2;
+  display:grid; place-items:center; border-radius:8px; font-size:13px; color:#2a1d05;
+  background:linear-gradient(180deg,#ffe9b6, var(--gold)); border:1px solid #8b6d2c;
+  box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.bo-stage.open .bs-lock{opacity:0; transform:translateY(6px) scale(.8); transition:opacity .22s ease, transform .22s ease}
+.bs-beam{position:absolute; left:50%; bottom:66px; width:104px; height:0; margin-left:-52px; z-index:1;
+  pointer-events:none; border-radius:50% 50% 0 0; opacity:0;
+  background:linear-gradient(180deg, transparent, var(--glow));
+  filter:blur(7px)}
+.bo-stage.open .bs-beam{opacity:.9; height:236px; margin-bottom:0; transition:opacity .18s ease, height .34s ease}
+.bs-flash{position:absolute; left:50%; top:50%; width:340px; height:340px; margin:-170px 0 0 -170px; z-index:4;
+  border-radius:50%; pointer-events:none; opacity:0; mix-blend-mode:screen;
+  background:radial-gradient(circle, rgba(255,255,255,.95) 0%, rgba(255,240,205,.55) 34%, rgba(255,225,160,.18) 58%, transparent 74%)}
+.bo-stage.open .bs-flash{animation:bs-flash .42s ease-out forwards}
+.bs-sparks{position:absolute; left:50%; top:50%; width:0; height:0; z-index:5; pointer-events:none}
+.bs-spark{position:absolute; left:0; top:0; width:7px; height:7px; margin:-3px 0 0 -3px; border-radius:2px;
+  background:var(--glow); box-shadow:0 0 10px var(--glow); opacity:0; transform:rotate(var(--a)) translateY(0)}
+.bo-stage.open .bs-spark{animation:bs-spark .62s ease-out forwards}
+.bs-cap{position:relative; z-index:6; display:flex; flex-direction:column; align-items:center; gap:2px; text-align:center}
+.bs-cap b{font-size:13px; font-weight:800; color:#f8f1de; text-shadow:0 1px 8px rgba(0,0,0,.85)}
+.bs-cap span{font-size:10.5px; color:#cfe0d6; letter-spacing:.02em; text-shadow:0 1px 8px rgba(0,0,0,.85)}
+@keyframes bs-idle{from{transform:translate(-2px,0) rotate(-1.6deg)}to{transform:translate(2px,-1px) rotate(1.6deg)}}
+@keyframes bs-flash{0%{opacity:0; transform:scale(.28)}
+  22%{opacity:.95; transform:scale(.62)}
+  55%{opacity:.5; transform:scale(.94)}
+  100%{opacity:0; transform:scale(1.14)}}
+@keyframes bs-spark{0%{opacity:0; transform:rotate(var(--a)) translateY(-10px) scale(.6)}
+  15%{opacity:1}
+  100%{opacity:0; transform:rotate(var(--a)) translateY(calc(-1 * var(--d))) scale(1.05)}}
+body.no-anim .bs-chest,body.no-anim .bs-spark,body.no-anim .bs-flash{animation:none !important}
+body.no-anim .bo-stage .bs-lid{transition:none !important}
+@media (prefers-reduced-motion:reduce){
+  .bs-chest,.bs-spark,.bs-flash{animation:none !important}
+  .bo-stage .bs-lid,.bs-halo,.bs-glow,.bs-rays,.bs-beam{transition:none !important}
+}
+@media (max-width:520px){
+  .bo-stage{height:270px}
+  .bs-chest{width:152px; height:108px; transform:scale(.9)}
+  .bs-box{height:92px}
+  .bs-lid{height:44px}
+}
+
 /* ============================================================
    1:1 보스전
    ============================================================ */

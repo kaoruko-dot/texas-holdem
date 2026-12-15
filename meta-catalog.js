@@ -20,8 +20,8 @@
     { id: 'a0', e: '♠', name: '새내기', free: true },
     { id: 'a1', e: '🐯', name: '호랑이', req: 'win1' },
     { id: 'a2', e: '🦊', name: '여우', req: 'hands10' },
-    { id: 'a3', e: '😎', name: '쿨가이', price: 80000 },
-    { id: 'a4', e: '🎩', name: '신사', price: 400000 },
+    { id: 'a3', e: '😎', name: '쿨가이', price: 8000 },
+    { id: 'a4', e: '🎩', name: '신사', price: 25000 },
     { id: 'a5', e: '🕶️', name: '하이롤러', req: 'streak3' },
     { id: 'a6', e: '🔥', name: '불꽃', req: 'streak5' },
     { id: 'a7', e: '🍀', name: '행운아', ch: 1 },
@@ -44,8 +44,8 @@
     { id: 'f2', name: '은빛', req: 'win5' },
     { id: 'f3', name: '황금', req: 'streak3' },
     { id: 'f4', name: '에메랄드', ch: 1 },
-    { id: 'f5', name: '사파이어', price: 300000 },
-    { id: 'f6', name: '샴페인 골드', price: 900000 },
+    { id: 'f5', name: '사파이어', price: 30000 },
+    { id: 'f6', name: '샴페인 골드', price: 60000 },
     { id: 'f7', name: '핏빛', req: 'boss3' },
     { id: 'f8', name: '무쇠', req: 'hands50' },
     { id: 'f9', name: '전설의 광휘', ch: 4 },
@@ -71,9 +71,9 @@
     { id: 't7', name: '상자의 지배자', req: 'box20' },
     { id: 't8', name: '라운지의 주인', ch: 1 },
     { id: 't9', name: '승부사', ch: 2 },
-    { id: 'tp1', name: '하이롤러', price: 200000 },
-    { id: 'tp2', name: '밤의 승부사', price: 800000 },
-    { id: 'tp3', name: '카드의 신', price: 3000000 },
+    { id: 'tp1', name: '하이롤러', price: 15000 },
+    { id: 'tp2', name: '밤의 승부사', price: 45000 },
+    { id: 'tp3', name: '카드의 신', price: 100000 },
     { id: 'tg1', name: '보석 수집가', gem: 40 },
     { id: 'tg2', name: '샴페인 소사이어티', gem: 90 },
     { id: 'bt1', name: '행운아', gacha: true, rarity: 'common' },
@@ -88,12 +88,12 @@
   /* 홈 배경 · 프로필 카드 · 테이블 펠트에 함께 적용된다 */
   CAT.BACKDROPS = [
     { id: 'b0', name: '기본 펠트', free: true, note: '다크 에메랄드 라운지' },
-    { id: 'bp1', name: '미드나잇 오로라', price: 400000, note: '심야의 초록빛 오로라' },
-    { id: 'bp2', name: '샴페인 라운지', price: 1200000, note: '금빛 조명이 흐르는 라운지' },
-    { id: 'bp3', name: '네온 마카오', price: 2500000, note: '마젠타·시안 네온 격자' },
-    { id: 'bp4', name: '심해 에메랄드', price: 5000000, note: '빛이 스며드는 깊은 바다' },
-    { id: 'bp5', name: '우주 성운', price: 10000000, note: '별과 성운이 흐르는 우주' },
-    { id: 'bp6', name: '황실의 전각', price: 20000000, note: '흑금 전각과 금빛 문양' },
+    { id: 'bp1', name: '미드나잇 오로라', price: 10000, note: '심야의 초록빛 오로라' },
+    { id: 'bp2', name: '샴페인 라운지', price: 25000, note: '금빛 조명이 흐르는 라운지' },
+    { id: 'bp3', name: '네온 마카오', price: 45000, note: '마젠타·시안 네온 격자' },
+    { id: 'bp4', name: '심해 에메랄드', price: 65000, note: '빛이 스며드는 깊은 바다' },
+    { id: 'bp5', name: '우주 성운', price: 85000, note: '별과 성운이 흐르는 우주' },
+    { id: 'bp6', name: '황실의 전각', price: 100000, note: '흑금 전각과 금빛 문양' },
     { id: 'bg1', name: '여명의 수정', gem: 80, note: '보랏빛 수정이 빛나는 새벽' },
     { id: 'bg2', name: '보석 정원', gem: 180, note: '보석이 꽃으로 피어난 정원' },
     { id: 'bb1', name: '별빛 펠트', gacha: true, rarity: 'common', note: '별가루가 내리는 초록 펠트' },
@@ -126,19 +126,19 @@
   /* 확률표는 등급별 가중치(0~100). 같은 등급 안에서 아이템은 균등 추첨. */
   CAT.BOXES = [
     {
-      id: 'box1', name: '일반 상자', ic: '🎁', price: 50000, tone: 'common',
+      id: 'box1', name: '일반 상자', ic: '🎁', price: 5000, tone: 'common',
       note: '가볍게 한 번 · 일반 등급 위주',
       odds: { common: 62, advanced: 25, rare: 9, legend: 4 },
       gemChance: 18, gemAmount: [10, 40], chipBack: [0.15, 0.6]
     },
     {
-      id: 'box2', name: '고급 상자', ic: '🎀', price: 300000, tone: 'advanced',
+      id: 'box2', name: '고급 상자', ic: '🎀', price: 30000, tone: 'advanced',
       note: '고급 이상 확률 2배 · 5연차는 고급 1개 보장',
       odds: { common: 34, advanced: 44, rare: 17, legend: 5 },
       gemChance: 32, gemAmount: [25, 90], chipBack: [0.25, 0.9]
     },
     {
-      id: 'box3', name: '전설 상자', ic: '👑', price: 1500000, tone: 'legend',
+      id: 'box3', name: '전설 상자', ic: '👑', price: 80000, tone: 'legend',
       note: '전설 확률 최고 · 5연차는 희귀 1개 보장',
       odds: { common: 12, advanced: 40, rare: 32, legend: 16 },
       gemChance: 55, gemAmount: [60, 220], chipBack: [0.3, 1.2]

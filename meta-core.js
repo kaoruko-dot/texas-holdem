@@ -279,7 +279,15 @@
       noise({ freq: 400, dur: 0.5, vol: 0.07, fall: 1.4 });
     },
     error: function () { blip({ f0: 240, f1: 180, dur: 0.16, vol: 0.08, type: 'square' }); },
-    open: function () { blip({ f0: 520, f1: 880, dur: 0.14, vol: 0.06, type: 'triangle' }); }
+    open: function () { blip({ f0: 520, f1: 880, dur: 0.14, vol: 0.06, type: 'triangle' }); },
+    /* 상자 오픈 연출용 — 낮게 울리는 흔들림 + 빛이 모이는 상승음 */
+    unbox: function () {
+      noise({ freq: 460, dur: 0.5, vol: 0.07, fall: 1.6, filter: 'lowpass', q: 0.7 });
+      blip({ f0: 96, f1: 74, dur: 0.52, vol: 0.1, type: 'sawtooth' });
+      [660, 880, 1174].forEach(function (f, i) {
+        blip({ f0: f, f1: f * 1.5, dur: 0.2, vol: 0.05, type: 'triangle', delay: 0.16 + i * 0.16 });
+      });
+    }
   };
   HM.sfx = function (name) {
     if (!M.sound) return;
@@ -461,10 +469,11 @@
       var it = itemOf(x.kind, x.id) || {};
       return Math.max(floor(it.price), floor(it.gem) * 10000);
     };
+    /* 새 가격대(칩 5,000~100,000)에 맞춘 3단 티어 — 저가 워·중가·고가/보석 */
     var tiers = [
-      pool.filter(function (x) { return val(x) <= 300000; }),
-      pool.filter(function (x) { return val(x) > 300000 && val(x) <= 3000000; }),
-      pool.filter(function (x) { return val(x) > 3000000; })
+      pool.filter(function (x) { return val(x) <= 25000; }),
+      pool.filter(function (x) { return val(x) > 25000 && val(x) <= 60000; }),
+      pool.filter(function (x) { return val(x) > 60000; })
     ];
     var items = [];
     var offOne = function () { return 20 + 5 * Math.floor(rnd() * 7); };   /* 20~50% */
@@ -1067,39 +1076,13 @@
   HM.onBossEnd = onBossEnd;
 
   /* =========================================================
-     순위표 (공개 컬렉션 + 로컬 라이벌)
+     순위표 (실제 공개 기록만 — 연습용 AI 라이벌 없음)
+     ---------------------------------------------------------
+     · 순위표에는 로그인한 실제 플레이어의 공개 문서와 내 기록만 올린다.
+     · AI 봇/가상 라이벌은 어떤 경우에도 채워 넣지 않는다(비로그인·규칙 미게시 포함).
      ========================================================= */
   var LB = { rows: [], state: 'idle', err: '', unsub: null, mine: null };
   HM.lb = LB;
-
-  var RIVALS = [
-    { name: '레오', av: '🐯', fr: 'f3', ti: 't2', bd: 'bp1', total: 3800000, day: 0.142 },
-    { name: '미나', av: '🦊', fr: 'f4', ti: 't8', bd: 'b0', total: 2150000, day: 0.061 },
-    { name: '하진', av: '😎', fr: 'f2', ti: 't1', bd: 'bg1', total: 1640000, day: -0.032 },
-    { name: '도윤', av: '🕶️', fr: 'fg1', ti: 'tp1', bd: 'bp2', total: 980000, day: 0.208 },
-    { name: '유리', av: '🍀', fr: 'f0', ti: '', bd: 'b0', total: 640000, day: 0.018 },
-    { name: '건우', av: '🐊', fr: 'bf1', ti: 'bt1', bd: 'bb1', total: 312000, day: -0.074 }
-  ];
-
-  function daySeed() {
-    var d = new Date();
-    return d.getFullYear() * 1000 + (d.getMonth() + 1) * 40 + d.getDate();
-  }
-  function rivalRows() {
-    var seed = daySeed();
-    return RIVALS.map(function (r, i) {
-      var wob = Math.sin(seed + i * 7.13) * 0.5 + Math.cos(seed * 1.7 + i) * 0.22;
-      var total = Math.max(1000, Math.round(r.total * (1 + wob * 0.06)));
-      var day = r.day + wob * 0.05;
-      return {
-        uid: 'rival-' + i, name: r.name, rival: true,
-        total: total, chips: Math.round(total * 0.35), bank: Math.round(total * 0.65),
-        gems: 0, av: r.av, fr: r.fr, ti: r.ti, bd: r.bd, st: [4, 2, 0, 3, 6][i] || 0,
-        todayNet: Math.round(total * day / 10), todayRate: day * 100,
-        at: Date.now()
-      };
-    });
-  }
 
   function myRow() {
     var p = profile() || {};
@@ -1127,7 +1110,7 @@
       if (seen[uid]) return;
       seen[uid] = 1;
       rows.push({
-        uid: uid, name: String(r.name).slice(0, 16), rival: false,
+        uid: uid, name: String(r.name).slice(0, 16),
         total: floor(r.total != null ? r.total : (num(r.chips) + num(r.bank))),
         chips: floor(r.chips), bank: floor(r.bank), gems: floor(r.gems),
         av: r.av || 'a0', fr: r.fr || 'f0', ti: r.ti || '', bd: r.bd || 'b0',
@@ -1139,12 +1122,9 @@
     if (!rows.some(function (r) { return r.uid === (LB.myUid || '') && LB.myUid; })) {
       if (!M.hideLb) rows.push(me);
     }
-    if (!rows.length) return { rows: rivalRows(), source: 'local' };
-    var usedPublic = rows.filter(function (r) { return !r.me; }).length > 0;
-    if (!usedPublic) rows = rows.concat(rivalRows());
-    else rows = rows.concat(rivalRows().slice(0, 2));
     rows.forEach(function (r) { if (r.me) r.isMe = true; });
-    return { rows: rows, source: usedPublic ? 'public' : 'local' };
+    var usedPublic = rows.filter(function (r) { return !r.me; }).length > 0;
+    return { rows: rows, source: usedPublic ? 'public' : 'local', hidden: !!M.hideLb };
   }
   HM.lbRows = lbRows;
 
@@ -1204,7 +1184,7 @@
       if (!at || (now - at) > 5 * 60 * 1000) return;
       seen[uid] = 1;
       out.push({
-        uid: uid, name: String(r.name).slice(0, 16), rival: false,
+        uid: uid, name: String(r.name).slice(0, 16),
         total: floor(r.total != null ? r.total : (num(r.chips) + num(r.bank))),
         chips: floor(r.chips), bank: floor(r.bank), gems: floor(r.gems),
         av: r.av || 'a0', fr: r.fr || 'f0', ti: r.ti || '', bd: r.bd || 'b0',

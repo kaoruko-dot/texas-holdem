@@ -236,7 +236,7 @@
       '<span class="rk-rank' + (rank <= 3 ? ' top' : '') + '">' + medal + '</span>' +
       avaHtml(d, 'xs') +
       '<span class="rk-id"><b>' + esc(r.name || '이름 없음') + '</b>' +
-        '<span>' + (t ? esc(t) : '칭호 없음') + streakBadge(r.st, 'rk') + (r.rival ? '<i class="rk-tag">연습</i>' : (r.isMe ? '<i class="rk-tag me">나</i>' : '')) + '</span>' +
+        '<span>' + (t ? esc(t) : '칭호 없음') + streakBadge(r.st, 'rk') + (r.isMe ? '<i class="rk-tag me">나</i>' : '') + '</span>' +
       '</span>' +
       '<span class="rk-val">' + val + '</span>' +
     '</button>';
@@ -254,17 +254,21 @@
     var top = rows.slice(0, 8);
     var html = '';
     if (!top.length) {
-      html = '<div class="rk-empty">순위표를 불러오는 중이에요…</div>';
+      var st = (HM.lb && HM.lb.state) || 'idle';
+      if (st === 'loading') html = '<div class="rk-empty">순위표를 불러오는 중이에요…</div>';
+      else if (res.hidden) html = '<div class="rk-empty">순위표 공개가 꺼져 있어요 · 공개를 켜면 내 기록이 여기에 올라와요</div>';
+      else if (!(window.Online && window.Online.O && window.Online.O.user)) html = '<div class="rk-empty">아직 순위표에 올라온 기록이 없어요 · 로그인하면 친구 기록과 함께 보여요</div>';
+      else html = '<div class="rk-empty">아직 공개된 기록이 없어요 · 친구가 순위표를 공개하면 여기에 나타나요</div>';
     } else {
       html = top.map(rkRowHtml).join('');
     }
     body.innerHTML = html;
     var foot = $('rkFoot');
     if (foot) {
-      if (res.source === 'public') foot.textContent = '접속 중인 플레이어 기록 · 20초마다 갱신';
-      else if (HM.lb && HM.lb.state === 'denied') foot.textContent = '전체 순위는 Firestore 규칙을 게시하면 켜져요 · 지금은 연습 라이벌과 함께 보여요';
-      else if (!(window.Online && window.Online.O && window.Online.O.user)) foot.textContent = '로그인하면 친구들과 같은 순위표에서 겨룰 수 있어요 · 지금은 연습 라이벌';
-      else foot.textContent = '연습 라이벌과 함께 보여요 · 로그인 기록이 쌓이면 자동으로 바뀌어요';
+      if (res.source === 'public') foot.textContent = '접속 중인 실제 플레이어 기록 · 20초마다 갱신';
+      else if (HM.lb && HM.lb.state === 'denied') foot.textContent = '전체 순위는 Firestore 규칙을 게시하면 켜져요 · 지금은 내 기록만 보여요';
+      else if (!(window.Online && window.Online.O && window.Online.O.user)) foot.textContent = '로그인하면 친구들과 같은 순위표에서 겨룰 수 있어요 · 지금은 내 기록만 보여요';
+      else foot.textContent = '공개된 기록이 쌓이면 자동으로 채워져요 · 지금은 내 기록만 보여요';
     }
     var tabs = $('rkTabs');
     if (tabs) {
@@ -894,6 +898,73 @@
       '</div>';
   }
 
+  /* ---- 상자 오픈 연출 (흔들림 → 빛 모임 → 뚜껑 → 보상) ---- */
+  var unboxTimers = [], unboxRun = 0;
+  function stopUnbox() {
+    unboxTimers.forEach(function (t) { clearTimeout(t); });
+    unboxTimers = [];
+    unboxRun++;
+  }
+  function animBlocked() {
+    try {
+      if (document.body.classList.contains('no-anim')) return true;
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+  function unboxStageHtml(res) {
+    var tone = (res.box && res.box.tone) || 'common';
+    var name = (res.box && res.box.name) || '상자';
+    var sparks = '';
+    for (var i = 0; i < 14; i++) {
+      var a = (i * 26) + 'deg';
+      var d = (56 + (i % 5) * 15) + 'px';
+      sparks += '<span class="bs-spark" style="--a:' + a + ';--d:' + d + ';animation-delay:' + ((i % 4) * 35) + 'ms"></span>';
+    }
+    return '<div class="bo-stage ' + tone + '" id="boStage">' +
+        '<div class="bs-halo"></div><div class="bs-rays"></div>' +
+        '<div class="bs-chest">' +
+          '<div class="bs-glow"></div>' +
+          '<div class="bs-beam"></div>' +
+          '<div class="bs-lid"><i class="bs-lid-band"></i></div>' +
+          '<div class="bs-box"><i class="bs-band"></i><span class="bs-lock">✦</span></div>' +
+          '<div class="bs-flash"></div>' +
+        '</div>' +
+        '<div class="bs-sparks">' + sparks + '</div>' +
+        '<p class="bs-cap"><b>' + esc(name) + ' · ' + (res.count || 1) + '개</b><span id="bsCap">상자를 흔들어 여는 중…</span></p>' +
+      '</div>';
+  }
+  /* 연출을 재생했으면 true (끝나면 revealBox 가 결과를 채운다) */
+  function playUnbox(res) {
+    var host = $('boxOpen');
+    if (!host) return false;
+    stopUnbox();
+    if (animBlocked()) return false;
+    var run = unboxRun;
+    host.hidden = false;
+    host.innerHTML = unboxStageHtml(res);
+    var stage = $('boStage');
+    var cap = $('bsCap');
+    var at = function (ms, fn) {
+      unboxTimers.push(setTimeout(function () { if (run === unboxRun) fn(); }, ms));
+    };
+    at(20, function () {
+      if (stage) stage.classList.add('shake');
+      HM.sfx('unbox');
+    });
+    at(560, function () {
+      if (stage) stage.classList.add('gather');
+      if (cap) cap.textContent = '빛이 모이고 있어요…';
+    });
+    at(980, function () {
+      if (stage) stage.classList.add('open');
+      if (cap) cap.textContent = '짠!';
+      HM.sfx(((res.box && res.box.tone) === 'legend') ? 'rare' : 'open');
+    });
+    at(1480, function () { revealBox(res); });
+    return true;
+  }
+
   function revealBox(res) {
     var host = $('boxOpen');
     if (!host) return;
@@ -940,12 +1011,12 @@
       var pb = t.closest('[data-prob]');
       if (pb) { boxProbOpen = !boxProbOpen; paintBox(); HM.sfx('click'); return; }
       var ok = t.closest('[data-bo-ok]');
-      if (ok) { var o = $('boxOpen'); if (o) { o.hidden = true; o.innerHTML = ''; } paintBox(); paintAssets(); paintRank(); paintPreview(); return; }
+      if (ok) { stopUnbox(); var o = $('boxOpen'); if (o) { o.hidden = true; o.innerHTML = ''; } paintBox(); paintAssets(); paintRank(); paintPreview(); return; }
       var bb = t.closest('[data-box]');
       if (bb) {
         var res = buyBox(bb.dataset.box, Number(bb.dataset.n) === 5 ? 5 : 1);
         if (res.err) { toast(res.err); HM.sfx('error'); return; }
-        revealBox(res);
+        if (!playUnbox(res)) revealBox(res);
         paintAssets(); paintRank(); paintPreview();
         var g = $('boxGems'); if (g) g.textContent = '💎 ' + money(HM.gems());
         return;
@@ -954,7 +1025,7 @@
       if (fb) {
         var rf = HM.openFreeBox(fb.dataset.freebox);
         if (rf.err) { toast(rf.err); HM.sfx('error'); paintBox(); return; }
-        revealBox(rf);
+        if (!playUnbox(rf)) revealBox(rf);
         paintBox(); paintAssets(); paintRank(); paintPreview(); renderFreeBoxBadges();
         return;
       }
@@ -964,6 +1035,7 @@
     buildModals();
     boxProbOpen = false;
     paintBox();
+    stopUnbox();
     var o = $('boxOpen'); if (o) { o.hidden = true; o.innerHTML = ''; }
     openModal('boxModal');
     if (boxId) {
@@ -1342,7 +1414,6 @@
         '<div class="uf-row"><span>전체 순위</span><b>' + (rankAll || '—') + '위</b></div>' +
         '<div class="uf-row"><span>보석</span><b>💎 ' + money(row.gems) + '</b></div>' +
       '</div>' +
-      (row.rival ? '<p class="cos-hint">연습 라이벌이에요 — 로그인한 친구가 순위표에 기록되면 실제 기록으로 바뀝니다.</p>' : '') +
       '<div class="uf-btns"><button type="button" data-uf-friend="' + esc(row.name) + '">👥 친구 추가</button>' +
       '<button type="button" data-uf-close="1">닫기</button></div>';
     openModal('userModal');
