@@ -1644,19 +1644,26 @@ button.pill:hover{background:rgba(255,255,255,.08); color:#eef6f0}
    지갑 · 통장 (자산 카드) — 통장 입출금
    ============================================================ */
 .chips-card{min-height:0}
-.cc-split{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px}
+/* 지갑 · 통장 — 위아래 배치 (큰 숫자도 서로 겹치지 않게) */
+.cc-split{display:flex; flex-direction:column; gap:7px; margin-top:10px}
 .cc-half{
   display:flex; flex-direction:column; gap:2px; min-width:0;
-  padding:8px 10px 9px; border-radius:13px;
+  padding:9px 12px 10px; border-radius:13px;
   background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.075);
 }
 .cc-half.bank{background:rgba(84,124,196,.13); border-color:rgba(137,175,246,.32)}
-.cc-half-lbl{font-size:10px; font-weight:800; color:#a9c0b2; display:flex; align-items:center; gap:4px; letter-spacing:-.1px}
+.cc-half-lbl{font-size:10px; font-weight:800; color:#a9c0b2; display:flex; align-items:center; gap:4px; letter-spacing:-.1px; min-width:0}
 .cc-half.bank .cc-half-lbl{color:#bcd2ff}
 .cc-half-lbl i{font-style:normal; font-size:8.5px; font-weight:700; color:#7e9488}
-.cc-split .cc-amount{margin-top:2px}
-.cc-split .cc-amount b{font-size:clamp(20px,2.5vw,29px); letter-spacing:-1px}
+.cc-split .cc-amount{margin-top:1px; align-items:baseline; gap:6px; min-width:0}
+.cc-split .cc-amount b{
+  font-size:clamp(21px,2.5vw,29px); line-height:1.12; letter-spacing:-1px;
+  overflow:visible; text-overflow:clip; white-space:nowrap;
+}
 .cc-split .cc-amount span{font-size:10.5px}
+/* 7~9자리 큰 금액: 조금 작게 줄여 한 줄에 시원하게 */
+.cc-split .cc-amount b.long{font-size:clamp(17px,2vw,23px); letter-spacing:-1.4px}
+.cc-split .cc-amount b.xlong{font-size:clamp(14.5px,1.7vw,19px); letter-spacing:-1.6px}
 .cc-bank{margin-top:9px; display:flex; flex-direction:column; gap:6px}
 .cc-bank-row{display:flex; align-items:center; gap:6px}
 .cc-bank-input{
@@ -1856,3 +1863,88 @@ body.running-out .center .pot-pill{animation:potBreathe 2s ease-in-out infinite}
 }
 .lrow .ljoin.mid{background:linear-gradient(180deg,#9fd0ff,#5fa3e0); color:#08202f}
 .lrow .ljoin.mid:hover{background:#c3e2ff}
+
+/* ============================================================
+   상단 채팅 버튼 (분석 버튼 대신) · 안 읽은 알림 점
+   ============================================================ */
+.tool{position:relative}
+.tool-dot{
+  position:absolute; top:-3px; right:-2px; min-width:14px; height:14px; padding:0 3px;
+  border-radius:999px; font-style:normal; font-size:8.5px; font-weight:900; line-height:14px; text-align:center;
+  color:#fff; background:#e0604c; border:1px solid rgba(255,255,255,.4);
+  box-shadow:0 1px 5px rgba(0,0,0,.45);
+}
+.tool-dot[hidden]{display:none}
+
+/* ============================================================
+   관전자 컨트롤 바 (파산 → 관전 모드)
+   ============================================================ */
+.spec-bar{
+  display:flex; flex-direction:column; gap:6px;
+  padding:9px 10px; border-radius:14px;
+  background:linear-gradient(180deg, rgba(30,44,62,.92), rgba(14,24,36,.95));
+  border:1px solid rgba(137,175,246,.34);
+  box-shadow:0 10px 24px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.05);
+}
+.spec-bar[hidden]{display:none}
+.spec-head{display:flex; align-items:center; gap:7px; min-width:0}
+.spec-tag{
+  flex:0 0 auto; display:inline-flex; align-items:center; gap:4px;
+  font-size:10.5px; font-weight:900; color:#dbe9ff; letter-spacing:-.2px;
+  background:rgba(137,175,246,.16); border:1px solid rgba(137,175,246,.42);
+  border-radius:999px; padding:3px 8px;
+}
+.spec-tag i{font-style:normal; font-size:9px; font-weight:800; color:#ffd3c4; background:rgba(224,96,76,.24); border-radius:999px; padding:1px 5px}
+.spec-note{flex:1 1 auto; min-width:0; font-size:10px; color:#a9bdcf; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.spec-note.good{color:#9ff0c2}
+.spec-bank{flex:0 0 auto; font-size:10px; font-weight:800; color:#c9dcf6; font-variant-numeric:tabular-nums}
+.spec-bank b{font-size:12px; color:#fff; margin-left:2px}
+.spec-cash{display:flex; align-items:center; gap:5px}
+.spec-cash[hidden]{display:none}
+.spec-input{
+  flex:1 1 auto; min-width:0; height:34px; padding:0 10px; border-radius:10px;
+  background:rgba(0,0,0,.36); border:1px solid rgba(255,255,255,.14); color:#f3f7f4;
+  font-size:12.5px; font-weight:700; font-variant-numeric:tabular-nums; text-align:right;
+}
+.spec-input::placeholder{color:#7b8fa4; font-weight:600; text-align:left}
+.spec-input:focus{outline:none; border-color:rgba(239,203,131,.65); box-shadow:0 0 0 2px rgba(239,203,131,.16)}
+.spec-pct{display:flex; gap:3px; flex:0 0 auto}
+.spec-pct button{
+  height:34px; padding:0 7px; border-radius:9px; font-size:10px; font-weight:800;
+  background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); color:#cfe0d6;
+}
+.spec-pct button:hover{background:rgba(239,203,131,.16); color:#ffe9b8}
+.spec-out{
+  flex:0 0 auto; height:34px; padding:0 11px; border-radius:10px; font-size:11.5px; font-weight:900; letter-spacing:-.2px;
+  color:#f0fff7; background:linear-gradient(180deg,#3f9a6d,#256b4a); border:1px solid rgba(160,240,200,.45);
+}
+.spec-out:active{transform:scale(.97)}
+.spec-out[disabled]{opacity:.45; filter:grayscale(.5)}
+.spec-alt{display:flex; gap:5px}
+.spec-alt[hidden]{display:none}
+.spec-alt button{
+  flex:1 1 0; min-width:0; height:32px; border-radius:9px; font-size:10.5px; font-weight:800;
+  background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12); color:#dfe9e2;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.spec-alt button:hover{background:rgba(239,203,131,.14); color:#ffe9b8}
+/* 관전 중: 베팅·액션 UI와 내 패 도우미는 감춘다 */
+.actions.spectate .raise-box,
+.actions.spectate .main-row,
+.actions.spectate .turn-chip,
+.actions.spectate .turn-progress{display:none}
+body.spectating .helper{display:none}
+
+/* 좌석: 파산 · 관전 표시 (폴드처럼 흐려지지 않게) */
+.seat.busted{opacity:1; filter:none; z-index:4}
+.seat.busted .plate{background:rgba(26,34,48,.94); border-color:rgba(150,175,215,.42)}
+.seat.busted .hole{opacity:0; pointer-events:none}
+.seat.busted .avatar{background:linear-gradient(160deg,#46536e,#222c3c); color:#c9d8ec; border-color:rgba(160,190,230,.35)}
+.seat.busted .ch{color:#a8bed6}
+.seat .badge[data-act="out"]{
+  color:#dbe9ff; background:rgba(70,96,132,.92); border-color:rgba(160,190,230,.55);
+}
+.seat .handtag.bust{
+  color:#101a26; background:linear-gradient(160deg,#cdd9e8,#93a6c0);
+  border-color:#5f7590; box-shadow:0 2px 9px rgba(0,0,0,.45);
+}

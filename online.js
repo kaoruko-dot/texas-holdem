@@ -51,6 +51,7 @@
     backend: null, uid: null,
     roomId: null, room: null, isHost: false, myRoomSeat: -1, mySeat: -1, order: null,
     unsubRoom: null, unsubHand: null, myCards: null, myCardsHand: -1,
+    spectateCards: null,      // 파산 관전 중: 방장이 내 문서에만 담아 준 다른 좌석 홀카드
     phase: 'none',            // none | lobby | waiting | playing
     error: '', rulesNeeded: false, busy: false,
     engine: null, loopToken: 0, waitingSeat: null, lastPending: '', turnTimer: null, turnDeadline: null,
@@ -809,6 +810,9 @@
         netOk();
         O.myCards = h.cards || [];
         O.myCardsHand = h.handNo;
+        // 파산 관전 중: 방장이 내 문서에만 담아 준 다른 좌석 홀카드
+        O.spectateCards = (h.spectate && (!h.spectate.handNo || h.spectate.handNo === h.handNo))
+          ? (h.spectate.cards || null) : null;
         if (O.phase === 'playing' && !O.isHost) renderGuest();
       }, function (err) {
         if (permDenied(err)) { O.rulesNeeded = true; paintOnline(); }
@@ -834,7 +838,7 @@
     if (O.unsubRoom) { try { O.unsubRoom(); } catch (e) { /* ignore */ } O.unsubRoom = null; }
     if (O.unsubHand) { try { O.unsubHand(); } catch (e) { /* ignore */ } O.unsubHand = null; }
     O.room = null; O.roomId = null; O.phase = 'none'; O.isHost = false; O.myRoomSeat = -1; O.mySeat = -1;
-    O.engine = null; O.myCards = null; O.error = '';
+    O.engine = null; O.myCards = null; O.error = ''; O.spectateCards = null;
     $('roomBar').hidden = true;
     try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ }
     if (id && uid && O.backend && !silent) {
@@ -848,6 +852,27 @@
       if (!App.S.table || App.S.table.phase === 'idle') App.openSettings('게임 설정');
     }
     paintOnline();
+  }
+
+  /* 파산한 참가자: 통장에서 꺼낸 칩으로 '다음 핸드부터 다시 앉기' 요청
+   *  방 문서 seats[].rejoinChips 에 내 요청만 적고, 방장이 다음 핸드 시작 때 엔진 좌석에 앉힌 뒤 지운다. */
+  function requestRejoin(amount) {
+    amount = Math.max(0, Math.floor(Number(amount) || 0));
+    if (!O.roomId || !O.uid || !O.room) return Promise.resolve(false);
+    if (O.isHost) return Promise.resolve('host');      // 방장은 자기 엔진 좌석에 바로 앉힌다
+    if (!(amount > 0)) return Promise.resolve(false);
+    return commitRoom(function (data) {
+      if (!data || !Array.isArray(data.seats)) return null;
+      var hit = false;
+      var seats = data.seats.map(function (s) {
+        if (!s || s.uid !== O.uid) return s;
+        hit = true;
+        var out = Object.assign({}, s);
+        out.rejoinChips = amount;
+        return out;
+      });
+      return hit ? { seats: seats, updatedAt: Date.now() } : null;
+    }, '다시 참여 요청');
   }
 
   function onRoom(room) {
@@ -1011,12 +1036,25 @@
     if (!st || !room) return [];
     var roomSeats = (room.seats || []).filter(function (s) { return s && !s.left; });
     var byUid = {};
+    var rejoined = [];
     st.seats.forEach(function (s) { if (s.uid) byUid[s.uid] = s; });
     var added = [];
     roomSeats.forEach(function (rs) {
       if (!rs.uid) return;                       // AI 좌석은 방장이 직접 추가한다
       var exist = byUid[rs.uid];
-      if (exist) { exist.name = rs.name || exist.name; return; }
+      if (exist) {
+        exist.name = rs.name || exist.name;
+        // 파산해서 관전 중인 사람이 통장에서 칩을 꺼내 다시 앉겠다고 했으면 이번 핸드부터 합류
+        var rj = Math.max(0, Math.floor(Number(rs.rejoinChips || 0)));
+        if (rj > 0 && (exist.chips || 0) <= 0) {
+          exist.chips = rj;
+          exist.out = false; exist.allIn = false; exist.folded = false; exist.acted = false;
+          exist.cards = []; exist.lastAction = null; exist.foldAt = null; exist.mayRaise = true;
+          rs.rejoinChips = 0;                 // 소비 — publishSeatChips 가 방 문서에서도 지운다
+          rejoined.push(rs.name || exist.name);
+        }
+        return;
+      }
       var chips = Math.max(0, Math.floor(Number(rs.chips || room.stack || 0)));
       var slot = st.seats.filter(function (s) { return s.left && !s.uid; })[0] || null;
       if (slot) {
@@ -1041,8 +1079,10 @@
       O.order.push(rs.seat);
       added.push(rs.name || '새 플레이어');
     });
+    syncRoomSeatsIntoEngine.rejoined = rejoined;
     return added;
   }
+  syncRoomSeatsIntoEngine.rejoined = [];
 
   // 방 문서의 좌석 칩을 엔진과 맞춘다 (로비 표시·재입장 시 정확한 잔고)
   function publishSeatChips() {
@@ -1055,6 +1095,8 @@
         if (e) out.chips = Math.max(0, Math.floor(e.chips || 0));
         if ('waitingNextHand' in out) delete out.waitingNextHand;
       }
+      // 아직 처리되지 않은 '다음 핸드부터 다시 앉기' 요청은 지우지 않는다
+      if (!(Number(out.rejoinChips) > 0)) delete out.rejoinChips;
       return out;
     });
     commitFields({ seats: list, updatedAt: Date.now() }, '좌석 칩 저장');
@@ -1068,14 +1110,26 @@
     O.resultPendingAt = 0;
     O.stallKey = '';
     O.lastPending = '';
-    // 중도 입장한 사람은 다음 핸드부터 합류
+    // 중도 입장한 사람은 다음 핸드부터 합류 / 파산 후 통장에서 꺼낸 사람은 이번 핸드부터 다시 앉는다
     var joined = [];
+    syncRoomSeatsIntoEngine.rejoined = [];
     try { joined = syncRoomSeatsIntoEngine(); } catch (e) { joined = []; }
+    var rejoined = syncRoomSeatsIntoEngine.rejoined || [];
     if (joined.length) {
       O.joinedMidHand = false;
       App.setMySeat(O.mySeat);
       toast(joined.join('·') + '님이 이번 핸드부터 참가해요');
     }
+    if (rejoined.length) {
+      App.setMySeat(O.mySeat);
+      if (rejoined.indexOf(nick()) >= 0 || (myRoomSeatObj() && rejoined.indexOf(myRoomSeatObj().name) >= 0)) {
+        toast('통장에서 꺼낸 칩으로 이번 핸드부터 다시 참여해요');
+      } else {
+        toast(rejoined.join('·') + '님이 통장에서 칩을 꺼내 다시 참여해요');
+      }
+    }
+    // 방장이 직접 파산했을 때 — 통장에서 꺼낸 칩을 엔진 좌석에 앉힌다
+    try { if (window.HoldemApp && window.HoldemApp.applyRejoin) window.HoldemApp.applyRejoin(st); } catch (e) { /* ignore */ }
     // 칩이 0인 AI 좌석만 리바이 — 사람은 파산한 채로 두고 자동 리필하지 않는다
     st.seats.forEach(function (s, i) {
       if ((s.chips || 0) <= 0 && s.isBot) { s.chips = O.room.stack; s.rebought = true; }
@@ -1098,12 +1152,20 @@
 
   function writeHands() {
     var st = O.engine;
+    // 관전(파산) 좌석에게만 보여 줄 다른 좌석 홀카드 — 본인 문서에만 담긴다(hands/{uid} 는 본인만 읽기)
+    var everyone = {};
+    st.seats.forEach(function (s, i) {
+      if (s.cards && s.cards.length) everyone[i] = s.cards.map(function (c) { return H.cardId(c); });
+    });
     st.seats.forEach(function (s, i) {
       if (!s.uid) return;
-      O.backend.set(roomPath() + '/hands/' + s.uid, {
+      var watching = !!(s.out || ((s.chips || 0) <= 0 && !(s.cards && s.cards.length)));
+      var payload = {
         cards: s.cards.map(function (c) { return H.cardId(c); }),
         handNo: st.handNo, seat: i, updatedAt: Date.now()
-      }).catch(function (err) { handleErr(err, '카드 배분'); });
+      };
+      if (watching) payload.spectate = { handNo: st.handNo, cards: everyone };
+      O.backend.set(roomPath() + '/hands/' + s.uid, payload).catch(function (err) { handleErr(err, '카드 배분'); });
     });
   }
 
@@ -1140,7 +1202,7 @@
         return {
           seat: i, uid: s.uid || null, name: s.name, chips: s.chips, bet: s.bet, totalBet: s.totalBet,
           folded: s.folded, allIn: s.allIn, lastAction: s.lastAction, mayRaise: s.mayRaise,
-          revealed: s.revealed, winAmount: s.winAmount, left: !!s.left,
+          revealed: s.revealed, winAmount: s.winAmount, left: !!s.left, out: !!s.out,
           foldAt: s.foldAt || null,
           handName: s.handName || null,
           cards: s.revealed ? s.cards.map(function (c) { return H.cardId(c); }) : null
@@ -1544,11 +1606,12 @@
       var cards = [];
       if (k === mySeat) cards = (O.myCards || []).map(parseCard);
       else if (s.cards) cards = s.cards.map(parseCard);
+      else if (O.spectateCards && O.spectateCards[k]) cards = O.spectateCards[k].map(parseCard);
       return {
         i: k, name: s.name, chips: s.chips, bet: s.bet, totalBet: s.totalBet,
         folded: s.folded, allIn: s.allIn, lastAction: s.lastAction, mayRaise: s.mayRaise !== false,
         revealed: s.revealed, winAmount: s.winAmount || 0, handName: s.handName || null,
-        isHuman: true, cards: cards, hand: null, left: !!s.left, foldAt: s.foldAt || null
+        isHuman: true, cards: cards, hand: null, left: !!s.left, out: !!s.out, foldAt: s.foldAt || null
       };
     });
     if (waiting) {
@@ -2287,6 +2350,7 @@
       createRoom: createRoom, joinRoom: joinRoom, leaveRoom: leaveRoom,
       startGame: startGame, paint: paintOnline, rules: RULES_TEXT,
       openLobby: openLobby, joinByCode: joinByCode, refill: refill, copyInvite: copyInvite,
+      requestRejoin: requestRejoin,
       isMock: MOCK,
       findNearby: findNearby, hideNearby: hideNearby, nearbyList: nearbyList, nearbyRowsHtml: nearbyRowsHtml,
       nearbyRadiusKm: NEARBY_RADIUS_KM, requestPosition: requestPosition,

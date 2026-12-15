@@ -64,6 +64,8 @@
     runoutGap: 0,         // 테스트용 간격 오버라이드 (0 = 2000ms)
     prevHand: null,       // 직전 핸드 결과 { handNo, reason, rows: [...] }
     panelTab: 'analysis', // 오른쪽 패널: analysis | chat
+    rejoinChips: 0,       // 관전 중 통장에서 꺼내 다음 핸드부터 다시 앉을 칩
+    spectate: false,      // 지금 관전자 모드인지 (파산)
     chat: [],             // 싱글 모드 로컬 채팅
     chatSeq: 0,
     chatSeenAt: 0,        // 마지막으로 채팅 탭을 보던 시각 (안 읽은 메시지 계산)
@@ -883,6 +885,14 @@
     // 내 칩
     $('myChips').innerHTML = '<span>내 칩</span><b>' + money(st.seats[mySeatIdx()].chips) + '</b>';
 
+    // 파산 → 관전자 모드 (내 좌석은 카드를 받지 않고, 상대 패가 앞면으로 보인다)
+    S.spectate = isSpectating();
+    if (((st.seats[mySeatIdx()] || {}).chips || 0) > 0) {
+      spectateTold = false;                 // 다시 앉았으니 다음 파산 때 한 번 더 안내
+      if (S.rejoinChips > 0) S.rejoinChips = 0;   // 대기 중이던 재참여는 이미 반영됨
+    }
+    paintSpectatorBar();
+
     // 팟/보드
     $('potVal').textContent = money(H.potOf(st));
     var phaseNames = { idle: '대기', preflop: '프리플랍', flop: '플랍', turn: '턴', river: '리버', showdown: '쇼다운', handover: '핸드 종료' };
@@ -966,6 +976,7 @@
       var isTurn = st.toAct === i && st.phase !== 'showdown' && st.phase !== 'handover';
       var seqLive = seq.active;                       // 순차 공개가 진행 중인가
       var waiting = !!seat.sittingOut && !seat.folded;
+      var isOut = !!seat.out || (i === mySeatIdx() && S.spectate);   // 칩이 없어 이번 판을 관전 중
       ref.el.classList.toggle('active', isTurn);
       ref.el.classList.toggle('folded', !!seat.folded);
       ref.el.classList.toggle('waiting', waiting);
@@ -977,6 +988,7 @@
       else if (ref.el.dataset.spot) delete ref.el.dataset.spot;
       ref.el.classList.toggle('is-dealer', st.button === i && st.handNo > 0);
       ref.el.classList.toggle('left', !!seat.left);
+      ref.el.classList.toggle('busted', isOut);
       ref.ch.textContent = money(seat.chips);
 
       // 턴 타이머 바
@@ -993,7 +1005,9 @@
         ref.wait.classList.remove('show');
       }
 
-      var showFace = i === mySeatIdx() || (seat.revealed && seqShowFace(i));
+      var showFace = i === mySeatIdx()
+        ? (!isOut && !!(seat.cards && seat.cards.length))
+        : ((seat.revealed && seqShowFace(i)) || S.spectate);
       var seenKey = i + '|' + st.handNo;
       var myStrong = (i === mySeatIdx() && strong) ? strong : null;
       var holeSig = st.handNo + '|' + seat.cards.map(function (c) { return showFace ? H.cardId(c) : 'x'; }).join('') + '|' + (showFace ? 'f' : 'b') + '|' + (best && i === mySeatIdx() ? best.hand.cat : '') + '|' + (myStrong ? myStrong.tier + (strongOnBoard ? 'b' : 'h') : 0);
@@ -1030,9 +1044,10 @@
       }
       var badgeMap = { fold: '폴드', check: '체크', call: '콜', bet: '벳', raise: '레이즈', allin: '올인' };
       // 폴드한 좌석도 무슨 행동을 했는지 배지로 보여 준다 (흐려진 좌석 + '폴드' 배지)
-      var btxt = badgeMap[seat.lastAction] || '';
+      var btxt = isOut ? '관전' : (badgeMap[seat.lastAction] || '');
       ref.badge.textContent = btxt;
-      if (btxt && seat.lastAction) ref.badge.dataset.act = seat.lastAction;
+      if (isOut) ref.badge.dataset.act = 'out';
+      else if (btxt && seat.lastAction) ref.badge.dataset.act = seat.lastAction;
       else if (ref.badge.dataset.act) delete ref.badge.dataset.act;
       ref.badge.classList.toggle('show', !!btxt && !(st.phase === 'showdown' || st.phase === 'handover'));
       ref.bet.textContent = '🪙 ' + money(seat.bet);
@@ -1045,11 +1060,12 @@
         combo = combos[i] || '';
       }
       if (ref.handtag) {
-        var tagTxt = waiting ? '다음 핸드부터' : combo;
+        var tagTxt = isOut ? '관전 중' : (waiting ? '다음 핸드부터' : combo);
         if (ref.handtag.textContent !== tagTxt) ref.handtag.textContent = tagTxt;
         ref.handtag.classList.toggle('long-name', (tagTxt || '').length >= 9);
         ref.handtag.classList.toggle('xlong', (tagTxt || '').length >= 13);
         ref.handtag.classList.toggle('waiting-tag', waiting);
+        ref.handtag.classList.toggle('bust', isOut);
         ref.handtag.classList.toggle('show', !!tagTxt);
       }
       ref.el.classList.toggle('revealed', !!combo);
@@ -1599,14 +1615,16 @@
       box.innerHTML = html;
       if (stick || force) box.scrollTop = box.scrollHeight;
     }
-    // 안 읽은 메시지 점
+    // 안 읽은 메시지 점 (패널 탭 + 상단 채팅 버튼)
     var dot = $('chatDot');
+    var topDot = $('topChatDot');
     var n = (S.panelTab === 'chat' && analysisVisible()) ? 0 : chatUnreadCount();
-    if (dot) {
-      dot.hidden = n <= 0;
-      var label = n > 9 ? '9+' : String(n);
-      if (dot.textContent !== label) dot.textContent = label;
-    }
+    var label = n > 9 ? '9+' : String(n);
+    [dot, topDot].forEach(function (d) {
+      if (!d) return;
+      d.hidden = n <= 0;
+      if (d.textContent !== label) d.textContent = label;
+    });
   }
 
   function setPanelTab(tab) {
@@ -1634,15 +1652,33 @@
   }
 
   function openAnalysis() {
-    if (isWide()) return;
+    if (isWide()) {                       // 데스크톱: 오른쪽 패널은 늘 보이므로 탭만 패 분석으로
+      document.body.classList.remove('an-hidden');
+      setPanelTab('analysis');
+      positionSeats();
+      return;
+    }
     renderAnalysis();
-    setPanelTab(S.panelTab);
+    setPanelTab('analysis');
     S.anOpen = true;
     $('analysis').classList.add('open');
     var bd = $('anBackdrop');
     if (bd) bd.hidden = false;
-    var btn = $('btnAnalysis');
-    if (btn) btn.setAttribute('aria-pressed', 'true');
+  }
+
+  // 상단 💬 채팅 버튼 — 모바일은 채팅 시트를 바로, 데스크톱은 오른쪽 패널을 채팅 탭으로
+  function openChatPanel() {
+    document.body.classList.remove('an-hidden');
+    setPanelTab('chat');
+    if (isWide()) {
+      positionSeats();
+      setTimeout(function () { var el = $('chatInput'); if (el) { try { el.focus(); } catch (e) { /* ignore */ } } }, 40);
+      return;
+    }
+    S.anOpen = true;
+    $('analysis').classList.add('open');
+    var bd = $('anBackdrop');
+    if (bd) bd.hidden = false;
   }
 
   function closeAnalysis() {
@@ -1650,7 +1686,7 @@
     $('analysis').classList.remove('open');
     var bd = $('anBackdrop');
     if (bd) bd.hidden = true;
-    var btn = $('btnAnalysis');
+    var btn = $('btnChat');
     if (btn) btn.setAttribute('aria-pressed', 'false');
   }
 
@@ -2135,9 +2171,19 @@
     setText('homeRecordText', rec.hands ? '전적 ' + Math.round((rec.wins / rec.hands) * 100) + '%' : '전적 —');
     var bal = myChipBalance();
     setText('chipsValue', money(bal));
+    var cv = $('chipsValue');
+    if (cv) {
+      cv.classList.toggle('long', String(money(bal)).length >= 7);
+      cv.classList.toggle('xlong', String(money(bal)).length >= 9);
+    }
     setText('chipsTag', u ? '계정' : '연습');
     var bank = bankChips();
     setText('bankValue', money(bank));
+    var bv2 = $('bankValue');
+    if (bv2) {
+      bv2.classList.toggle('long', String(money(bank)).length >= 7);
+      bv2.classList.toggle('xlong', String(money(bank)).length >= 9);
+    }
     setText('chipsRecord', rec.wins + '승 ' + Math.max(0, rec.hands - rec.wins) + '패');
     setText('chipsManageText', bal <= 0 ? '칩 얻기' : (u ? '칩 관리' : '계정 연동'));
     var bd = $('bankDeposit'), bw = $('bankWithdraw');
@@ -2236,6 +2282,10 @@
     S.handBaseKey = ''; S.statsDoneKey = ''; S.walletApplied = 0; S.matchDone = false;
     S.prevHand = null;
     S.chat = [];
+    S.rejoinChips = 0;
+    S.spectate = false;
+    spectateTold = false;
+    paintSpectatorBar();
     var banner = $('turnBanner');
     if (banner) banner.hidden = true;
     var prog = $('turnProgress');
@@ -2274,6 +2324,14 @@
     var me = st.seats[mySeatIdx()];
     var myTurn = st.toAct === mySeatIdx() && st.phase !== 'showdown' && st.phase !== 'handover';
     var bFold = $('btnFold'), bCall = $('btnCall'), bRaise = $('btnRaise'), box = $('raiseBox');
+    if (isSpectating()) {                      // 관전 중: 베팅 버튼 대신 관전자 컨트롤 바
+      [bFold, bCall, bRaise].forEach(function (b) { b.disabled = true; });
+      bCall.classList.remove('check');
+      bCall.textContent = '체크 / 콜';
+      bRaise.textContent = '레이즈';
+      box.classList.add('off');
+      return;
+    }
     if (!myTurn) {
       [bFold, bCall, bRaise].forEach(function (b) { b.disabled = true; });
       bCall.classList.remove('check');
@@ -2417,6 +2475,117 @@
     renderActions();
   }
 
+  /* ---------------- 파산 → 관전자 모드 ---------------- */
+  // 칩을 모두 잃어 이번 핸드에 참가하지 못하는 상태인지 (올인으로 판에 남아 있는 것은 제외)
+  function meBustedNow() {
+    var st = S.table;
+    var me = mySeatObj();
+    if (!st || !me || !st.handNo) return false;
+    if (me.sittingOut) return false;                                      // 중도 입장 대기
+    if ((me.chips || 0) > 0) return false;
+    if (me.cards && me.cards.length && !me.folded) return false;          // 올인으로 판에 남아 있음
+    return true;
+  }
+
+  function isSpectating() {
+    if (S.matchDone || onHome()) return false;
+    return meBustedNow();
+  }
+
+  // 'waiting'(다음 핸드 대기) | 'cash'(통장에 칩 있음) | 'wallet'(지갑 칩으로 재참여 가능) | 'empty'
+  function specPhase() {
+    if (S.rejoinChips > 0) return 'waiting';
+    if (bankChips() > 0) return 'cash';
+    if (walletChips() > 0) return 'wallet';
+    return 'empty';
+  }
+
+  function spectateHint() {
+    var phase = specPhase();
+    if (phase === 'waiting') return { txt: '통장에서 ' + money(S.rejoinChips) + '칩을 꺼냈어요 · 다음 핸드부터 다시 참여합니다', good: true };
+    if (phase === 'empty') return { txt: '통장도 비었어요 · ⚡ 빠른 8인 대전이나 쿠폰으로 칩을 모아 보세요', good: false };
+    if (phase === 'wallet') return { txt: '지갑에 ' + money(walletChips()) + '칩이 있어요 · 다음 핸드부터 다시 참여할 수 있어요', good: false };
+    return { txt: '상대 패를 보면서 기다려요 · 통장에서 꺼내면 다음 핸드부터 다시 참여해요', good: false };
+  }
+
+  function paintSpectatorBar() {
+    var bar = $('specBar');
+    var act = $('actions');
+    var spec = isSpectating();
+    if (bar) bar.hidden = !spec;
+    if (act) act.classList.toggle('spectate', spec);
+    document.body.classList.toggle('spectating', spec);
+    if (!spec) return;
+    var phase = specPhase();
+    setText('specBank', money(bankChips()));
+    var note = $('specNote');
+    if (note) {
+      var hint = spectateHint();
+      if (note.textContent !== hint.txt) note.textContent = hint.txt;
+      note.classList.toggle('good', hint.good);
+    }
+    var cash = $('specCash'), alt = $('specAlt'), out = $('specWithdraw');
+    if (cash) {
+      cash.hidden = !(phase === 'cash' || phase === 'wallet');
+      cash.classList.toggle('nobank', phase === 'wallet');
+    }
+    if (alt) alt.hidden = phase !== 'empty';
+    if (out) {
+      out.disabled = phase === 'waiting';
+      var label = phase === 'wallet' ? '💵 지갑 칩으로 다시 참여' : '💵 통장에서 꺼내기';
+      if (out.textContent !== label) out.textContent = label;
+    }
+  }
+
+  // 다음 핸드부터 다시 앉기 — 통장에서 꺼낸 만큼을 테이블 스택으로 되돌린다
+  function requestRejoin(amount, fromWallet) {
+    amount = Math.max(0, Math.floor(Number(amount) || 0));
+    if (!amount) return false;
+    S.rejoinChips = amount;
+    if (S.mode === 'online' && window.Online && window.Online.requestRejoin) {
+      try { window.Online.requestRejoin(amount); } catch (e) { /* ignore */ }
+    }
+    toast((fromWallet ? '지갑에서 ' : '통장에서 ') + money(amount) + '칩을 꺼냈어요 · 다음 핸드부터 다시 참여합니다');
+    paintSpectatorBar();
+    return true;
+  }
+
+  // 관전 컨트롤 바의 꺼내기: 통장이 있으면 통장에서, 비었으면 지갑 칩으로
+  function spectateCashOut(amount) {
+    var bank = bankChips();
+    if (bank > 0) {
+      var res = bankMove('out', Math.min(amount || bank, bank));
+      if (!res.ok) { toast(res.msg); return false; }
+      paintHome();
+      return requestRejoin(res.amount, false);
+    }
+    if (walletChips() > 0) return requestRejoin(walletChips(), true);
+    toast('칩이 없어요 · ⚡ 빠른 8인 대전이나 쿠폰으로 칩을 모아 보세요');
+    return false;
+  }
+
+  // 새 핸드 시작 전에 대기 중인 재참여 칩을 내 좌석에 앉힌다 (지갑에서 한 번만 빠지도록 handBase보다 먼저)
+  function applyRejoin(st) {
+    st = st || S.table;
+    if (!st || !(S.rejoinChips > 0)) return 0;
+    if (S.matchDone) { S.rejoinChips = 0; return 0; }
+    var me = st.seats[mySeatIdx()];
+    if (!me) { S.rejoinChips = 0; return 0; }
+    var add = Math.floor(S.rejoinChips);
+    me.chips = (me.chips || 0) + add;
+    me.out = false; me.allIn = false; me.folded = false; me.acted = false;
+    me.mayRaise = true; me.cards = []; me.lastAction = null; me.foldAt = null;
+    S.rejoinChips = 0;
+    return add;
+  }
+
+  var spectateTold = false;
+  function spectateNotice() {
+    if (spectateTold) return;
+    spectateTold = true;
+    toast('파산했어요 · 관전 모드로 상대 패를 볼 수 있어요 · 통장에서 꺼내면 다음 핸드부터 다시 나가요');
+  }
+
   /* ---------------- 게임 흐름 ---------------- */
   // opts.quick = true 이면 ⚡ 빠른 8인 대전 (2,000칩 고정 시작 · 수익만 적립)
   function startGame(opts) {
@@ -2490,7 +2659,14 @@
         if (!s.isHuman && s.chips <= 0) s.chips = st.stack || S.stack;
       });
     }
-    if (st.seats[mySeatIdx()].chips <= 0) { openNeedChips(); return; }
+    // 관전 중 통장에서 꺼낸 칩이 있으면 이번 핸드부터 다시 앉는다
+    var rejoined = applyRejoin(st);
+    if (rejoined) {
+      toast('통장에서 꺼낸 ' + money(rejoined) + '칩으로 이번 핸드부터 다시 참여해요');
+      paintSpectatorBar();
+    }
+    // 파산해도 나가지 않고 관전자 모드 — 남은 플레이어끼리 계속 진행한다
+    if (st.seats[mySeatIdx()].chips <= 0) spectateNotice();
     H.newHand(st);
     S.inHand = true;
     S.prevCount = 0;
@@ -2503,13 +2679,14 @@
   // 이번 판의 매치 판수 — 빠른 대전은 설정이 '무제한'이어도 한 매치(기본 10판)로 친다
   function matchLimit() { return S.quick ? (S.quickHands || 10) : S.matchHands; }
 
-  // '' = 계속, 'hands' = 판수 완료, 'sweep' = 상대 전원 파산, 'bust' = 내 파산
+  // '' = 계속, 'hands' = 판수 완료, 'sweep' = 상대 전원 파산
+  //  (내 파산은 매치를 끝내지 않는다 — 관전자 모드로 남아 통장에서 꺼내 다시 참여할 수 있다)
   function matchEndReason(st) {
     if (!st || S.mode === 'online' || !(matchLimit() > 0)) return '';
     if (!st.handNo) return '';                     // 아직 첫 핸드 전
     if (st.handNo >= matchLimit()) return 'hands';
     var me = st.seats[mySeatIdx()];
-    if (me && (me.chips || 0) <= 0) return 'bust';
+    if (me && (me.chips || 0) <= 0) return '';      // 관전 중 — 남은 판을 계속 본다
     var alive = st.seats.filter(function (s, i) { return i !== mySeatIdx() && (s.chips || 0) > 0; });
     if (!alive.length) return 'sweep';
     return '';
@@ -2720,20 +2897,21 @@
     var sheet = $('resultModal').querySelector('.sheet');
     if (sheet) sheet.scrollTop = 0;              // 항상 승자·이유부터 보이게
     var nb = $('btnNextHand');
+    var broke = !!(st.seats[mySeatIdx()] && st.seats[mySeatIdx()].chips <= 0);
     if (nb) {
-      var broke = S.mode !== 'online' && st.seats[mySeatIdx()] && st.seats[mySeatIdx()].chips <= 0;
       var lastOfMatch = S.mode !== 'online' && matchLimit() > 0 && st.handNo >= matchLimit();
       nb.disabled = false;
       nb.textContent = lastOfMatch ? '최종 결과 보기'
-        : (broke && S.quick ? '파산 · 결과 보기' : (broke ? '칩 얻으러 가기' : '다음 핸드'));
+        : (broke ? '관전하며 다음 핸드' : '다음 핸드');
     }
     var hold = $('resultHold');
     if (hold) {
       hold.hidden = S.mode === 'online';
       hold.textContent = (matchLimit() > 0 && st.handNo >= matchLimit())
         ? '매치 마지막 판이에요 · 최종 결과를 확인해 보세요'
-        : (S.quick ? '빠른 대전 · 번 만큼만 내 잔고에 적립돼요'
-          : '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요');
+        : (broke ? '파산했어요 · 다음 핸드부터 관전 모드로 상대 패를 볼 수 있어요 ↕ 통장에서 꺼내면 다시 참여해요'
+          : (S.quick ? '빠른 대전 · 번 만큼만 내 잔고에 적립돼요'
+            : '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요'));
     }
   }
 
@@ -3308,6 +3486,64 @@
     if (bdBtn) bdBtn.addEventListener('click', function () { doBankMove('in'); });
     var bwBtn = $('bankWithdraw');
     if (bwBtn) bwBtn.addEventListener('click', function () { doBankMove('out'); });
+
+    /* ---- 관전자 컨트롤 바 (파산 → 관전 모드) ---- */
+    var specOut = $('specWithdraw');
+    if (specOut) {
+      specOut.addEventListener('click', function () {
+        var el = $('specAmount');
+        var want = Math.floor(Number(String((el && el.value) || '').replace(/[^0-9]/g, '')) || 0);
+        var bank = bankChips();
+        if (bank > 0 && want > 0 && want > bank) { toast('통장에는 ' + money(bank) + '칩까지 있어요'); return; }
+        spectateCashOut(bank > 0 ? (want || bank) : 0);
+        if (el) el.value = '';
+      });
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-spec-pct]'), function (b) {
+      b.addEventListener('click', function () {
+        var pct = Number(b.dataset.specPct) || 100;
+        var base = bankChips() > 0 ? bankChips() : walletChips();
+        var v = Math.floor((base * pct) / 100);
+        var el = $('specAmount');
+        if (el) el.value = v ? money(v) : '';
+        var note = $('specNote');
+        if (note) note.textContent = base > 0 ? ('통장 ' + money(base) + '칩의 ' + pct + '% = ' + money(v) + '칩') : '통장이 비어 있어요';
+      });
+    });
+    var specAmt = $('specAmount');
+    if (specAmt) {
+      specAmt.addEventListener('input', function () {
+        var v = String(specAmt.value || '').replace(/[^0-9]/g, '');
+        specAmt.value = v ? money(Number(v)) : '';
+      });
+      specAmt.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        if (specOut) specOut.click();
+      });
+    }
+    var specQuick = $('specQuick');
+    if (specQuick) specQuick.addEventListener('click', function () {
+      S.rejoinChips = 0;
+      closeModal('resultModal');
+      goQuickFromNeedChips();
+    });
+    var specCoupon = $('specCoupon');
+    if (specCoupon) specCoupon.addEventListener('click', function () {
+      S.rejoinChips = 0;
+      closeModal('resultModal');
+      if (inOnlineRoom() && window.Online) window.Online.leaveRoom(true);
+      clearTableForHome();
+      openHome();
+      openCoupons();
+    });
+    var specHomeBtn = $('specHome');
+    if (specHomeBtn) specHomeBtn.addEventListener('click', function () {
+      S.rejoinChips = 0;
+      closeModal('resultModal');
+      if (inOnlineRoom()) { openModal('leaveModal'); return; }
+      leaveToHome();
+    });
     var bAmt = $('bankAmount');
     if (bAmt) {
       bAmt.addEventListener('input', function () {
@@ -3415,14 +3651,13 @@
       if (window.Online) window.Online.joinByCode(e.target.value);
     });
 
-    // 패 분석 패널
-    $('btnAnalysis').addEventListener('click', function () {
-      if (onHome()) return;
-      if (isWide()) {
-        document.body.classList.toggle('an-hidden');
-        positionSeats();
-      } else if (S.anOpen) closeAnalysis();
-      else openAnalysis();
+    // 상단 💬 채팅 (예전 분석 버튼 자리) — 분석은 아래 '분석 자세히 ›'로
+    $('btnChat').addEventListener('click', function () {
+      if (onHome()) { openHome(); return; }
+      if (!isWide() && S.anOpen && S.panelTab === 'chat') { closeAnalysis(); return; }
+      openChatPanel();
+      var btn = $('btnChat');
+      if (btn) btn.setAttribute('aria-pressed', 'true');
     });
     // 패널 전환: 패 분석 ↔ 채팅
     var anTabs = $('anTabs');
@@ -3743,6 +3978,14 @@
       get runout() { return { hand: S.runoutHand, limit: S.boardLimit, gap: runoutGap(), visible: S.table ? communityVisible(S.table) : 0 }; },
       get panelTab() { return S.panelTab; },
       setPanelTab: setPanelTab,
+      openChatPanel: openChatPanel,
+      get spectate() {
+        return {
+          on: isSpectating(), phase: specPhase(), rejoin: S.rejoinChips || 0,
+          barVisible: !!(document.getElementById('specBar') && !document.getElementById('specBar').hidden)
+        };
+      },
+      spectateCashOut: spectateCashOut, requestRejoin: requestRejoin, applyRejoin: applyRejoin,
       sendChat: sendChat, chatMessages: chatMessages,
       get chat() { return chatMessages(); }
     };
@@ -3773,6 +4016,9 @@
       spotName: spotNameOf,
       spotDetail: spotDetailOf,
       mySeatIdx: mySeatIdx, isMyTurn: isMyTurn, setMode: setMode,
+      openAnalysis: openAnalysis, openChat: openChatPanel,
+      isSpectating: isSpectating, paintSpectatorBar: paintSpectatorBar,
+      spectateCashOut: spectateCashOut, requestRejoin: requestRejoin, applyRejoin: applyRejoin,
       walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet, applyPendingWallet: applyPendingWallet,
       useCoupon: useCoupon, openCoupons: openCoupons,
       settleLeave: function () {

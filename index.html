@@ -34,7 +34,7 @@
         <button type="button" data-mode="single" class="on" role="tab" aria-selected="true">싱글</button>
         <button type="button" data-mode="online" role="tab" aria-selected="false">온라인</button>
       </div>
-      <button class="tool an-toggle" id="btnAnalysis" type="button" aria-pressed="false"><i>📊</i>분석</button>
+      <button class="tool an-toggle" id="btnChat" type="button" aria-pressed="false" aria-label="채팅 열기"><i>💬</i>채팅<i class="tool-dot" id="topChatDot" hidden>0</i></button>
       <button class="tool" id="btnGuide" type="button"><i>📖</i>가이드</button>
       <button class="tool" id="btnRanks" type="button"><i>🏆</i>족보</button>
       <button class="tool toggle on" id="btnHelper" type="button" aria-pressed="true"><i>💡</i>도우미</button>
@@ -128,6 +128,29 @@
       <button class="act fold" id="btnFold" type="button">폴드</button>
       <button class="act call" id="btnCall" type="button">체크</button>
       <button class="act raise" id="btnRaise" type="button">레이즈</button>
+    </div>
+    <!-- ===== 관전자 컨트롤 바 (파산 → 관전 모드) ===== -->
+    <div class="spec-bar" id="specBar" hidden aria-live="polite">
+      <div class="spec-head">
+        <span class="spec-tag">👁 관전 중 <i>파산</i></span>
+        <span class="spec-note" id="specNote">상대 패를 보면서 다음 핸드를 기다려요</span>
+        <span class="spec-bank">🏦 통장 <b id="specBank">0</b></span>
+      </div>
+      <div class="spec-cash" id="specCash">
+        <input class="spec-input" id="specAmount" type="text" inputmode="numeric" maxlength="9"
+               placeholder="꺼낼 금액" aria-label="통장에서 꺼낼 금액" autocomplete="off">
+        <div class="spec-pct" role="group" aria-label="금액 비율">
+          <button type="button" data-spec-pct="25">25%</button>
+          <button type="button" data-spec-pct="50">50%</button>
+          <button type="button" data-spec-pct="100">전액</button>
+        </div>
+        <button class="spec-out" id="specWithdraw" type="button">💵 통장에서 꺼내기</button>
+      </div>
+      <div class="spec-alt" id="specAlt" hidden>
+        <button type="button" id="specQuick">⚡ 빠른 8인 대전</button>
+        <button type="button" id="specCoupon">🎟 쿠폰 입력</button>
+        <button type="button" id="specHome">🏠 홈으로</button>
+      </div>
     </div>
   </footer>
 </div>

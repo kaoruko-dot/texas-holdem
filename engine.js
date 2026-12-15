@@ -706,9 +706,13 @@
     st.deck = shuffle(createDeck());
     st.needsAdvance = false;
     st.seats.forEach(function (s) {
+      var out = (s.chips || 0) <= 0;          // 칩이 없는 좌석 = 이번 핸드 미참가(관전)
       s.bet = 0; s.totalBet = 0; s.cards = []; s.folded = false;
-      s.allIn = s.chips <= 0; s.acted = false; s.mayRaise = true;
+      s.out = out;
+      s.allIn = out; s.acted = out; s.mayRaise = !out;
       s.lastAction = null; s.revealed = false; s.winAmount = 0; s.foldAt = null;
+      // 관전 좌석은 엔진 판정에서 빠져야 한다 (폴드 처리 + out 표시로 화면에서 구분)
+      if (out) { s.folded = true; s.lastAction = 'out'; }
     });
     // 딜러 버튼: 칩이 있는 다음 좌석으로
     var n = st.seats.length, guard = 0;
@@ -738,6 +742,7 @@
 
   function postBlind(st, i, amount) {
     var s = st.seats[i];
+    if (!s || s.out) return;                 // 관전(파산) 좌석은 블라인드도 내지 않는다
     var pay = Math.min(amount, s.chips);
     s.chips -= pay; s.bet += pay; s.totalBet += pay;
     if (s.chips === 0) { s.allIn = true; }
