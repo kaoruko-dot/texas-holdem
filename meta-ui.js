@@ -104,6 +104,12 @@
     }
     var gm = $('homeGems'); if (gm) gm.textContent = '💎 ' + money(HM.gems());
     var gm2 = $('ccGems'); if (gm2) gm2.innerHTML = '💎 <b>' + money(HM.gems()) + '</b>';
+    var sp = $('homeStreak');
+    if (sp) {
+      var stv = HM.streak();
+      sp.hidden = stv < 2;
+      sp.innerHTML = '🔥 <b>' + stv + '</b>연승';
+    }
     var snd = $('homeSound'); if (snd) snd.textContent = HM.soundOn() ? '🔊' : '🔇';
     var snd2 = $('topSound'); if (snd2) snd2.textContent = HM.soundOn() ? '🔊' : '🔇';
 
@@ -111,7 +117,7 @@
     var tp = $('topProfile');
     if (tp) {
       tp.innerHTML = avaHtml(d, 'sm') + '<b>' + esc(on ? nick : '게스트') + '</b>' +
-        (t ? '<i class="tp-title">' + esc(t) + '</i>' : '') + '<i class="tp-cos">꾸미기</i>';
+        (t ? '<i class="tp-title">' + esc(t) + '</i>' : '') + streakBadge(HM.streak(), 'sm') + '<i class="tp-cos">꾸미기</i>';
       tp.hidden = false;
     }
 
@@ -164,8 +170,8 @@
       var pr = HM.achProgress();
       ab.innerHTML = '<span>🏅 업적</span><b>' + pr.done + '/' + pr.total + '</b>' + (ach ? '<i class="ub-dot">' + ach + '</i>' : '');
     }
-    var nx = $('ccBoxNext');
-    if (nx) nx.textContent = '일반 ' + money(CAT.BOXES[0].price) + '칩~';
+    var nx = $('ccBox');
+    if (nx) nx.title = HM.anyFreeBox() ? '무료로 열 수 있는 상자가 있어요' : '상자 뽑기';
     var bp = $('bossProg');
     if (bp) bp.textContent = HM.bossMax() + '/' + CAT.BOSSES.length;
     var ap = $('achProg');
@@ -230,7 +236,7 @@
       '<span class="rk-rank' + (rank <= 3 ? ' top' : '') + '">' + medal + '</span>' +
       avaHtml(d, 'xs') +
       '<span class="rk-id"><b>' + esc(r.name || '이름 없음') + '</b>' +
-        '<span>' + (t ? esc(t) : '칭호 없음') + (r.rival ? '<i class="rk-tag">연습</i>' : (r.isMe ? '<i class="rk-tag me">나</i>' : '')) + '</span>' +
+        '<span>' + (t ? esc(t) : '칭호 없음') + streakBadge(r.st, 'rk') + (r.rival ? '<i class="rk-tag">연습</i>' : (r.isMe ? '<i class="rk-tag me">나</i>' : '')) + '</span>' +
       '</span>' +
       '<span class="rk-val">' + val + '</span>' +
     '</button>';
@@ -278,9 +284,9 @@
     var host = document.createElement('div');
     host.id = 'metaHost';
     host.innerHTML = [
-      /* 꾸미기 · 상점 */
+      /* 꾸미기 (장착 전용) */
       '<div class="modal meta-modal" id="metaModal" hidden><div class="sheet meta">',
-      '<div class="sheet-head"><h2>내 계정 꾸미기</h2><span class="mh-gems" id="metaGems">💎 0</span>',
+      '<div class="sheet-head"><h2>🎨 꾸미기</h2><span class="mh-gems" id="metaSub">가진 것만 · 장착/해제</span>',
       '<button class="icon-x" type="button" data-mclose="metaModal" aria-label="닫기">✕</button></div>',
       '<div class="meta-body"><aside class="meta-preview" id="metaPreview"></aside><div class="meta-main">',
       '<div class="meta-tabs" id="metaTabs" role="tablist">',
@@ -290,7 +296,28 @@
       '<div class="meta-filters" id="metaFilters"></div>',
       '<div class="meta-scroll" id="metaScroll"></div>',
       '</div></div>',
+      '</div></div>',
+      /* 🛒 상점 (사고팔기 · 특가 · 상자) */
+      '<div class="modal meta-modal" id="shopModal" hidden><div class="sheet meta shop">',
+      '<div class="sheet-head"><h2>🛒 상점</h2><span class="mh-gems" id="shopSub">사고팔기</span><span class="mh-gems shop-gems" id="shopGems">💎 0</span>',
+      '<button class="icon-x" type="button" data-mclose="shopModal" aria-label="닫기">✕</button></div>',
+      '<div class="meta-body shop-body"><div class="meta-main">',
       '<div class="meta-confirm" id="metaConfirm" hidden></div>',
+      '<div class="meta-confirm sell" id="metaSell" hidden></div>',
+      '<div class="meta-scroll" id="shopScroll"></div>',
+      '</div></div>',
+      '</div></div>',
+      /* 📅 7일 출석 */
+      '<div class="modal meta-modal" id="attendModal" hidden><div class="sheet attend">',
+      '<div class="sheet-head"><h2>📅 출석 체크</h2><span class="mh-gems" id="attendSub">7일</span>',
+      '<button class="icon-x" type="button" data-mclose="attendModal" aria-label="닫기">✕</button></div>',
+      '<div class="attend-body" id="attendBody"></div>',
+      '</div></div>',
+      /* 😀 이모티콘 팔레트 (게임 중) */
+      '<div class="modal meta-modal emote-modal" id="emoteModal" hidden><div class="sheet emote">',
+      '<div class="sheet-head"><h2>😀 이모티콘</h2><span class="mh-gems" id="emoteSub">보낼 이모티콘을 고르세요</span>',
+      '<button class="icon-x" type="button" data-mclose="emoteModal" aria-label="닫기">✕</button></div>',
+      '<div class="emote-body" id="emoteBody"></div>',
       '</div></div>',
       /* 상자 뽑기 */
       '<div class="modal meta-modal" id="boxModal" hidden><div class="sheet box">',
@@ -368,12 +395,29 @@
   HM.openModal = openModal; HM.closeModal = closeModal;
 
   /* =========================================================
-     꾸미기 · 상점
+     v6 — 🎨 꾸미기(장착 전용) ↔ 🛒 상점(사고팔기) 분리
+     ---------------------------------------------------------
+     · 꾸미기(metaModal): 이미 산 것 + 조건을 채워 열린 것만 — 장착/해제만 하고 가격표는 없다
+     · 상점(shopModal): 살 수 있는 모든 상품(칩·💎·상자 한정) + ⚡ 오늘의 특가 + 🎁 상자
+                        사기(결제 확인)와 ♻️ 되팔기(기준가 50%)를 함께
      ========================================================= */
   var mTab = 'cos';
   var mKind = 'av';
-  var mFilter = 'all';
+  var shopTab = 'deal';          /* deal | av | fr | ti | bd | em | box */
   var pendingBuy = null;
+  var buyKind = '';
+  var pendingSell = null;
+
+  var KIND_TABS = [['av', '아바타'], ['fr', '테두리'], ['ti', '칭호'], ['bd', '배경']];
+  var SHOP_TABS = [
+    { k: 'deal', ic: '⚡', name: '특가' },
+    { k: 'av', ic: '🙂', name: '아바타' },
+    { k: 'fr', ic: '💫', name: '테두리' },
+    { k: 'ti', ic: '🏷️', name: '칭호' },
+    { k: 'bd', ic: '🖼️', name: '배경' },
+    { k: 'em', ic: '😀', name: '이모티콘' },
+    { k: 'box', ic: '🎁', name: '상자' }
+  ];
 
   function paintPreview() {
     var box = $('metaPreview');
@@ -394,19 +438,24 @@
         var ic = { av: '😀', fr: '⭕', ti: '🏷️', bd: '🖼️' }[k];
         return '<div class="pv-eq-row"><span>' + ic + ' ' + (CAT.KIND_LABEL[k] || '') + '</span><b>' + esc(nm) + '</b></div>';
       }).join('') + '</div>' +
+      (HM.streak() >= 2 ? '<div class="pv-streak">🔥 <b>' + HM.streak() + '연승</b> 중 — 순위표·좌석에도 보여요</div>' : '') +
       '<div class="pv-hint">장착한 아바타 · 테두리 · 칭호 · 배경은 홈·순위표·테이블 좌석에 함께 보여요.</div>' +
       '<div class="pv-btns"><button type="button" data-pv-ach="1">🏆 업적 보기</button>' +
         '<button type="button" data-pv-live="1">👥 접속자</button></div>';
   }
 
+  /* 상점 카드의 상태 — 보유/장착 · 상자 한정 · 특가가 적용된 가격 */
   function itemState(it, kind) {
+    if (!it) return { key: 'lock', label: '잠김' };
     if (HM.owns(kind, it.id)) {
-      var eq = HM.decor()[kind] === it.id;
-      return eq ? { key: 'on', label: '장착 중' } : { key: 'own', label: '장착' };
+      var eq = kind !== 'em' && HM.decor()[kind] === it.id;
+      return eq ? { key: 'on', label: '장착 중' } : { key: 'own', label: kind === 'em' ? '보유' : '장착' };
     }
-    if (it.gacha) return { key: 'gacha', label: CAT.RARITY[it.rarity] ? CAT.RARITY[it.rarity].name + ' 상자' : '상자 한정' };
-    if (it.gem) return { key: 'gem', label: '💎 ' + money(it.gem) };
-    if (it.price) return { key: 'price', label: money(it.price) + '칩' };
+    if (it.attend) return { key: 'attend', label: '출석 7일' };
+    if (it.gacha) return { key: 'gacha', label: (CAT.RARITY[it.rarity] || {}).name + ' 상자' };
+    var pr = HM.priceNow(kind, it.id);
+    if (it.gem) return { key: 'gem', label: '💎 ' + money(pr.gems), off: pr.off, base: pr.base };
+    if (it.price) return { key: 'price', label: money(pr.chips) + '칩', off: pr.off, base: pr.base };
     if (it.req || it.ch) return HM.unlocked(it) ? { key: 'free', label: '받기' } : { key: 'lock', label: HM.reqText(it) };
     return { key: 'lock', label: '잠김' };
   }
@@ -419,30 +468,25 @@
     return '<span class="ci-em">' + esc(it.e) + '</span>';
   }
 
+  /* 꾸미기 목록 — 지금 바로 쓸 수 있는 것만 (기본 · 보유 · 업적/챕터로 열린 것) */
+  function cosEquipList(kind) {
+    return HM.listOf(kind).filter(function (it) {
+      if (!it || typeof it.id !== 'string') return false;
+      if (HM.owns(kind, it.id)) return true;
+      if (it.gacha || it.price || it.gem || it.attend) return false;
+      return HM.unlocked(it);
+    });
+  }
+
+  function newBadge(kind, id) {
+    return HM.isNew(kind, id) ? '<em class="cos-new">NEW</em>' : '';
+  }
+
   function paintFilters() {
     var box = $('metaFilters');
     if (!box) return;
-    if (mTab === 'em') { box.innerHTML = '<span class="mf-note">게임 중 채팅·테이블에서 바로 띄울 수 있어요</span>'; return; }
-    var f = [
-      { k: 'all', label: '전체' }, { k: 'own', label: '보유' },
-      { k: 'gem', label: '💎 보석 상점' }, { k: 'gacha', label: '🎁 상자 한정' }
-    ];
-    box.innerHTML = f.map(function (x) {
-      return '<button type="button" data-mfilter="' + x.k + '"' + (mFilter === x.k ? ' class="on"' : '') + '>' + x.label + '</button>';
-    }).join('');
-  }
-
-  function cosItems(kind) {
-    var list = HM.listOf(kind).slice();
-    if (mFilter === 'own') list = list.filter(function (it) { return HM.owns(kind, it.id); });
-    else if (mFilter === 'gem') list = list.filter(function (it) { return it.gem; });
-    else if (mFilter === 'gacha') list = list.filter(function (it) { return it.gacha; });
-    // 보유 → 장착 가능 → 구매 가능 → 잠김 순
-    var order = { on: 0, own: 1, price: 2, gem: 3, free: 4, gacha: 5, lock: 6 };
-    return list.sort(function (a, b) {
-      var sa = itemState(a, kind).key, sb = itemState(b, kind).key;
-      return (order[sa] || 9) - (order[sb] || 9);
-    });
+    if (mTab === 'em') { box.innerHTML = '<span class="mf-note">게임 중 아래 😀 버튼으로 바로 띄울 수 있어요</span>'; return; }
+    box.innerHTML = '<span class="mf-note">가진 것만 나옵니다 · 카드를 누르면 바로 장착/해제</span>';
   }
 
   function paintCos() {
@@ -454,113 +498,339 @@
     });
     paintPreview();
     paintFilters();
+    var sub = $('metaSub');
+    if (sub) sub.textContent = '가진 것만 · 장착/해제';
     if (mTab === 'em') {
       var list = HM.listOf('em');
       var owned = list.filter(function (e) { return HM.owns('em', e.id); });
       box.innerHTML =
         '<div class="em-grid">' + owned.map(function (e) {
-          return '<button class="em-item" type="button" data-em="' + e.id + '" title="' + esc(e.name) + '">' + esc(e.e) + '</button>';
+          return '<button class="em-item' + (HM.isNew('em', e.id) ? ' fresh' : '') + '" type="button" data-em="' + e.id + '" title="' + esc(e.name) + '">' + esc(e.e) + newBadge('em', e.id) + '</button>';
         }).join('') + '</div>' +
-        '<p class="cos-hint">이모티콘을 누르면 게임 중 테이블에 말풍선으로 뜨고 채팅에도 남아요. 새 이모티콘은 🎁 상자에서 나와요.</p>' +
-        '<div class="em-shop"><b>더 모으기</b>' + list.filter(function (e) { return e.gem; }).map(function (e) {
-          var own = HM.owns('em', e.id);
-          return '<button class="em-buy' + (own ? ' own' : '') + '" type="button" data-embuy="' + e.id + '">' +
-            esc(e.e) + ' <span>' + (own ? '보유' : '💎 ' + e.gem) + '</span></button>';
-        }).join('') + '</div>';
+        '<p class="cos-hint">지금 쓸 수 있는 이모티콘 <b>' + owned.length + '</b>종(기본 포함) · 게임 중 테이블 아래 <b>😀</b> 버튼을 누르면 말풍선으로 뜨고 채팅에도 남아요.</p>' +
+        '<div class="rowbtns narrow"><button class="btn ghost" type="button" data-goshop="em">🛒 상점 › 이모티콘</button></div>';
       return;
     }
-    var kinds = [['av', '아바타'], ['fr', '테두리'], ['ti', '칭호'], ['bd', '배경']];
-    var items = cosItems(mKind);
-    var body = '<div class="cos-kinds">' + kinds.map(function (k) {
-      return '<button type="button" data-mkind="' + k[0] + '"' + (mKind === k[0] ? ' class="on"' : '') + '>' + k[1] + '</button>';
+    var items = cosEquipList(mKind);
+    var body = '<div class="cos-kinds">' + KIND_TABS.map(function (k) {
+      var n = HM.newCount(k[0]);
+      return '<button type="button" data-mkind="' + k[0] + '"' + (mKind === k[0] ? ' class="on"' : '') + '>' + k[1] +
+        (n ? '<em class="tab-new">' + n + '</em>' : '') + '</button>';
     }).join('') + '</div>';
     body += '<div class="cos-grid">' + items.map(function (it) {
       var st = itemState(it, mKind);
-      return '<button class="cos-item ' + st.key + '" type="button" data-mitem="' + esc(it.id) + '">' +
-        '<span class="ci-art">' + itemArt(mKind, it) + '</span>' +
+      return '<button class="cos-item owned ' + st.key + '" type="button" data-mitem="' + esc(it.id) + '">' +
+        '<span class="ci-art">' + itemArt(mKind, it) + '</span>' + newBadge(mKind, it.id) +
         '<b class="ci-name">' + esc(it.name) + '</b>' +
         (it.note ? '<span class="ci-note">' + esc(it.note) + '</span>' : '') +
-        '<span class="ci-state">' + esc(st.label) + '</span>' +
+        '<span class="ci-state">' + esc(st.key === 'free' ? '받기' : st.label) + '</span>' +
       '</button>';
     }).join('') + '</div>';
+    if (!items.length) body += '<p class="cos-hint">이 종류로 가진 것이 아직 없어요 — 🛒 상점에서 사거나 업적을 깨면 여기에 열립니다.</p>';
     if (mKind === 'bd') body += '<p class="cos-hint">배경은 <b>홈 전체 · 프로필 카드 · 테이블 펠트</b>에 함께 적용돼요.</p>';
     if (mKind === 'ti') body += '<p class="cos-hint">칭호는 닉네임 옆에 표시되고 순위표·좌석에도 보여요.</p>';
+    body += '<p class="cos-hint">🔒 업적·챕터 보상으로 열리는 장식도 여기 함께 나옵니다. 안 산 유료 상품은 <b>🛒 상점</b>에 있어요.</p>';
+    body += '<div class="rowbtns narrow"><button class="btn primary" type="button" data-goshop="' + mKind + '">🛒 상점에서 더 사기</button></div>';
     box.innerHTML = body;
   }
 
-  function askBuy(kind, id) {
-    var it = HM.itemOf(kind, id);
-    if (!it) return;
-    var box = $('metaConfirm');
+  /* ---------------- 🛒 상점 ---------------- */
+
+  /* 되팔기 금액 표기 */
+  function sellLabel(kind, it) {
+    var v = HM.sellValue(kind, it.id);
+    return v.gems ? '💎' + money(v.gems) : money(v.chips) + '칩';
+  }
+
+  function shopCell(kind, it) {
+    var owned = HM.owns(kind, it.id);
+    var st = itemState(it, kind);
+    var pr = HM.priceNow(kind, it.id);
+    var offTag = (!owned && pr.off) ? '<em class="cos-off">' + pr.off + '% OFF</em>' : '';
+    var priceLine = '';
+    if (owned) {
+      priceLine = '<span class="ci-state">' + (st.key === 'on' ? '장착 중' : '보유') + '</span>';
+    } else if (it.gacha) {
+      priceLine = '<span class="ci-state">' + esc(st.label) + '</span>';
+    } else if (it.price) {
+      priceLine = '<span class="ci-state">' + (pr.off ? '<s>' + money(pr.base) + '</s> ' : '') + money(pr.chips) + '칩</span>';
+    } else if (it.gem) {
+      priceLine = '<span class="ci-state">' + (pr.off ? '<s>💎' + money(pr.base) + '</s> ' : '') + '💎' + money(pr.gems) + '</span>';
+    } else {
+      priceLine = '<span class="ci-state">' + esc(st.label) + '</span>';
+    }
+    var sell = '';
+    if (owned && HM.sellable(kind, it.id)) {
+      sell = '<button class="sellchip" type="button" data-sell="' + kind + ':' + esc(it.id) + '">♻️ 되팔기 ' + sellLabel(kind, it) + '</button>';
+    } else if (owned) {
+      sell = '<span class="sellchip off">상자 한정 · 되팔기 불가</span>';
+    }
+    return '<div class="cos-cell">' +
+      '<button class="cos-item shop ' + st.key + '" type="button" data-mitem="' + esc(it.id) + '" data-kind="' + kind + '">' +
+        '<span class="ci-art">' + itemArt(kind, it) + '</span>' + newBadge(kind, it.id) +
+        '<b class="ci-name">' + esc(it.name || it.e || '') + '</b>' +
+        (it.note ? '<span class="ci-note">' + esc(it.note) + '</span>' : '') +
+        priceLine + offTag +
+      '</button>' + sell +
+    '</div>';
+  }
+
+  function shopKindList(kind) {
+    var list = HM.listOf(kind).filter(function (it) {
+      if (!it || typeof it.id !== 'string') return false;
+      if (it.attend) return HM.owns(kind, it.id);
+      return true;
+    });
+    var order = { price: 0, gem: 1, gacha: 2, free: 3, lock: 4, own: 5, on: 6 };
+    return list.sort(function (a, b) {
+      var sa = itemState(a, kind).key, sb = itemState(b, kind).key;
+      return (order[sa] == null ? 9 : order[sa]) - (order[sb] == null ? 9 : order[sb]);
+    });
+  }
+
+  function shopDealHtml() {
+    var ds = HM.deals();
+    if (!ds.length) {
+      return '<div class="cos-sec"><h3>⚡ 오늘의 특가 <span>' + dayKeyText() + '</span></h3>' +
+        '<p class="cos-hint">지금은 특가로 풀 상품이 없어요 — 이미 다 가지고 있거나, 오늘 특가가 준비 중입니다. 내일 다시 확인해 주세요.</p></div>';
+    }
+    var cells = ds.map(function (d) {
+      var it = HM.itemOf(d.kind, d.id);
+      if (!it) return '';
+      return shopCell(d.kind, it);
+    }).join('');
+    var pills = ds.map(function (d) {
+      var it = HM.itemOf(d.kind, d.id) || {};
+      return '<span class="deal-pill">⚡ ' + esc(it.name || it.e || '') + '<b>' + d.off + '%</b></span>';
+    }).join('');
+    return '<div class="cos-sec deal-sec" id="shopSecDeal">' +
+      '<h3>⚡ 오늘의 특가 <span>' + dayKeyText() + ' · 자정까지</span><em class="cos-sale">최대 50% OFF</em></h3>' +
+      '<div class="deal-strip">' + pills + '</div>' +
+      '<div class="cos-grid">' + cells + '</div>' +
+      '<p class="cos-hint">특가는 <b>오늘 하루</b> 이 가격입니다. 사면 그 상품은 목록에서 빠지고 다음 후보가 올라와요. 다른 탭에서 사도 특가가 그대로 적용됩니다.</p>' +
+    '</div>';
+  }
+
+  function dayKeyText() {
+    try { return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' }).format(new Date()); }
+    catch (e) { return ''; }
+  }
+
+  function shopBoxHtml() {
+    return '<div class="cos-sec" id="shopSecBox"><h3>🎁 상자 뽑기 <span>일반 · 고급 · 전설 + 무료 열기</span></h3>' +
+      '<div class="shop-boxlist">' + CAT.BOXES.map(function (b) {
+        var free = HM.boxFreeReady(b.id);
+        var left = HM.boxFreeLeft(b.id);
+        return '<button class="shop-boxcard ' + b.tone + '" type="button" data-boxopen="' + b.id + '">' +
+          '<span class="sb-ic">' + b.ic + '</span>' +
+          '<b>' + esc(b.name) + '</b>' +
+          '<small>1회 ' + money(b.price) + '칩</small>' +
+          (free ? '<em class="sb-free">🎁 무료 열기</em>' : '<em class="sb-cool">무료 ' + fmtCoolText(left) + ' 뒤</em>') +
+        '</button>';
+      }).join('') + '</div>' +
+      '<p class="cos-hint">무료 상자는 일반 <b>3시간</b> · 고급 <b>24시간</b> · 전설 <b>5일</b>마다 한 번씩 칩 없이 열 수 있어요. 무료로 열면 칩 환급은 없고 꾸미기·💎만 나옵니다.</p>' +
+      '<div class="rowbtns narrow"><button class="btn primary" type="button" id="shopToBox">🎁 상자 뽑기 열기</button></div>' +
+    '</div>';
+  }
+
+  function paintShop() {
+    var box = $('shopScroll');
     if (!box) return;
+    var sub = $('shopSub');
+    if (sub) sub.textContent = '사고팔기 · 되팔면 기준가 50% 환급';
+    var g = $('shopGems'); if (g) g.textContent = '💎 ' + money(HM.gems());
+    var ti = 'deal av fr ti bd em box'.split(' ');
+    var tabRow = '<div class="meta-tabs shop" id="shopTabs" role="tablist">' + SHOP_TABS.map(function (t) {
+      return '<button type="button" data-shoptab="' + t.k + '" class="' + (shopTab === t.k ? 'on' : '') + '">' + t.ic + ' ' + t.name + '</button>';
+    }).join('') + '</div>';
+    var walletRow = '<div class="shop-wallet"><span>지갑 <b>' + money(HM.wallet()) + '</b></span>' +
+      '<span>통장 <b>' + money(HM.bank()) + '</b></span>' +
+      '<span class="sw-gem">💎 <b>' + money(HM.gems()) + '</b></span>' +
+      '<span class="sw-owned">산 꾸미기 <b>' + (['av', 'fr', 'ti', 'bd', 'em'].reduce(function (n, k) {
+        return n + (HM.M.owned[k] || []).length;
+      }, 0)) + '</b></span></div>';
+    var content = '';
+    if (shopTab === 'deal') content = shopDealHtml();
+    else if (shopTab === 'box') content = shopBoxHtml();
+    else if (shopTab === 'em') {
+      var owned = HM.listOf('em').filter(function (e) { return HM.owns('em', e.id); });
+      var forSale = HM.listOf('em').filter(function (e) { return !HM.owns('em', e.id) && (e.gem || e.price || e.gacha); });
+      content = '<div class="cos-sec"><h3>😀 이모티콘 <span>보유 ' + owned.length + '종 · 게임 중 😀 버튼</span></h3>' +
+        '<div class="cos-grid">' + forSale.map(function (e) { return shopCell('em', e); }).join('') + '</div>' +
+        (forSale.length ? '' : '<p class="cos-hint">살 수 있는 이모티콘을 모두 모았어요.</p>') +
+        '<p class="cos-hint">이모티콘은 장착하지 않고, 게임 중 테이블 아래 <b>😀</b> 버튼에서 골라 보냅니다. 상자 한정 이모티콘은 되팔 수 없어요.</p></div>';
+    } else {
+      var items = shopKindList(shopTab);
+      var kindName = (SHOP_TABS.filter(function (t) { return t.k === shopTab; })[0] || {}).name || '';
+      content = '<div class="cos-sec"><h3>' + (SHOP_TABS.filter(function (t) { return t.k === shopTab; })[0] || {}).ic + ' ' + kindName +
+        ' <span>칩·💎으로 사고, 안 쓰는 건 되팔기</span></h3>' +
+        '<div class="cos-grid">' + items.map(function (it) { return shopCell(shopTab, it); }).join('') + '</div>' +
+        '<p class="cos-hint">🎁 상자 한정은 상자에서만 나오고 팔지 않아요. 되팔면 <b>기준가의 50%</b>가 돌아오고, 장착 중이었다면 자동으로 기본으로 돌아갑니다.</p></div>';
+    }
+    box.innerHTML = tabRow + walletRow + content +
+      '<div class="rowbtns narrow"><button class="btn ghost" type="button" data-godeco="' + (shopTab === 'em' ? 'em' : (shopTab === 'deal' || shopTab === 'box' ? 'av' : shopTab)) + '">🎨 꾸미기에서 장착</button>' +
+      '<button class="btn ghost" type="button" data-pv-ach="1">🏆 업적</button></div>';
+  }
+
+  /* 구매 확인 — 손 지갑 → 통장 순서, 모자라면 버튼 비활성 */
+  function showBuyConfirm(kind, id) {
+    var it = HM.itemOf(kind, id);
+    var bar = $('metaConfirm');
+    if (!it || !bar) return;
     pendingBuy = { kind: kind, id: id };
-    var price = it.gem ? '💎 ' + money(it.gem) : (it.price ? money(it.price) + '칩' : '무료');
-    box.hidden = false;
-    box.innerHTML = '<span class="cf-txt"><b>' + esc(it.name) + '</b> (' + (CAT.KIND_LABEL[kind] || '') + ') · ' + price + '</span>' +
-      '<button class="cf-no" type="button" data-cf="no">취소</button>' +
-      '<button class="cf-yes" type="button" data-cf="yes">구매</button>';
+    var pr = HM.priceNow(kind, id);
+    var html = '';
+    if (it.gem) {
+      var g = HM.gems();
+      var enoughG = g >= pr.gems;
+      html = '<span class="cf-ico">💎</span><span class="cf-txt"><b>' + esc(it.name || it.e || '') + '</b> <i>' + (CAT.KIND_LABEL[kind] || '') + '</i>' +
+        (pr.off ? ' <em class="cos-off">' + pr.off + '% OFF</em>' : '') +
+        '<span>' + (pr.off ? '<s>💎' + money(pr.base) + '</s> → ' : '') + '💎' + money(pr.gems) + ' · 영구 소장</span>' +
+        '<span class="cf-mix">' + (enoughG ? '보유 💎' + money(g) + ' → 결제 후 💎' + money(g - pr.gems) : '보석이 모자라요 · 💎' + money(pr.gems - g) + '개 부족 (보유 💎' + money(g) + ')') + '</span></span>' +
+        '<button class="cf-no" type="button" data-cf="no">취소</button>' +
+        '<button class="cf-yes" type="button" data-cf="yes"' + (enoughG ? '' : ' disabled') + '>구매</button>';
+    } else {
+      var w = HM.wallet(), b = HM.bank();
+      var fromW = Math.min(w, pr.chips), fromB = Math.max(0, pr.chips - fromW);
+      var enough = w + b >= pr.chips;
+      html = '<span class="cf-ico">🪙</span><span class="cf-txt"><b>' + esc(it.name || '') + '</b> <i>' + (CAT.KIND_LABEL[kind] || '') + '</i>' +
+        (pr.off ? ' <em class="cos-off">' + pr.off + '% OFF</em>' : '') +
+        '<span>' + (pr.off ? '<s>' + money(pr.base) + '칩</s> → ' : '') + money(pr.chips) + '칩 · 영구 소장</span>' +
+        '<span class="cf-mix">' + (enough
+          ? '지갑 ' + money(fromW) + '칩' + (fromB > 0 ? ' + 통장 ' + money(fromB) + '칩' : '') + ' 로 결제'
+          : '칩이 모자라요 · ' + money(pr.chips - w - b) + '칩 부족 (지갑 ' + money(w) + ' + 통장 ' + money(b) + ')') + '</span></span>' +
+        '<button class="cf-no" type="button" data-cf="no">취소</button>' +
+        '<button class="cf-yes" type="button" data-cf="yes"' + (enough ? '' : ' disabled') + '>구매</button>';
+    }
+    bar.hidden = false;
+    bar.innerHTML = html;
+    buyKind = kind;
   }
   function hideAsk() { var b = $('metaConfirm'); if (b) { b.hidden = true; b.innerHTML = ''; } pendingBuy = null; }
+
+  /* 되팔기 확인 */
+  function showSellConfirm(kind, id) {
+    var it = HM.itemOf(kind, id);
+    var bar = $('metaSell');
+    if (!it || !bar) return;
+    pendingSell = { kind: kind, id: id };
+    var v = HM.sellValue(kind, id);
+    var on = kind !== 'em' && HM.decor()[kind] === it.id;
+    bar.hidden = false;
+    bar.innerHTML = '<span class="cf-ico">♻️</span><span class="cf-txt"><b>' + esc(it.name || it.e || '') + '</b> <i>되팔기</i>' +
+      '<span>' + (v.gems ? '💎' + money(v.gems) + ' 보석' : money(v.chips) + '칩') + ' 환급 · 기준가의 50%</span>' +
+      '<span class="cf-mix">' + (on ? '지금 장착 중 — 되팔면 기본으로 돌아갑니다' : '되판 뒤에는 다시 사야 해요') + '</span></span>' +
+      '<button class="cf-no" type="button" data-cf="sell-no">취소</button>' +
+      '<button class="cf-yes danger" type="button" data-cf="sell-yes">되팔기</button>';
+  }
+  function hideSell() { var b = $('metaSell'); if (b) { b.hidden = true; b.innerHTML = ''; } pendingSell = null; }
+
+  function openShop(tab) {
+    buildModals();
+    if (tab) shopTab = tab;
+    hideAsk(); hideSell();
+    paintShop();
+    openModal('shopModal');
+  }
+  HM.openShop = openShop;
 
   function bindMeta() {
     var host = $('metaHost');
     host.addEventListener('click', function (e) {
       var t = e.target;
+      var stab = t.closest('[data-shoptab]');
+      if (stab) { shopTab = stab.dataset.shoptab; hideAsk(); hideSell(); paintShop(); HM.sfx('click'); return; }
+      if (t.closest('#shopToBox')) { closeModal('shopModal'); showBox(); return; }
+      var bo = t.closest('[data-boxopen]');
+      if (bo) { closeModal('shopModal'); showBox(bo.dataset.boxopen); return; }
       var tab = t.closest('[data-mtab]');
-      if (tab) { mTab = tab.dataset.mtab; mFilter = 'all'; hideAsk(); paintCos(); HM.sfx('click'); return; }
+      if (tab) { mTab = tab.dataset.mtab; hideAsk(); paintCos(); HM.sfx('click'); return; }
       var kind = t.closest('[data-mkind]');
       if (kind) { mKind = kind.dataset.mkind; hideAsk(); paintCos(); HM.sfx('click'); return; }
-      var fl = t.closest('[data-mfilter]');
-      if (fl) { mFilter = fl.dataset.mfilter; paintCos(); HM.sfx('click'); return; }
       var cf = t.closest('[data-cf]');
       if (cf) {
-        if (cf.dataset.cf === 'no') { hideAsk(); return; }
-        if (pendingBuy) {
+        var act = cf.dataset.cf;
+        if (act === 'no') { hideAsk(); return; }
+        if (act === 'yes' && pendingBuy) {
           var pb = pendingBuy;
+          var bkind = buyKind;
           var res = HM.buy(pb.kind, pb.id);
           hideAsk();
           if (res.err) { toast(res.err); HM.sfx('error'); return; }
-          toast('구매했어요! 바로 장착할 수 있어요');
-          HM.equip(pb.kind, pb.id);
-          paintCos();
+          if (bkind !== 'em') HM.equip(pb.kind, pb.id);
+          toast(res.off ? '특가로 구매했어요! ' + res.off + '% 할인 · 바로 장착' : '구매했어요! 바로 장착할 수 있어요');
+          paintShop(); paintCos(); paintAssets(); paintRank(); paintPreview();
+          return;
+        }
+        if (act === 'sell-no') { hideSell(); return; }
+        if (act === 'sell-yes' && pendingSell) {
+          var ps = pendingSell;
+          var r0 = HM.sell(ps.kind, ps.id);
+          hideSell();
+          if (r0.err) { toast(r0.err); HM.sfx('error'); return; }
+          toast(ps.kind === 'em' ? '되팔았어요' : '되팔았어요 · ' + (r0.gems ? '💎' + money(r0.gems) : money(r0.chips) + '칩') + (r0.unequipped ? ' · 장착 해제' : ''));
+          paintShop(); paintCos(); paintAssets(); paintRank(); paintPreview();
+          return;
         }
         return;
       }
       var item = t.closest('[data-mitem]');
       if (item) {
+        var isShop = !!t.closest('#shopModal');
+        var ikind = isShop ? (item.dataset.kind || '') : mKind;
         var id = item.dataset.mitem;
-        var it = HM.itemOf(mKind, id);
+        var it = HM.itemOf(ikind, id);
         if (!it) return;
-        if (HM.owns(mKind, id)) {
-          if (mKind === 'ti' && it.id === '') { HM.equip(mKind, ''); paintCos(); return; }
-          var r = HM.equip(mKind, id);
-          if (r.err) toast(r.err);
+        if (isShop) {
+          if (HM.owns(ikind, id)) { toast('이미 가진 상품이에요 — 🎨 꾸미기에서 장착하세요'); return; }
+          if (it.gacha) { toast('상자에서만 나오는 한정 아이템이에요 — 🎁 상자 뽑기에서 도전!'); return; }
+          if (it.attend) { toast('출석 7일을 완주하면 받는 칭호예요'); return; }
+          if (it.price || it.gem) { showBuyConfirm(ikind, id); HM.sfx('click'); return; }
+          if ((it.req || it.ch) && HM.unlocked(it)) {
+            HM.grant(ikind, id); HM.equip(ikind, id); saveMeta();
+            toast('잠금이 풀렸어요 — 장착했어요');
+            paintShop(); paintCos();
+            return;
+          }
+          toast('아직 잠겨 있어요 — ' + HM.reqText(it) + ' 조건을 달성하면 열려요');
+          return;
+        }
+        if (HM.owns(ikind, id)) {
+          if (ikind === 'ti' && it.id === '') { HM.equip(ikind, ''); paintCos(); return; }
+          var eq = HM.decor()[ikind] === id;
+          var rel = HM.equip(ikind, eq && ikind !== 'av' ? { av: 'a0', fr: 'f0', ti: '', bd: 'b0' }[ikind] : id);
+          if (rel.err) toast(rel.err);
+          paintCos(); paintPreview();
+          return;
+        }
+        if ((it.req || it.ch) && HM.unlocked(it)) {
+          HM.grant(ikind, id); HM.equip(ikind, id); saveMeta();
+          toast('잠금이 풀렸어요 — 장착했어요');
           paintCos();
           return;
         }
-        if (it.gacha) { toast('상자에서만 나오는 한정 아이템이에요 — 🎁 상자 뽑기에서 도전!'); return; }
-        if (it.gem || it.price) { askBuy(mKind, id); HM.sfx('click'); return; }
-        if (it.req || it.ch) {
-          if (HM.unlocked(it)) { HM.grant(mKind, id); HM.equip(mKind, id); saveMeta(); paintCos(); toast('잠금이 풀렸어요 — 장착했어요'); }
-          else toast('아직 잠겨 있어요 — ' + HM.reqText(it) + ' 조건을 달성하면 열려요');
-          return;
-        }
+        toast('아직 잠겨 있어요 — ' + HM.reqText(it) + ' 조건을 달성하면 열려요');
+        return;
+      }
+      var sellBtn = t.closest('[data-sell]');
+      if (sellBtn) {
+        var parts = String(sellBtn.dataset.sell || '').split(':');
+        if (parts.length === 2) showSellConfirm(parts[0], parts[1]);
         return;
       }
       var em = t.closest('[data-em]');
       if (em) { sendEmote(em.dataset.em); return; }
-      if (t.closest('[data-pv-ach]')) { closeModal('metaModal'); openAch(); return; }
+      var ep = t.closest('[data-ep]');
+      if (ep) { sendEmote(ep.dataset.ep); return; }
+      if (t.closest('[data-pv-ach]')) { closeModal('metaModal'); closeModal('shopModal'); openAch(); return; }
       if (t.closest('[data-pv-live]')) { closeModal('metaModal'); openLive(); return; }
-      var eb = t.closest('[data-embuy]');
-      if (eb) {
-        var eid = eb.dataset.embuy;
-        var eit = HM.itemOf('em', eid);
-        if (!eit) return;
-        if (HM.owns('em', eid)) { sendEmote(eid); return; }
-        var r2 = HM.buy('em', eid);
-        if (r2.err) { toast(r2.err); HM.sfx('error'); return; }
-        toast('이모티콘을 샀어요!');
-        paintCos();
+      var goShop = t.closest('[data-goshop]');
+      if (goShop) { closeModal('metaModal'); openShop(goShop.dataset.goshop === 'em' ? 'em' : goShop.dataset.goshop); return; }
+      var goDeco = t.closest('[data-godeco]');
+      if (goDeco) {
+        closeModal('shopModal');
+        if (goDeco.dataset.godeco === 'em') { openDeco('em'); return; }
+        mTab = 'cos'; mKind = goDeco.dataset.godeco || 'av'; openDeco('cos'); paintCos(); return;
       }
     });
   }
@@ -581,11 +851,18 @@
   var boxProbOpen = false;
   function boxCardHtml(b) {
     var odds = HM.boxOdds(b);
+    var free = HM.boxFreeReady(b.id);
+    var left = HM.boxFreeLeft(b.id);
+    var cool = { box1: '3시간', box2: '24시간', box3: '5일' }[b.id] || '';
     return '<article class="box-card ' + b.tone + '">' +
       '<div class="bc-top"><span class="bc-ic">' + b.ic + '</span><div class="bc-tt"><b>' + esc(b.name) + '</b><span>' + esc(b.note) + '</span></div></div>' +
       '<div class="bc-odds">' + odds.map(function (o) {
         return '<span class="bc-odd ' + o.rarity + '"><i></i>' + CAT.RARITY[o.rarity].name + ' ' + o.pct + '%</span>';
       }).join('') + '</div>' +
+      '<div class="bc-freebar">' + (free
+        ? '<button class="bc-free" type="button" data-freebox="' + b.id + '">🎁 무료로 열기</button>'
+        : '<span class="bc-free cool" data-freecool="' + b.id + '">🎁 무료 ' + fmtCool(left) + ' 뒤</span>') +
+        '<span class="bc-freehint">' + cool + '마다 1회 · 칩 없이</span></div>' +
       '<div class="bc-buy">' +
         '<button class="bc-1" type="button" data-box="' + b.id + '" data-n="1">1회 · ' + money(b.price) + '칩</button>' +
         '<button class="bc-5" type="button" data-box="' + b.id + '" data-n="5">5연차 · ' + money(b.price * 5) + '칩</button>' +
@@ -647,7 +924,7 @@
       '</div>';
     }).join('');
     host.innerHTML = '<div class="bo-wrap"><div class="bo-head"><b>' + esc(res.box.name) + ' · ' + res.count + '개</b>' +
-      '<span>' + money(res.price) + '칩 사용</span></div>' +
+      '<span>' + (res.free ? '🎁 무료 열기' : money(res.price) + '칩 사용') + '</span></div>' +
       '<div class="bo-list">' + cards + '</div>' +
       '<div class="bo-foot"><button class="bo-again" type="button" data-box="' + res.box.id + '" data-n="' + res.count + '">한 번 더</button>' +
       '<button class="bo-ok" type="button" data-bo-ok="1">확인</button></div></div>';
@@ -673,14 +950,26 @@
         var g = $('boxGems'); if (g) g.textContent = '💎 ' + money(HM.gems());
         return;
       }
+      var fb = t.closest('[data-freebox]');
+      if (fb) {
+        var rf = HM.openFreeBox(fb.dataset.freebox);
+        if (rf.err) { toast(rf.err); HM.sfx('error'); paintBox(); return; }
+        revealBox(rf);
+        paintBox(); paintAssets(); paintRank(); paintPreview(); renderFreeBoxBadges();
+        return;
+      }
     });
   }
-  function showBox() {
+  function showBox(boxId) {
     buildModals();
     boxProbOpen = false;
     paintBox();
     var o = $('boxOpen'); if (o) { o.hidden = true; o.innerHTML = ''; }
     openModal('boxModal');
+    if (boxId) {
+      var el = document.querySelector('#boxModal .box-card [data-box="' + boxId + '"]');
+      if (el) { try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { /* ignore */ } }
+    }
   }
   HM.showBox = showBox;
 
@@ -798,6 +1087,9 @@
         '<span class="ah-bar"><i style="width:' + pct + '%"></i></span>' +
         (claimN ? '<button class="ah-all" type="button" data-achall="1">안 받은 보상 ' + claimN + '건 받기</button>' : '') +
       '</div>' +
+      '<div class="ach-shortcuts"><span>받은 보상으로 꾸미기</span>' +
+        '<button type="button" data-go-deco="1">🎨 꾸미기</button>' +
+        '<button type="button" data-go-shop="1">🛒 상점</button></div>' +
       '<div class="ach-tabs">' + tabs + '</div>' +
       '<section class="ach-ch ' + c.tone + '">' +
         '<div class="ach-chhead"><span class="ch-ic">' + c.ic + '</span>' +
@@ -835,6 +1127,8 @@
         paintAch(); paintAssets(); paintRank();
         return;
       }
+      if (t.closest('[data-go-deco]')) { closeModal('achModal'); openDeco('cos'); return; }
+      if (t.closest('[data-go-shop]')) { closeModal('achModal'); openShop('av'); return; }
       var all = t.closest('[data-achall]');
       if (all) {
         var n = 0, gems = 0, chips = 0;
@@ -1000,7 +1294,7 @@
       return '<button class="live-row' + (p.me ? ' me' : '') + '" type="button" data-live-user="' + esc(p.uid) + '">' +
         avaHtml(d, 'sm') +
         '<span class="live-nm"><b>' + esc(p.name) + (p.me ? ' <i class="dim">(나)</i>' : '') + '</b>' +
-          '<span>' + (t ? esc(t) : '칭호 없음') + ' · 오늘 ' + (p.todayRate > 0 ? '+' : '') + (Number(p.todayRate) || 0).toFixed(1) + '%</span></span>' +
+          '<span>' + (t ? esc(t) : '칭호 없음') + streakBadge(p.st, 'live') + ' · 오늘 ' + (p.todayRate > 0 ? '+' : '') + (Number(p.todayRate) || 0).toFixed(1) + '%</span></span>' +
         '<span class="live-tag on">● 접속 중</span>' +
       '</button>';
     }).join('') : '<p class="cos-hint">지금 접속한 사람이 없어요. 친구에게 주소를 보내 함께해 보세요.</p>';
@@ -1074,41 +1368,180 @@
   }
 
   /* =========================================================
-     이모티콘 · 말풍선
+     이모티콘 · 말풍선 (v6)
+     ---------------------------------------------------------
+     · 게임 중 테이블 아래 😀 버튼 → 가진 이모티콘 팔레트 → 채팅 + 말풍선
+     · 말풍선은 표 위 레이어에 놓고, 좌석·팟·보드·안내 상자를 가리지 않는 자리를 고른다
+     · 보낸 사람 닉네임을 금색 배지로 크게 표시
      ========================================================= */
+  var selfEmoteAt = 0, selfEmoteText = '';
+
+  function myNick() {
+    var O = window.Online && window.Online.O;
+    return (O && O.profile && O.profile.nickname) || '나';
+  }
+
   function sendEmote(id) {
     var it = HM.itemOf('em', id);
     if (!it) return;
     if (!HM.owns('em', id)) { toast('아직 보유하지 않은 이모티콘이에요'); return; }
+    HM.clearNew('em', id);
     if (App() && App().sendChat) {
       App().sendChat(it.e);
-      toast('이모티콘을 보냈어요 ' + it.e);
+      selfEmoteAt = Date.now();
+      selfEmoteText = it.e;
       HM.sfx('click');
     }
-    bubbleMySeat(it.e);
+    bubbleMySeat(it.e, myNick());
+    closeModal('emoteModal');
   }
   HM.sendEmote = sendEmote;
 
-  function bubbleAt(el, text) {
-    if (!el) return;
-    var old = el.querySelector('.seat-bubble');
-    if (old) old.remove();
+  /* ---- 팔레트 ---- */
+  function paintEmotePal() {
+    var body = $('emoteBody');
+    if (!body) return;
+    var owned = HM.listOf('em').filter(function (e) { return HM.owns('em', e.id); });
+    body.innerHTML = '<div class="ep-grid">' + owned.map(function (e) {
+      return '<button class="ep-item" type="button" data-ep="' + e.id + '" title="' + esc(e.name) + '">' +
+        '<span class="ep-emo">' + esc(e.e) + '</span><span class="ep-nm">' + esc(e.name) + '</span>' +
+      '</button>';
+    }).join('') + '</div>' +
+      '<p class="cos-hint">고르면 테이블에 말풍선으로 뜨고 채팅에도 남아요 · 이모티콘은 🛒 상점 › 이모티콘에서 더 살 수 있어요.</p>';
+  }
+  function openEmotePal() {
+    var S = App() && App().S;
+    if (!S || !S.table) { toast('게임 중에 보낼 수 있어요'); return; }
+    buildModals();
+    paintEmotePal();
+    openModal('emoteModal');
+  }
+  HM.openEmotePal = openEmotePal;
+
+  /* ---- 안 가리는 말풍선 ---- */
+  function bubbleLayer() {
+    var wrap = $('tableWrap');
+    if (!wrap) return null;
+    var el = $('bubbleLayer');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'bubbleLayer';
+      el.className = 'bubble-layer';
+      wrap.appendChild(el);
+    }
+    return el;
+  }
+  /* 가리면 안 되는 것 — 좌석(카드·칩·이름·연승) · 팟/보드(가운데) · 스포트라이트
+     w(가중치): 1 = 핵심 정보, 0.25 = 잠깐 뜨는 안내 */
+  function bubbleBlocks(layer) {
+    var fr = layer.getBoundingClientRect();
+    var out = [];
+    var push = function (el, pad, w) {
+      if (!el || el.hidden) return;
+      var r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      out.push({ l: r.left - fr.left - pad, t: r.top - fr.top - pad, r: r.right - fr.left + pad, b: r.bottom - fr.top + pad, w: w == null ? 1 : w });
+    };
+    Array.prototype.forEach.call(document.querySelectorAll('#seats .seat'), function (s) {
+      push(s, 6, 1);
+      /* 좌석 상자 밖으로 나가는 홀카드·베팅 칩·배지도 함께 피한다 */
+      ['.hole', '.bet', '.badge', '.win', '.handtag'].forEach(function (sel) {
+        var c = s.querySelector(sel);
+        if (c) push(c, 4, 1);
+      });
+    });
+    push(document.querySelector('#tableWrap .center'), 8, 1);
+    var sd = document.querySelector('#tableWrap .sd-spot');
+    if (sd && sd.getAttribute('data-show') === '1') push(sd, 8, 0.3);
+    push($('turnBanner'), 4, 0.25);
+    push($('tableNote'), 4, 0.25);
+    var sd = $('sdSpot');
+    if (sd && sd.getAttribute('data-show') === '1') push(sd, 8, 0.3);
+    return out;
+  }
+  function rectOverlap(a, b) {
+    var w = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+    var h = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+  function safeSlot(layer, w, h, ax, ay) {
+    var W0 = layer.clientWidth, H0 = layer.clientHeight, pad = 6;
+    var blocks = bubbleBlocks(layer);
+    var stepX = Math.max(16, Math.round(W0 / 16));
+    var stepY = Math.max(14, Math.round(H0 / 14));
+    var best = null;
+    for (var y = pad + h / 2; y <= H0 - pad - h / 2; y += stepY) {
+      for (var x = pad + w / 2; x <= W0 - pad - w / 2; x += stepX) {
+        var box = { l: x - w / 2, t: y - h / 2, r: x + w / 2, b: y + h / 2 };
+        var cover = 0;
+        for (var i = 0; i < blocks.length; i++) cover += rectOverlap(box, blocks[i]) * (blocks[i].w || 1);
+        var dist = Math.abs(x - ax) * 0.5 + Math.abs(y - ay) * 0.5;
+        var score = cover * 16 + dist;
+        if (!best || score < best.score) best = { x: x, y: y, score: score, cover: cover };
+      }
+    }
+    return best || { x: W0 / 2, y: Math.max(pad + h / 2, ay), cover: 0 };
+  }
+  function bubbleAt(el, text, sender) {
+    if (!el || !text) return;
+    var layer = bubbleLayer();
+    var wrap = $('tableWrap');
+    var host = layer || el;
+    if (!host) return;
+    /* 같은 사람의 이전 말풍선은 걷어내고 새로 띄운다 */
+    var oldSel = layer ? '#bubbleLayer .seat-bubble' : '.seat-bubble';
+    Array.prototype.forEach.call(host.querySelectorAll(oldSel), function (o) {
+      if (!layer || o.dataset.for === el.dataset.i || !o.dataset.for) o.remove();
+    });
     var b = document.createElement('div');
-    b.className = 'seat-bubble';
-    b.textContent = text;
-    el.appendChild(b);
+    b.className = 'seat-bubble' + (layer ? ' slot' : '');
+    b.dataset.for = el.dataset.i != null ? el.dataset.i : '';
+    b.innerHTML = (sender ? '<span class="sb-nm">' + esc(String(sender).slice(0, 10)) + '</span>' : '') +
+      '<b class="sb-tx">' + esc(text) + '</b>';
+    host.appendChild(b);
+    if (layer && wrap) {
+      var place = function () {
+        if (!b.parentNode) return;
+        var fr = wrap.getBoundingClientRect();
+        var tr = el.getBoundingClientRect();
+        var w = b.offsetWidth || 90, h = b.offsetHeight || 54;
+        var ax = tr && tr.width ? tr.left - fr.left + tr.width / 2 : wrap.clientWidth / 2;
+        var ay = tr && tr.height ? tr.top - fr.top + tr.height / 2 : wrap.clientHeight / 2;
+        var slot = safeSlot(layer, w, h, ax, ay);
+        b.style.setProperty('--bx', Math.round(slot.x) + 'px');
+        b.style.setProperty('--by', Math.round(slot.y) + 'px');
+        var dx = Math.max(-(w / 2 - 18), Math.min(w / 2 - 18, ax - slot.x));
+        b.style.setProperty('--tail', Math.round(dx) + 'px');
+        b.classList.toggle('tail-up', ay < slot.y);
+        b.classList.toggle('tail-down', ay >= slot.y);
+        if (slot.cover > 900) b.classList.add('tight');
+      };
+      place();
+      b.__place = place;
+      setTimeout(place, 220);
+    }
     setTimeout(function () { b.classList.add('out'); }, 2400);
     setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 3100);
   }
-  function bubbleMySeat(text) {
+  function bubbleMySeat(text, sender) {
     var seats = document.querySelectorAll('#seats .seat');
     for (var i = 0; i < seats.length; i++) {
-      if (seats[i].classList.contains('me')) { bubbleAt(seats[i], text); return; }
+      if (seats[i].classList.contains('me')) { bubbleAt(seats[i], text, sender || myNick()); return; }
     }
   }
   HM.bubbleMySeat = bubbleMySeat;
+  /* 화면이 바뀌면(회전·리사이즈·패널 열기) 떠 있는 말풍선 자리를 다시 잡는다 */
+  HM.reflowBubbles = function () {
+    var layer = $('bubbleLayer');
+    if (!layer) return;
+    Array.prototype.forEach.call(layer.querySelectorAll('.seat-bubble'), function (b) {
+      if (b.__place) { try { b.__place(); } catch (e) { /* ignore */ } }
+    });
+  };
+  window.addEventListener('resize', function () { setTimeout(HM.reflowBubbles, 120); });
+  window.addEventListener('orientationchange', function () { setTimeout(HM.reflowBubbles, 260); });
 
-  /* 채팅에 새 메시지가 오면 그 좌석 위에 잠깐 말풍선을 띄운다 */
+  /* 채팅에 새 메시지가 오면 그 좌석에 잠깐 말풍선을 띄운다 */
   var shownIds = {};
   HM.onChat = function (list, myUid) {
     if (!Array.isArray(list)) return;
@@ -1120,6 +1553,8 @@
       if (!txt) return;
       // 이모티콘(짧은 이모지)만 말풍선으로
       if (Array.from(txt).length > 3) return;
+      /* 내가 방금 😀 버튼으로 보낸 것은 이미 띄웠다 — 두 번 뜨지 않게 */
+      if (myUid && String(m.uid || '') === myUid && Date.now() - selfEmoteAt < 3000 && txt === selfEmoteText) return;
       var seats = document.querySelectorAll('#seats .seat');
       var st = (App() && App().S && App().S.table) || null;
       var seatIdx = -1;
@@ -1130,7 +1565,7 @@
         });
       }
       if (seatIdx < 0 && (!m.uid && !m.name)) seatIdx = -1;
-      if (st && seatIdx >= 0 && seats[seatIdx]) bubbleAt(seats[seatIdx], txt);
+      if (st && seatIdx >= 0 && seats[seatIdx]) bubbleAt(seats[seatIdx], txt, m.name || (st.seats[seatIdx] && st.seats[seatIdx].name) || '');
     });
     if (Object.keys(shownIds).length > 200) shownIds = {};
   };
@@ -1165,11 +1600,35 @@
     if (!s) return '?';
     return (Array.from(s)[0] || '?').toUpperCase();
   }
+  function seatStreakOf(seat, isMe) {
+    if (isMe) return HM.streak();
+    if (!seat) return 0;
+    var rows = (HM.lb && HM.lb.rows) || [];
+    var found = null;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (!r) continue;
+      if (seat.uid && (r.uid || r.id) === seat.uid) { found = r; break; }
+      if (!found && seat.name && r.name === seat.name) found = r;
+    }
+    if (found) return Math.max(0, Math.round(Number(found.st) || 0));
+    return Math.max(0, Math.round(Number(seat.streak) || 0));
+  }
   HM.paintSeat = function (el, seat, isMe) {
     if (!el || !seat) return;
     var av = el.querySelector('.avatar');
     var nm = el.querySelector('.nm');
     if (!av) return;
+    /* 🔥 연승 배지 — 내 자리는 내 전적, 남의 자리는 공개 순위표(uid/닉네임) 기록 */
+    if (nm) {
+      var sn = seatStreakOf(seat, isMe);
+      var sb = nm.querySelector('.seat-streak');
+      if (sn >= 2) {
+        if (!sb) { sb = document.createElement('i'); sb.className = 'seat-streak'; nm.appendChild(sb); }
+        sb.textContent = '🔥' + sn;
+        sb.title = sn + '연승 중';
+      } else if (sb) sb.remove();
+    }
     var d = isMe ? HM.decor() : decorOfSeat(seat);
     if (!d) {
       av.textContent = initialOf(seat.name);
@@ -1262,16 +1721,145 @@
   /* =========================================================
      홈 전체 다시 그리기
      ========================================================= */
+  /* =========================================================
+     v6 — 📅 7일 출석 · ⚡ 오늘의 특가 · 🎁 무료 상자 배지 · 🔥 연승
+     ========================================================= */
+  function fmtCool(ms) {
+    var s = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+    var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if (d > 0) return d + '일 ' + h + '시간';
+    if (h > 0) return h + '시간 ' + m + '분';
+    return Math.max(1, m) + '분';
+  }
+  var fmtCoolText = fmtCool;
+
+  function streakBadge(n, cls) {
+    var v = Math.max(0, Math.round(Number(n) || 0));
+    if (v < 2) return '';
+    return '<span class="streak-badge' + (cls ? ' ' + cls : '') + '" title="' + v + '연승 중">🔥 ' + v + '연승</span>';
+  }
+  HM.streakBadge = streakBadge;
+
+  /* ---- 📅 출석 ---- */
+  function paintAttend() {
+    var body = $('attendBody');
+    if (!body) return;
+    var info = HM.attend();
+    var days = HM.ATT_DAYS();
+    var sub = $('attendSub');
+    if (sub) sub.textContent = info.claimedToday ? '오늘 완료 · 내일 다시' : info.nextDay + '일차 보상 준비';
+    var cells = days.map(function (r, i) {
+      var d = i + 1;
+      var done = info.day >= d;
+      var now = !info.claimedToday && d === info.nextDay;
+      return '<div class="att-day' + (done ? ' done' : '') + (now ? ' now' : '') + (d === 7 ? ' final' : '') + '">' +
+        '<span class="ad-top"><b>' + d + '일</b>' + (done ? '<i class="ad-check">✔</i>' : now ? '<i class="ad-now">오늘</i>' : '') + '</span>' +
+        '<span class="ad-rew"><em>🪙</em>' + money(r.chips) + '<i>칩</i></span>' +
+        '<span class="ad-rew gem"><em>💎</em>' + r.gems + '</span>' +
+        (r.ti ? '<span class="ad-cos">🏷️ 출석왕 칭호</span>' : '') +
+      '</div>';
+    }).join('');
+    var next = days[Math.max(0, info.nextDay - 1)] || days[0];
+    body.innerHTML =
+      '<div class="att-hero"><b>' + (info.day >= 7 ? '한 바퀴 완주' : info.day <= 0 ? '아직 0일 — 지금 시작!' : info.day + '일 / 7일') + '</b>' +
+        '<span>' + (info.claimedToday ? '오늘 출석 완료 — 내일 다시 오세요' : info.nextDay + '일차 보상이 준비되었습니다') + '</span>' +
+        '<div class="att-bar"><i style="width:' + Math.round((info.day / 7) * 100) + '%"></i></div>' +
+        '<div class="att-meta"><span>총 출석 <b>' + info.total + '</b>일</span><span>한국 시간 ' + info.today + ' 기준</span></div>' +
+      '</div>' +
+      '<div class="att-grid">' + cells + '</div>' +
+      '<p class="cos-hint">하루에 한 번, 7일을 다 채우면 <b>다음 날 다시 1일차</b>로 돌아갑니다. 하루를 놓쳐도 진행은 이어져요. ' +
+        '7일째에는 큰 칩·보석과 함께 <b>라운지 출석왕</b> 칭호를 받습니다(이미 있으면 💎 50개로 대신 지급).</p>' +
+      '<div class="rowbtns narrow"><button class="btn primary big att-claimbtn" type="button" id="attClaimBtn"' + (info.claimedToday ? ' disabled' : '') + '>' +
+        (info.claimedToday ? '오늘 출석 완료 · 내일 다시' : info.nextDay + '일차 출석하기 · 🪙' + money(next.chips) + ' + 💎' + next.gems) +
+      '</button></div>';
+    var b = $('attClaimBtn');
+    if (b) b.onclick = function () {
+      var r = HM.claimAttend();
+      if (r.err) { toast(r.err); HM.sfx('error'); return; }
+      toast(r.day + '일차 출석 · +' + money(r.chips) + '칩 · 💎' + r.gems + (r.title ? ' · 🏷️ ' + r.title + ' 획득!' : ''));
+      paintAttend(); paintAssets(); paintTop(); renderAttDot(); renderFreeBoxBadges();
+      paintRank();
+    };
+  }
+  function openAttend() { buildModals(); paintAttend(); openModal('attendModal'); }
+  HM.openAttend = openAttend;
+  function renderAttDot() {
+    var info = HM.attend();
+    var dot = $('attDot');
+    if (dot) dot.hidden = info.claimedToday;
+    var b = $('homeAttend');
+    if (b) {
+      b.classList.toggle('has-claim', !info.claimedToday);
+      b.title = info.claimedToday ? '오늘 출석 완료 — 내일 다시' : info.nextDay + '일차 출석 보상이 준비되었습니다';
+    }
+  }
+
+  /* ---- ⚡ 오늘의 특가 배너 ---- */
+  var dealIdx = 0;
+  function paintDeal() {
+    var btn = $('ccDeal');
+    if (!btn) return;
+    var ds = HM.deals();
+    if (!ds.length) { btn.hidden = true; return; }
+    dealIdx = dealIdx % ds.length;
+    var d = ds[dealIdx];
+    var it = HM.itemOf(d.kind, d.id);
+    if (!it) { btn.hidden = true; return; }
+    var pr = HM.priceNow(d.kind, d.id);
+    var nm = $('dealName'), off = $('dealOff'), price = $('dealPrice');
+    if (nm) nm.textContent = it.name || it.e || '';
+    if (off) off.textContent = d.off + '% OFF';
+    if (price) price.innerHTML = it.gem
+      ? '원가 💎' + money(pr.base) + ' → 💎' + money(pr.gems)
+      : '원가 ' + money(pr.base) + '칩 → ' + money(pr.chips) + '칩';
+    btn.hidden = false;
+    btn.dataset.deal = d.kind + ':' + d.id;
+    btn.title = '오늘의 특가 · ' + (it.name || '') + ' ' + d.off + '% 할인';
+  }
+  setInterval(function () {
+    var home = $('home');
+    if (!home || home.hidden) return;
+    var ds = HM.deals ? HM.deals() : [];
+    if (ds.length < 2) return;
+    dealIdx = (dealIdx + 1) % ds.length;
+    paintDeal();
+  }, 5200);
+
+  /* ---- 🎁 무료 상자 배지 · 쿨타임 표시 ---- */
+  function renderFreeBoxBadges() {
+    var ready = HM.anyFreeBox();
+    var b = $('ccBoxFree');
+    if (b) b.hidden = !ready;
+    var card = $('ccBox');
+    if (card) {
+      card.classList.toggle('has-free', ready);
+      card.title = ready ? '무료로 열 수 있는 상자가 있어요' : '상자 뽑기';
+    }
+  }
+  setInterval(function () {
+    document.querySelectorAll('[data-freecool]').forEach(function (el) {
+      var left = HM.boxFreeLeft(el.dataset.freecool);
+      if (left <= 0) { paintBox(); renderFreeBoxBadges(); return; }
+      el.textContent = '🎁 무료 ' + fmtCool(left) + ' 뒤';
+    });
+    renderFreeBoxBadges();
+  }, 1000);
+
   function paintHome() {
     buildModals();
     applyTheme();
     paintTop();
     paintAssets();
     paintRank();
+    renderAttDot();
+    paintDeal();
+    renderFreeBoxBadges();
     if (!$('metaModal').hidden) { paintPreview(); }
+    if (!$('shopModal').hidden) paintShop();
     if (!$('achModal').hidden) paintAch();
     if (!$('bossModal').hidden) paintBoss();
     if (!$('boxModal').hidden) paintBox();
+    if (!$('attendModal').hidden) paintAttend();
   }
   HM.paintHome = paintHome;
 
@@ -1297,8 +1885,9 @@
   HM.onSound = function () { paintTop(); };
   HM.onEquip = function () { applyTheme(); paintTop(); if (App()) App().render && App().render(); };
   HM.onChange = function () {
-    paintTop(); paintAssets(); paintRank();
+    paintTop(); paintAssets(); paintRank(); paintDeal(); renderFreeBoxBadges(); renderAttDot();
     var g = $('metaGems'); if (g) g.textContent = '💎 ' + money(HM.gems());
+    var g0 = $('shopGems'); if (g0) g0.textContent = '💎 ' + money(HM.gems());
     var g2 = $('boxGems'); if (g2) g2.textContent = '💎 ' + money(HM.gems());
     var g3 = $('bossGems'); if (g3) g3.textContent = '💎 ' + money(HM.gems());
     var g4 = $('achGems'); if (g4) g4.textContent = '💎 ' + money(HM.gems());
@@ -1343,7 +1932,11 @@
       if (el) el.addEventListener('click', function (e) { e.preventDefault(); HM.sfx('click'); fn(e); });
     };
     on('homeNick', function () { openDeco('cos'); });
-    on('ccGems', function () { openDeco('cos'); mFilter = 'gem'; paintCos(); });
+    on('ccGems', function () { openShop('av'); });
+    on('ccShop', function () { openShop('deal'); });
+    on('homeAttend', function () { openAttend(); });
+    on('ccDeal', function () { openShop('deal'); });
+    on('btnEmote', function () { openEmotePal(); });
     on('ccBox', function () { showBox(); });
     on('ccManage', function () { if (window.Online && window.Online.openAccount) window.Online.openAccount(); });
     on('homeSound', function () { HM.setSound(!HM.soundOn()); });

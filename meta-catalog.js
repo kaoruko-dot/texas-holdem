@@ -80,6 +80,8 @@
     { id: 'bt2', name: '상자지기', gacha: true, rarity: 'common' },
     { id: 'bt3', name: '별을 뽑는 자', gacha: true, rarity: 'rare' },
     { id: 'bt4', name: '전설의 뽑기왕', gacha: true, rarity: 'legend' }
+    /* v6 — 📅 7일 출석 완주 보상 (상점·상자에서는 나오지 않는다) */
+    ,{ id: 'ta1', name: '라운지 출석왕', attend: true }
   ];
 
   /* ---------------- 배경 테마 ---------------- */

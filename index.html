@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="color-scheme" content="dark" />
 <title>텍사스 홀덤 · 가상 칩</title>
-<meta name="description" content="실제 돈 없이 가상 칩으로 즐기는 텍사스 홀덤. 최대 8인 테이블, 초보자 튜토리얼과 족보표, 친구와 온라인 방." />
+<meta name="description" content="실제 돈 없이 가상 칩으로 즐기는 텍사스 홀덤. 최대 8인 테이블, 초보자 튜토리얼과 족보표, 친구와 온라인 방, 상점·출석·특가·무료 상자·연승 배지." />
 <meta name="theme-color" content="#0a1611" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -90,6 +90,8 @@
       </div>
       <div class="table-note" id="tableNote"></div>
     </div>
+    <!-- v6 — 엄지가 닿는 아래쪽에 이모티콘 버튼(게임 중) -->
+    <button class="emote-fab" id="btnEmote" type="button" aria-label="이모티콘 보내기" title="이모티콘">😀</button>
   </main>
 
   <section class="helper on" id="helper" aria-live="polite" role="button" tabindex="0" aria-label="내 패 분석 자세히 보기">
@@ -240,6 +242,8 @@
         <span class="pill live off" id="homeLive"><span class="live-dot"></span><span id="homeLiveText">오프라인</span></span>
         <span class="pill net-count" id="homeOnlineCount" title="지금 접속 중인 인원">⚪ 접속 —</span>
         <button class="pill" id="homeRecord" type="button" data-home="account"><span id="homeRecordText">전적 —</span></button>
+        <span class="pill streak-pill" id="homeStreak" hidden title="지금 연승 중">🔥 <b>0</b>연승</span>
+        <button class="pill att-pill" id="homeAttend" type="button" title="7일 출석 체크">📅 출석<i class="att-dot" id="attDot" hidden></i></button>
         <button class="pill sound-pill" id="homeSound" type="button" aria-label="효과음 켜기/끄기" title="효과음">🔊</button>
       </div>
     </header>
@@ -286,8 +290,13 @@
         </div>
         <div class="cc-shop">
           <button class="cc-gem" id="ccGems" type="button" aria-label="보석 상점 열기">💎 <b>0</b></button>
-          <button class="cc-box" id="ccBox" type="button"><span class="cc-box-ic" aria-hidden="true">🎁</span>상자 뽑기<small id="ccBoxNext">일반 50,000칩~</small></button>
+          <button class="cc-box" id="ccBox" type="button"><span class="cc-box-ic" aria-hidden="true">🎁</span>상자<i class="cc-free" id="ccBoxFree" hidden>무료</i></button>
+          <button class="cc-shopbtn" id="ccShop" type="button" aria-label="상점 열기"><span aria-hidden="true">🛒</span>상점</button>
         </div>
+        <button class="cc-deal" id="ccDeal" type="button" hidden aria-label="오늘의 특가 상품">
+          <span class="cd-top"><i aria-hidden="true">⚡</i>오늘의 특가<b id="dealOff">0%</b><span class="cd-go">상점 ›</span></span>
+          <span class="cd-main"><b id="dealName">—</b><span id="dealPrice">—</span></span>
+        </button>
         <div class="cc-goal" id="ccGoal" aria-label="다음 목표"></div>
         <div class="cc-recent" id="ccRecent" aria-label="최근 만난 상대"></div>
         <div class="cc-record" id="chipsRecord">0승 0패</div>

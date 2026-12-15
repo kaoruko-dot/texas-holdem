@@ -16,6 +16,19 @@
     var p = function (x) { return (x < 10 ? '0' : '') + x; };
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
+  /* 한국 시간(Asia/Seoul) 오늘 날짜 — 출석·특가는 이 날짜를 기준으로 바뀜다 */
+  function dayKeyKST() {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    } catch (e) { return dayKey(); }
+  }
+  function fmtCool(ms) {
+    var s = Math.max(0, Math.ceil(num(ms) / 1000));
+    var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if (d > 0) return d + '일 ' + h + '시간';
+    if (h > 0) return h + '시간 ' + m + '분';
+    return Math.max(1, m) + '분';
+  }
   function App() { return window.HoldemApp || null; }
   function Onl() { return window.Online || null; }
   function profile() { var O = Onl(); return (O && O.O && O.O.user) ? (O.O.profile || {}) : null; }
@@ -42,6 +55,11 @@
     recent: [],         // 최근 만난 상대 [{ name, at }]
     today: { date: '', base: 0, spent: 0 },
     boxes: 0,
+    /* v6 — 출석 · 무료 상자 쿨타임 · 오늘의 특가 · 새로 얻은 꾸미기 표시 */
+    att: { day: 0, last: '', cyc: 0, total: 0 },
+    bx: {},
+    deal: { d: '', items: [] },
+    newItems: {},
     sound: true,
     lbOn: true,
     hideLb: false
@@ -101,21 +119,43 @@
     var t = raw.today || {};
     s.today = { date: String(t.date || ''), base: floor(t.base), spent: floor(t.spent) };
     s.boxes = floor(raw.boxes);
+    var at = raw.att || {};
+    s.att = {
+      day: Math.min(7, floor(at.day)), last: String(at.last || '').slice(0, 10),
+      cyc: floor(at.cyc), total: floor(at.total)
+    };
+    s.bx = {};
+    var bx = (raw.bx && typeof raw.bx === 'object') ? raw.bx : {};
+    Object.keys(bx).forEach(function (k) { if (/^box[123]$/.test(k)) s.bx[k] = num(bx[k]); });
+    var dl = raw.deal || {};
+    s.deal = {
+      d: String(dl.d || '').slice(0, 10),
+      items: (Array.isArray(dl.items) ? dl.items : []).slice(0, 3).map(function (x) {
+        return { kind: String((x && x.kind) || ''), id: String((x && x.id) || ''), off: Math.max(0, Math.min(55, floor(x && x.off))) };
+      }).filter(function (x) { return !!x.id; })
+    };
+    s.newItems = {};
+    var ni = (raw.newItems && typeof raw.newItems === 'object') ? raw.newItems : {};
+    Object.keys(ni).forEach(function (k) { if (k.indexOf(':') > 0) s.newItems[k] = num(ni[k]); });
     s.sound = raw.sound !== false;
     s.hideLb = raw.hideLb === true;
     s.at = num(raw.at);
     return s;
   }
 
+  var loaded = false;
   function load() {
     var raw = null;
     try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { raw = null; }
     M = norm(raw);
+    loaded = true;
     rollDay();
   }
 
   var saveTimer = null;
   function save(now) {
+    /* 첫 load 전에는 저장하지 않는다 — 부팅 전 화면 갱신이 저장된 기록을 기본값으로 덮어쓰지 않게 */
+    if (!loaded) return;
     M.at = Date.now();
     try { localStorage.setItem(KEY, JSON.stringify(M)); } catch (e) { /* ignore */ }
     if (now) { pushServer(); return; }
@@ -147,6 +187,7 @@
   }
 
   function rollDay() {
+    if (!loaded) return;
     var today = dayKey();
     if (M.today.date === today) return;
     var base = 0;
@@ -330,6 +371,229 @@
   HM.spend = spend;
 
   /* =========================================================
+     v6 — 📅 7일 출석 · ⚡ 오늘의 특가 · 🎁 무료 상자 · ♻️ 되팔기 · 🔥 연승
+     =========================================================
+     · 출석·특가는 한국 시간(Asia/Seoul) 날짜 기준 — 하루에 한 번 / 하루 동안 같은 상품
+     · 무료 상자는 일반 3시간 · 고급 24시간 · 전설 5일마다 1회 (칩을 받지 않는다)
+     · 되팔기는 기준가(정가)의 50% — 상자 한정은 팔지 않는다
+     ========================================================= */
+  /* ---- 📅 7일 출석 ---- */
+  var ATT_DAYS = [
+    { chips: 3000, gems: 2 },
+    { chips: 6000, gems: 3 },
+    { chips: 10000, gems: 4 },
+    { chips: 16000, gems: 6 },
+    { chips: 25000, gems: 8 },
+    { chips: 40000, gems: 10 },
+    { chips: 100000, gems: 30, ti: 'ta1' }
+  ];
+  function attInfo() {
+    var a = M.att || { day: 0, last: '', cyc: 0, total: 0 };
+    var today = dayKeyKST();
+    var claimed = a.last === today;
+    return {
+      day: Math.min(7, floor(a.day)), last: a.last, cyc: floor(a.cyc), total: floor(a.total),
+      today: today, claimedToday: claimed, nextDay: a.day >= 7 ? 1 : floor(a.day) + 1,
+      can: !claimed
+    };
+  }
+  HM.attend = attInfo;
+  HM.ATT_DAYS = function () { return ATT_DAYS.map(function (r) { return { chips: r.chips, gems: r.gems, ti: r.ti || '' }; }); };
+  function attClaim() {
+    var info = attInfo();
+    if (info.claimedToday) return { err: '오늘은 이미 받았어요 — 내일 다시 출석할 수 있어요', already: true, day: info.nextDay };
+    var d = Math.max(1, Math.min(7, info.day >= 7 ? 1 : info.day + 1));
+    var rew = ATT_DAYS[d - 1];
+    var a = M.att;
+    if (a.day >= 7) { a.day = 0; a.cyc = floor(a.cyc) + 1; }
+    var gems = rew.gems;
+    var title = '';
+    if (rew.ti) {
+      var it = itemOf('ti', rew.ti);
+      if (it && !owns('ti', it.id)) { grant('ti', it.id); title = it.name; }
+      else gems += 50;
+    }
+    if (rew.chips) { App() && App().walletAdd(rew.chips); }
+    addGems(gems);
+    a.day = d;
+    a.last = info.today;
+    a.total = floor(a.total) + 1;
+    save(true);
+    HM.sfx('chip');
+    if (d === 7) setTimeout(function () { HM.sfx('rare'); }, 220);
+    if (HM.onChange) HM.onChange();
+    return { ok: true, day: d, chips: rew.chips, gems: gems, title: title, att: attInfo() };
+  }
+  HM.claimAttend = attClaim;
+
+  /* ---- ⚡ 오늘의 특가 ---- */
+  function hashNum(s) {
+    var h = 2166136261, t = String(s || '');
+    for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function mulberry(seed) {
+    var s = seed >>> 0;
+    return function () {
+      s = (s + 0x6D2B79F5) >>> 0;
+      var t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  /* 특가 후보 — 아직 안 산 상점 상품(쩐·💎), 상자 한정은 제외 */
+  function dealPool() {
+    var out = [];
+    ['av', 'fr', 'ti', 'bd', 'em'].forEach(function (k) {
+      listOf(k).forEach(function (it) {
+        if (!it || !it.id || it.gacha || it.attend) return;
+        if (!(it.price || it.gem)) return;
+        if (owns(k, it.id)) return;
+        out.push({ kind: k, id: it.id });
+      });
+    });
+    return out.sort(function (a, b) { return (a.kind + ':' + a.id).localeCompare(b.kind + ':' + b.id); });
+  }
+  function buildDeals(key) {
+    var pool = dealPool();
+    var rnd = mulberry(hashNum('deal:' + key));
+    var val = function (x) {
+      var it = itemOf(x.kind, x.id) || {};
+      return Math.max(floor(it.price), floor(it.gem) * 10000);
+    };
+    var tiers = [
+      pool.filter(function (x) { return val(x) <= 300000; }),
+      pool.filter(function (x) { return val(x) > 300000 && val(x) <= 3000000; }),
+      pool.filter(function (x) { return val(x) > 3000000; })
+    ];
+    var items = [];
+    var offOne = function () { return 20 + 5 * Math.floor(rnd() * 7); };   /* 20~50% */
+    tiers.forEach(function (t) {
+      if (!t.length || items.length >= 3) return;
+      var pick = t[Math.floor(rnd() * t.length)];
+      items.push({ kind: pick.kind, id: pick.id, off: offOne() });
+    });
+    if (items.length < 3) {
+      var rest = pool.filter(function (x) { return !items.some(function (i) { return i.kind === x.kind && i.id === x.id; }); });
+      while (items.length < 3 && rest.length) {
+        var p = rest.splice(Math.floor(rnd() * rest.length), 1)[0];
+        items.push({ kind: p.kind, id: p.id, off: offOne() });
+      }
+    }
+    M.deal = { d: key, items: items };
+    try { save(); } catch (e) { /* ignore */ }
+    return items;
+  }
+  function dealsToday() {
+    var key = dayKeyKST();
+    if (!M.deal || M.deal.d !== key || !Array.isArray(M.deal.items) || !M.deal.items.length) buildDeals(key);
+    return (M.deal.items || []).filter(function (x) {
+      return x && x.id && itemOf(x.kind, x.id) && !owns(x.kind, x.id);
+    });
+  }
+  HM.deals = dealsToday;
+  function dealOff(kind, id) {
+    var found = null;
+    dealsToday().forEach(function (x) { if (x.kind === kind && x.id === id) found = x.off; });
+    return found == null ? 0 : found;
+  }
+  HM.dealOff = dealOff;
+  /* 지금 이 상품의 실제 결제 금액 — 특가가 걸려 있으면 할인된 값 */
+  function priceNow(kind, id) {
+    var it = itemOf(kind, id);
+    if (!it) return { chips: 0, gems: 0, off: 0 };
+    var off = dealOff(kind, id);
+    if (it.gem) {
+      var g = floor(it.gem);
+      return { chips: 0, gems: Math.max(1, Math.round(g * (100 - off) / 100)), off: off, base: g, kind: 'gem' };
+    }
+    var p = floor(it.price);
+    var cut = Math.max(1, Math.round(p * (100 - off) / 100 / 100) * 100);
+    return { chips: off ? cut : p, gems: 0, off: off, base: p, kind: 'chip' };
+  }
+  HM.priceNow = priceNow;
+
+  /* ---- 🎁 무료 상자 쿨타임 ---- */
+  var BOX_FREE = { box1: 3 * 3600 * 1000, box2: 24 * 3600 * 1000, box3: 5 * 24 * 3600 * 1000 };
+  function boxFreeLeft(id) {
+    var cool = BOX_FREE[id] || 0;
+    if (!cool) return 0;
+    var at = num(M.bx[id]);
+    if (!at) return 0;
+    return Math.max(0, at + cool - Date.now());
+  }
+  function boxFreeReady(id) { return !!BOX_FREE[id] && boxFreeLeft(id) <= 0; }
+  HM.boxFreeLeft = boxFreeLeft;
+  HM.boxFreeReady = boxFreeReady;
+  HM.boxFreeCool = function (id) { return BOX_FREE[id] || 0; };
+  HM.anyFreeBox = function () { return CAT.BOXES.some(function (b) { return boxFreeReady(b.id); }); };
+
+  /* ---- ♻️ 되팔기 (기준가의 50%) ---- */
+  function sellValue(kind, id) {
+    var it = itemOf(kind, id);
+    if (!it) return { chips: 0, gems: 0 };
+    if (it.gem) return { chips: 0, gems: Math.max(1, Math.round(floor(it.gem) * 0.5)) };
+    if (it.price) return { chips: Math.max(1, Math.round(floor(it.price) * 0.5 / 100) * 100), gems: 0 };
+    return { chips: 0, gems: 0 };
+  }
+  HM.sellValue = sellValue;
+  function sellable(kind, id) {
+    var it = itemOf(kind, id);
+    if (!it || !owns(kind, id) || it.gacha) return false;
+    var v = sellValue(kind, id);
+    return !!(v.chips || v.gems);
+  }
+  HM.sellable = sellable;
+  function sell(kind, id) {
+    var it = itemOf(kind, id);
+    if (!it) return { err: '없는 상품이에요' };
+    if (!owns(kind, id)) return { err: '보유하지 않은 상품이에요' };
+    if (!sellable(kind, id)) return { err: '이 상품은 되팔 수 없어요 — 상자에서만 나오는 한정 아이템' };
+    var v = sellValue(kind, id);
+    M.owned[kind] = (M.owned[kind] || []).filter(function (x) { return x !== id; });
+    var un = false;
+    if (kind !== 'em' && M.equip[kind] === id) {
+      M.equip[kind] = { av: 'a0', fr: 'f0', ti: '', bd: 'b0' }[kind] || '';
+      un = true;
+    }
+    if (v.chips) {
+      App() && App().walletAdd(v.chips);
+      /* 되판 돈은 쓴 돈을 되돌려 받는 것 — 오늘 손익이 이득으로 보이지 않게 지출에서 뺀다 */
+      rollDay();
+      M.today.spent = Math.max(0, floor(M.today.spent - v.chips));
+    }
+    if (v.gems) addGems(v.gems);
+    var nk = kind + ':' + id;
+    if (M.newItems) delete M.newItems[nk];
+    save(true);
+    HM.sfx('chip');
+    if (HM.onChange) HM.onChange();
+    if (un && HM.onEquip) HM.onEquip(kind, M.equip[kind]);
+    return { ok: true, chips: v.chips, gems: v.gems, unequipped: un };
+  }
+  HM.sell = sell;
+
+  /* ---- 🔥 연승 ---- */
+  function streakNow() { return floor(M.ach.streak); }
+  HM.streak = streakNow;
+
+  /* ---- NEW 배지 (새로 얻은 꾸미기) ---- */
+  function markNew(kind, id) {
+    if (!kind || !id) return;
+    if (!M.newItems || typeof M.newItems !== 'object') M.newItems = {};
+    M.newItems[kind + ':' + id] = Date.now();
+  }
+  function clearNew(kind, id) { if (M.newItems) delete M.newItems[kind + ':' + id]; }
+  HM.markNew = markNew;
+  HM.clearNew = clearNew;
+  HM.isNew = function (kind, id) { return !!(M.newItems && M.newItems[kind + ':' + id]); };
+  HM.newCount = function (kind) {
+    var n = 0;
+    Object.keys(M.newItems || {}).forEach(function (k) { if (!kind || k.indexOf(kind + ':') === 0) n++; });
+    return n;
+  };
+
+  /* =========================================================
      꾸미기 소유/장착
      ========================================================= */
   var LISTS = { av: 'AVATARS', fr: 'FRAMES', ti: 'TITLES', bd: 'BACKDROPS', em: 'EMOTES' };
@@ -346,7 +610,7 @@
   function grant(kind, id) {
     if (!itemOf(kind, id)) return false;
     if (!Array.isArray(M.owned[kind])) M.owned[kind] = [];
-    if (M.owned[kind].indexOf(id) < 0) M.owned[kind].push(id);
+    if (M.owned[kind].indexOf(id) < 0) { M.owned[kind].push(id); markNew(kind, id); }
     return true;
   }
   HM.grant = grant;
@@ -379,6 +643,7 @@
   function unlocked(it) {
     if (!it) return false;
     if (it.free) return true;
+    if (it.attend) return false;            /* 출석 완주 보상 — 상점·상자에서는 열리지 않는다 */
     if (it.req) return reqMet(it.req);
     if (it.ch) return !!M.chapClaimed[it.ch];
     if (it.price || it.gem || it.gacha) return true;
@@ -389,6 +654,7 @@
   function reqText(it) {
     if (!it) return '';
     if (it.free) return '기본';
+    if (it.attend) return '출석 7일 완주';
     if (it.gacha) return '상자 한정 · ' + (CAT.RARITY[it.rarity] || {}).name;
     if (it.price) return money(it.price) + '칩';
     if (it.gem) return '💎 ' + money(it.gem);
@@ -407,6 +673,7 @@
     if (kind === 'em') return { err: '이모티콘은 장착하지 않아요' };
     if (!owns(kind, id)) return { err: '아직 보유하지 않은 아이템이에요' };
     M.equip[kind] = id;
+    clearNew(kind, id);
     save(true);
     HM.sfx('click');
     if (HM.onChange) HM.onChange();
@@ -415,23 +682,25 @@
   }
   HM.equip = equip;
 
-  /* 칩/보석으로 구매 */
+  /* 칩/보석으로 구매 — ⚡ 오늘의 특가가 걸려 있으면 할인된 금액으로 결제한다 */
   function buy(kind, id) {
     var it = itemOf(kind, id);
     if (!it) return { err: '없는 상품이에요' };
     if (owns(kind, id)) return { err: '이미 보유한 아이템이에요', already: true };
     if (it.gacha) return { err: '상자에서만 나오는 한정 아이템이에요 — 🎁 상자 뽑기에서 도전해 보세요' };
+    if (it.attend) return { err: '출석 7일을 완주하면 받는 칭호예요' };
     if (it.req || it.ch) {
       if (!unlocked(it)) return { err: '아직 잠겨 있어요 — ' + reqText(it) + ' 조건을 달성하면 열려요' };
     }
     var res;
+    var dp = priceNow(kind, id);
     if (it.gem) {
-      res = payGems(it.gem);
+      res = payGems(dp.gems);
       if (res.err) return res;
     } else if (it.price) {
-      res = payChips(it.price);
+      res = payChips(dp.chips);
       if (res.err) return res;
-      spend(it.price);
+      spend(dp.chips);
     } else {
       return { err: '구매할 수 없는 상품이에요' };
     }
@@ -439,7 +708,7 @@
     save(true);
     if (it.gem) HM.sfx('gem'); else HM.sfx('chip');
     if (HM.onChange) HM.onChange();
-    return { ok: true, paid: res.paid };
+    return { ok: true, paid: res.paid, off: dp.off, listPrice: it.gem || it.price };
   }
   HM.buy = buy;
 
@@ -507,14 +776,20 @@
     return null;
   }
 
-  function openBox(boxId, count) {
+  function openBox(boxId, count, opts) {
     var box = boxOf(boxId);
     if (!box) return { err: '없는 상자예요' };
-    count = count === 5 ? 5 : 1;
-    var price = box.price * count;
-    var pay = payChips(price);
-    if (pay.err) return pay;
-    spend(price);
+    var free = !!(opts && opts.free);
+    count = !free && count === 5 ? 5 : 1;
+    var price = free ? 0 : box.price * count;
+    if (free) {
+      if (!boxFreeReady(box.id)) return { err: '아직 무료로 열 수 있는 시간이 아니에요 — ' + fmtCool(boxFreeLeft(box.id)) + ' 뒤에 다시 오세요' };
+      M.bx[box.id] = Date.now();
+    } else {
+      var pay = payChips(price);
+      if (pay.err) return pay;
+      spend(price);
+    }
     M.boxes = floor(M.boxes + count);
     M.ach.boxes = floor(M.ach.boxes + count);
 
@@ -524,7 +799,8 @@
       var forceMin = '';
       if (count === 5 && i === 0) forceMin = (box.id === 'box3') ? 'rare' : 'advanced';
       var one = drawOne(box, out, forceMin);
-      var extra = rollExtra(box);
+      /* 무료 상자는 칩을 돌려주지 않는다 (빈 상자→칩 환급 악용 방지) */
+      var extra = free ? null : rollExtra(box);
       var entry = { main: one, extra: extra };
       if (one.type === 'cos') {
         if (one.dup) {
@@ -551,9 +827,10 @@
     checkAchievements(true);
     HM.sfx(legend ? 'rare' : 'box');
     if (HM.onChange) HM.onChange();
-    return { ok: true, box: box, count: count, price: price, items: out };
+    return { ok: true, box: box, count: count, price: price, free: free, items: out };
   }
   HM.openBox = openBox;
+  HM.openFreeBox = function (boxId) { return openBox(boxId, 1, { free: true }); };
 
   /* 확률표 문구 */
   function boxOdds(box) {
@@ -817,7 +1094,7 @@
       return {
         uid: 'rival-' + i, name: r.name, rival: true,
         total: total, chips: Math.round(total * 0.35), bank: Math.round(total * 0.65),
-        gems: 0, av: r.av, fr: r.fr, ti: r.ti, bd: r.bd,
+        gems: 0, av: r.av, fr: r.fr, ti: r.ti, bd: r.bd, st: [4, 2, 0, 3, 6][i] || 0,
         todayNet: Math.round(total * day / 10), todayRate: day * 100,
         at: Date.now()
       };
@@ -834,6 +1111,7 @@
       total: w + b, chips: w, bank: b,
       gems: gems(),
       av: M.equip.av, fr: M.equip.fr, ti: M.equip.ti, bd: M.equip.bd,
+      st: streakNow(),
       todayNet: t.net, todayRate: t.rate,
       at: Date.now()
     };
@@ -853,7 +1131,7 @@
         total: floor(r.total != null ? r.total : (num(r.chips) + num(r.bank))),
         chips: floor(r.chips), bank: floor(r.bank), gems: floor(r.gems),
         av: r.av || 'a0', fr: r.fr || 'f0', ti: r.ti || '', bd: r.bd || 'b0',
-        todayNet: num(r.todayNet), todayRate: num(r.todayRate),
+        st: floor(r.st), todayNet: num(r.todayNet), todayRate: num(r.todayRate),
         at: num(r.at)
       });
     });
@@ -877,7 +1155,7 @@
     var doc = {
       lb: '1', uid: O.O.uid, name: rows.name,
       chips: rows.chips, bank: rows.bank, total: rows.total, gems: rows.gems,
-      av: rows.av, fr: rows.fr, ti: rows.ti, bd: rows.bd,
+      av: rows.av, fr: rows.fr, ti: rows.ti, bd: rows.bd, st: rows.st,
       todayNet: rows.todayNet, todayRate: Math.round(rows.todayRate * 10) / 10,
       hidden: !!M.hideLb, at: Date.now(), updatedAt: Date.now()
     };
@@ -930,7 +1208,7 @@
         total: floor(r.total != null ? r.total : (num(r.chips) + num(r.bank))),
         chips: floor(r.chips), bank: floor(r.bank), gems: floor(r.gems),
         av: r.av || 'a0', fr: r.fr || 'f0', ti: r.ti || '', bd: r.bd || 'b0',
-        todayNet: num(r.todayNet), todayRate: num(r.todayRate), liveAt: at
+        st: floor(r.st), todayNet: num(r.todayNet), todayRate: num(r.todayRate), liveAt: at
       });
     });
     out.sort(function (a, b) {
