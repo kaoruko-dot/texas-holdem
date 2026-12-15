@@ -1204,3 +1204,21 @@ body.on-home .emote-fab{display:none}
   #shopScroll .deal-sec .ci-name{font-size:11px}
   .meta-tabs.shop button{padding:6px 9px; font-size:10.5px}
 }
+
+/* 특가 카드 — 그림 왼쪽 · 이름/가격 오른쪽 (가로형) */
+#shopScroll .deal-sec .cos-item{
+  display:grid; grid-template-columns:54px minmax(0,1fr); grid-template-rows:auto auto;
+  align-items:center; justify-items:start; gap:3px 12px;
+  min-height:92px; padding:13px 16px; text-align:left;
+}
+#shopScroll .deal-sec .ci-art{grid-column:1; grid-row:1 / span 2; font-size:36px; line-height:1; display:grid; place-items:center; width:100%}
+#shopScroll .deal-sec .ci-bd{width:46px; height:32px; border-radius:8px}
+#shopScroll .deal-sec .ci-fr{width:34px; height:34px}
+#shopScroll .deal-sec .ci-ti{font-size:11px}
+#shopScroll .deal-sec .ci-name{grid-column:2; grid-row:1; text-align:left; font-size:12.5px; max-height:1.35em}
+#shopScroll .deal-sec .ci-state{grid-column:2; grid-row:2; text-align:left}
+#shopScroll .deal-sec .cos-off{top:9px; right:10px}
+@media (max-width:560px){
+  #shopScroll .deal-sec .cos-item{min-height:84px; padding:11px 12px; grid-template-columns:46px minmax(0,1fr)}
+  #shopScroll .deal-sec .ci-art{font-size:30px}
+}
