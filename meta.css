@@ -904,14 +904,27 @@
   .home-profile{max-width:100%}
   .hp-id{max-width:44vw}
 }
-@media (max-width:520px){
+@media (max-width:560px){
   .home-top{gap:7px}
   .home-tools{width:100%; justify-content:flex-start; margin-left:0}
   .net-count{display:none}
   .boss-card{flex-wrap:wrap}
   .bs-go{width:100%}
   .bo-extra{font-size:9px}
-  .cc-amount b{font-size:26px !important}
+  .cc-amount b{font-size:24px !important}
+  /* 폰에서는 자산 카드를 촘촘하게 — 모드 카드까지 빨리 닿게 */
+  .chips-card{padding:12px !important; border-radius:16px !important}
+  .cc-half{padding:8px 10px !important}
+  .cc-amount{margin-top:2px !important}
+  .cc-split{gap:7px !important; margin-top:7px !important}
+  .cc-bank{margin-top:7px !important; gap:5px !important}
+  .cc-bank-btns .cc-bank-btn{height:32px}
+  .cc-today{margin-top:7px; padding:6px 9px}
+  .cc-shop{margin-top:6px}
+  .cc-gem,.cc-box{height:34px}
+  .cc-goal,.cc-recent{display:none}
+  .cc-record{margin-top:8px !important}
+  .cc-manage{height:36px !important}
 }
 
 /* 애니메이션 끄기 설정 존중 */
