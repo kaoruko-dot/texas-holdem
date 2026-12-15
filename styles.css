@@ -189,6 +189,14 @@ body.on-home .leave-pill{display:none}
   box-shadow:0 0 0 2px var(--gold), 0 0 14px rgba(239,203,131,.55);
 }
 
+/* ---------- 섯다 바로가기 ---------- */
+a.pill.seotda-pill{
+  text-decoration:none; color:#f4e4c0; border-color:rgba(239,203,131,.34);
+  background:rgba(239,203,131,.075);
+}
+a.pill.seotda-pill:hover{background:rgba(239,203,131,.15); border-color:rgba(239,203,131,.52); color:#fff6e2}
+.seotda-pill .sd-ico{width:15px; height:15px; flex:0 0 auto; display:block}
+
 /* ---------- 쿠폰함 ---------- */
 .coupon-pill{position:relative}
 .cp-dot{
