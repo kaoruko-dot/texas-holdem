@@ -55,7 +55,8 @@
     anOpen: false,
     anSort: 'chips',
     anVsOpen: { better: true, worse: true },
-    deadline: null
+    deadline: null,
+    pendingResult: null   // 홈으로 나간 사이 끝난 판 (돌아올 때 결과 창을 띄운다)
   };
 
   /* ---------------- 설정 저장 ---------------- */
@@ -326,7 +327,7 @@
   // 한 사람씩 카드를 까면서 그 사람이 완성한 최종 족보(조합)를 알려준다.
   var REVEAL_MS = { slow: 1400, normal: 950, fast: 550 };   // 한 사람당 공개 간격
   var REVEAL_HOLD_MS = 560;                                  // 마지막 공개 → 결과 창 전 텀
-  var seq = { key: '', order: [], shown: {}, step: 0, current: -1, active: false, timer: null, waiters: [] };
+  var seq = { key: '', order: [], shown: {}, step: 0, current: -1, active: false, timer: null, waiters: [], halt: '' };
 
   function revealGap() { return REVEAL_MS[S.tempoKey] || REVEAL_MS.normal; }
 
@@ -383,6 +384,7 @@
     var key = seqKeyOf(st);
     if (seq.key === key) return;              // 이미 이번 판 공개를 시작했거나 끝냈다
     seq.key = key;
+    seq.halt = '';
     seq.order = showdownOrderOf(st);
     seq.shown = {}; seq.step = 0; seq.current = -1;
     seq.active = seq.order.length > 0;
@@ -420,6 +422,13 @@
     seqStop();
     seq.key = '';
     seqResolve();
+  }
+
+  // 방을 나가거나 테이블을 접을 때: 돌고 있던 공개 타이머를 즉시 정리
+  // (이 판의 결과 창은 늦게 뜨지 않도록 halt 로 표시한다)
+  function stopShowdownReveal() {
+    if (seq.key) seq.halt = seq.key;
+    seqAbort('');
   }
 
   // 족보 → 짧은 조합 이름 (예: '원 페어 · K', '투 페어 · A·Q', '스트레이트 · 10 하이')
@@ -1414,6 +1423,14 @@
     if (h) h.hidden = true;
     document.body.classList.remove('on-home');
     updateLeaveBtn();
+    // 홈에 있는 동안 끝난 판이 있으면, 테이블로 돌아올 때 결과 창을 띄운다
+    var pr = S.pendingResult;
+    S.pendingResult = null;
+    if (pr && pr.table === S.table && S.table.handNo === pr.handNo &&
+      (S.table.phase === 'showdown' || S.table.phase === 'handover') &&
+      !document.querySelector('.modal:not([hidden])')) {
+      showResult(S.table.results || { reason: 'fold', pots: [], winners: [] });
+    }
   }
 
   function onHome() { var h = $('home'); return !!(h && !h.hidden); }
@@ -1434,6 +1451,7 @@
 
   function clearTableForHome() {
     endQuickSession();          // 빠른 대전이면 수익만 확정하고 접는다
+    stopShowdownReveal();       // 순차 공개가 돌고 있었으면 타이머 정리
     S.table = null;
     S.mode = 'single';
     S.mySeat = 0;
@@ -1772,10 +1790,15 @@
     S.inHand = false;
     render();                                   // 쇼다운: 한 사람씩 카드 공개 + 조합 안내
     var hadSeq = seq.active;                    // 순차 공개가 돌고 있었는지 (폴드 승부면 바로 결과)
+    var seqKey = seq.key;
     return revealWait().then(function () {      // 모든 패가 까질 때까지 기다린다
       if (S.table !== st) return;
+      if (seqKey && seq.halt === seqKey) return;   // 방 나가기 등으로 공개가 중단됨
+      if (onHome()) { S.pendingResult = { table: st, handNo: st.handNo }; return; }  // 홈에 있으면 돌아왔을 때 보여 준다
       return sleep(hadSeq ? 380 : 1050).then(function () {   // 결과 창 전에 테이블을 읽을 시간을 둔다
         if (S.table !== st) return;
+        if (seqKey && seq.halt === seqKey) return;
+        if (onHome()) { S.pendingResult = { table: st, handNo: st.handNo }; return; }
         var res = st.results;
         if (res) showResult(res);
         // 칩이 0이어도 결과 창 위에 리필 창을 겹치지 않는다 — '다음 핸드'를 누를 때 리필을 띄운다
@@ -2835,7 +2858,7 @@
       S: S, H: H, money: money, toast: toast, sleep: sleep,
       render: render, buildSeats: buildSeats, positionSeats: positionSeats,
       openModal: openModal, closeModal: closeModal, showResult: showResult,
-      revealWait: revealWait,
+      revealWait: revealWait, stopReveal: stopShowdownReveal,
       get reveal() {
         return {
           active: seq.active, key: seq.key, step: seq.step, current: seq.current,

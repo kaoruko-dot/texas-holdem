@@ -764,6 +764,7 @@
     var uid = O.uid;
     // 진행 중인 판은 나가기 전에 이번 판 손익을 내 보유 칩에 정산
     if (App && App.settleLeave) App.settleLeave();
+    if (App && App.stopReveal) App.stopReveal();     // 순차 쇼다운 공개 타이머 정리
     if (O.autoNext) { clearTimeout(O.autoNext); O.autoNext = null; }
     if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
     if (O.confirmTimer) { clearTimeout(O.confirmTimer); O.confirmTimer = null; }
@@ -852,6 +853,7 @@
     if (!O.engine) return;
     O.loopToken++;
     clearTurnDeadline();
+    if (App && App.stopReveal) App.stopReveal();     // 방장 권한을 넘길 때 공개 타이머도 정리
     O.engine = null;
     O.mySeat = -1;
     O.sentHand = -1;
