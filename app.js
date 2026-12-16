@@ -30,6 +30,7 @@
     seatEls: [],
     extraSeats: [],       // 중도 입장해 '다음 핸드부터' 기다리는 사람 (엔진 좌석에는 아직 없다)
     extraSig: '',
+    seatSig: '',          // 좌석 DOM 구성 서명 (좌석 수·사람·대기석이 바뀌면 다시 만든다)
     eqCache: { sig: '', eq: null, best: null },
     anCache: { sig: '', data: null },
     lastBoardSig: '',
@@ -63,6 +64,7 @@
     mode: 'single',
     runoutHand: 0,        // 올인 런아웃 중인 핸드 번호 (0 = 아님)
     boardLimit: 0,        // 런아웃 중 화면에 보이는 공통패 수
+    runoutRevealedHand: 0, // 런아웃에서 핸드를 먼저 공개한 핸드 번호 (쇼다운 순차 공개 생략)
     runoutGap: 0,         // 테스트용 간격 오버라이드 (0 = 2000ms)
     prevHand: null,       // 직전 핸드 결과 { handNo, reason, rows: [...] }
     panelTab: 'analysis', // 오른쪽 패널: analysis | chat
@@ -180,6 +182,20 @@
     return (st && st.seats ? st.seats.length : 0) + (S.extraSeats ? S.extraSeats.length : 0);
   }
 
+  /* 좌석 DOM 구성 서명 — 수만 비교하면 '대기 1명이 실좌석 1명으로 승격'처럼
+   *  총 개수가 그대로인 변화를 놓친다(새 사람이 테이블에 안 보이던 원인). */
+  function seatLayoutSig(st) {
+    var parts = [];
+    var seats = (st && st.seats) ? st.seats : [];
+    seats.forEach(function (s, i) {
+      parts.push('e' + i + ':' + (s && s.uid ? s.uid : '') + '/' + (s && s.name ? s.name : ''));
+    });
+    (S.extraSeats || []).forEach(function (x, k) {
+      parts.push('x' + k + ':' + (x && x.name ? x.name : ''));
+    });
+    return seats.length + '+' + (S.extraSeats || []).length + '#' + parts.join('|');
+  }
+
   function makeSeatEl(name, chips) {
     var el = document.createElement('div');
     var badge = document.createElement('div'); badge.className = 'badge';
@@ -207,6 +223,8 @@
     wrap.innerHTML = '';
     S.seatEls = [];
     var st = S.table;
+    S.seatSig = seatLayoutSig(st);
+    S.posSig = '';            // 좌석 요소를 새로 만들었으니 위치도 반드시 다시 잡는다
     st.seats.forEach(function (seat, i) {
       var ref = makeSeatEl(seat.name, seat.chips);
       ref.el.className = 'seat' + (i === mySeatIdx() ? ' me' : '');
@@ -234,6 +252,12 @@
     var wrap = $('tableWrap');
     var W = wrap.clientWidth, Hh = wrap.clientHeight;
     if (!W || !Hh || !S.seatEls.length) return;
+    // 좌석 구성·내 자리·화면 크기가 그대로면 다시 계산하지 않는다
+    //  (참가자 화면은 방 스냅샷마다 이 함수를 부르거나, 좌석마다 offsetWidth 를 읽으면
+    //   레이아웃이 강제로 재계산되어 폰에서 버벅인다)
+    var quickSig = S.seatEls.length + '|' + mySeatIdx() + '|' + W + 'x' + Hh + '|' + (S.seatSig || '');
+    if (quickSig === (S.posSig || '')) return;
+    S.posSig = quickSig;
     var maxW = 0, maxH = 0;
     S.seatEls.forEach(function (s) {
       maxW = Math.max(maxW, s.el.offsetWidth);
@@ -572,6 +596,13 @@
     seq.halt = '';
     seq.order = showdownOrderOf(st);
     seq.shown = {}; seq.step = 0; seq.current = -1;
+    // 올인 런아웃에서 이미 모두의 패를 깠으면 사람별로 다시 까지 않는다 (바로 조합·결과로)
+    if (S.runoutRevealedHand && S.runoutRevealedHand === st.handNo) {
+      seq.order.forEach(function (i) { seq.shown[i] = 1; });
+      seq.active = false;
+      seqResolve();
+      return;
+    }
     seq.active = seq.order.length > 0;
     if (!seq.active) { seqResolve(); return; }
     seq.timer = setTimeout(function () { seq.timer = null; seqStep(key); }, 60);
@@ -628,11 +659,14 @@
     });
   }
 
-  /* ---------------- 올인 런아웃: 공통패를 한 장씩 천천히 ---------------- */
+  /* ---------------- 올인 런아웃: 핸드 먼저 → 공통패를 한 장씩 ---------------- */
   // 전원 올인(더 베팅할 사람이 1명 이하)으로 더 이상 베팅이 없을 때만,
-  // 남은 공통패를 1장 공개 → 2초 → 다음 1장 순으로 깔아 긴장감을 만든다.
+  // 1) 폴드하지 않은 모든 사람의 홀카드를 먼저 앞면으로 공개하고(잠깐 보여 준다)
+  // 2) 남은 공통패를 1장 공개 → 2초 → 다음 1장 순으로 깔아 긴장감을 만든다.
   var RUNOUT_GAP_MS = 2000;
+  var RUNOUT_HANDS_MS = 1200;      // 홀카드를 다 깐 뒤 첫 공통패까지의 텀
   function runoutGap() { return S.runoutGap || RUNOUT_GAP_MS; }
+  function runoutHandsGap() { return S.runoutGap ? Math.min(RUNOUT_HANDS_MS, S.runoutGap) : RUNOUT_HANDS_MS; }
   function waitMs(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   function runoutSituation(st) {
@@ -643,6 +677,11 @@
     S.runoutHand = st.handNo;
     S.boardLimit = Math.max(0, from || 0);
     document.body.classList.add('running-out');
+    // 남은 공통패보다 먼저 모두의 핸드를 깐다 (온라인은 방장 엔진 → 방 문서 → 참가자 화면 순서로 전달)
+    try {
+      if (H.revealLiveCards) H.revealLiveCards(st);
+      S.runoutRevealedHand = st.handNo;
+    } catch (e) { /* ignore */ }
   }
 
   function endRunout() {
@@ -668,13 +707,18 @@
     return st.community.length > communityVisible(st);
   }
 
-  // 한 스트리트 진행 — 올인 런아웃이면 새로 깔린 카드를 2초 간격으로 한 장씩 공개
+  // 한 스트리트 진행 — 올인 런아웃이면 핸드를 먼저 깐 뒤 새로 깔린 카드를 2초 간격으로 한 장씩 공개
   async function settleStep(st, paint) {
     var before = (st.community || []).length;
     var run = runoutSituation(st);
     var evs = H.settle(st);
     if (!run) { if (paint) paint(); return evs; }
-    if (S.runoutHand !== st.handNo) beginRunout(st, before);
+    if (S.runoutHand !== st.handNo) {
+      beginRunout(st, before);          // 홀카드 전원 공개 (아직 공통패는 가림)
+      if (paint) paint();
+      await waitMs(runoutHandsGap());
+      if (S.table !== st) return evs;
+    }
     for (var k = before + 1; k <= st.community.length; k++) {
       if (S.table !== st) return evs;          // 방을 나갔거나 테이블을 쳤으면 중단
       S.boardLimit = k;
@@ -919,9 +963,10 @@
   function render() {
     var st = S.table;
     if (!st) return;
-    // 좌석 수가 바뀌었으면 좌석 DOM 을 다시 만든다 —
+    // 좌석 구성(수 + 사람 + 대기석)이 바뀌었으면 좌석 DOM 을 다시 만든다 —
     //  방장 엔진에 중도 입장 좌석이 늘어도 화면에는 안 생기던 문제(새 사람이 테이블에 안 보임)를 막는다.
-    if (S.seatEls.length !== seatDomCount(st)) {
+    //  개수가 같아도(대기석 1명 → 실좌석 1명 승격) 반드시 다시 만든다.
+    if (S.seatEls.length !== seatDomCount(st) || S.seatSig !== seatLayoutSig(st)) {
       buildSeats();
       S.posCount = -1;
     }
@@ -1677,19 +1722,24 @@
     var box = $('chatList');
     if (!box) return;
     var list = chatMessages();
-    var html = list.length
-      ? list.map(chatRowHtml).join('')
-      : '<div class="chat-empty">' + (chatIsOnline()
-        ? '방에 있는 사람들과 이야기해 보세요. 보낸 메시지는 방 사람 모두에게 보여요.'
-        : 'AI와 한마디 해 보세요. 보낸 말은 이 기기에만 저장돼요.') + '</div>';
-    if (force || box.dataset.sig !== html) {
-      var stick = true;
-      if (box.scrollHeight > box.clientHeight + 4) {
-        stick = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
+    // 목록이 그대로면 HTML 문자열을 새로 만들지 않는다 (렌더마다 40줄을 다시 만들던 비용)
+    var quick = list.length + '|' + (list.length ? (list[list.length - 1].id || '') : '') + '|' + (myChatUid() || '');
+    if (force || box.dataset.qsig !== quick) {
+      var html = list.length
+        ? list.map(chatRowHtml).join('')
+        : '<div class="chat-empty">' + (chatIsOnline()
+          ? '방에 있는 사람들과 이야기해 보세요. 보낸 메시지는 방 사람 모두에게 보여요.'
+          : 'AI와 한마디 해 보세요. 보낸 말은 이 기기에만 저장돼요.') + '</div>';
+      if (force || box.dataset.sig !== html) {
+        var stick = true;
+        if (box.scrollHeight > box.clientHeight + 4) {
+          stick = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
+        }
+        box.dataset.sig = html;
+        box.innerHTML = html;
+        if (stick || force) box.scrollTop = box.scrollHeight;
       }
-      box.dataset.sig = html;
-      box.innerHTML = html;
-      if (stick || force) box.scrollTop = box.scrollHeight;
+      box.dataset.qsig = quick;
     }
     // 안 읽은 메시지 점 (패널 탭 + 상단 채팅 버튼)
     var dot = $('chatDot');
@@ -4248,11 +4298,25 @@
         return out;
       },
       setTable: function (view) {
-        var sameCount = S.seatEls.length === ((view.seats || []).length + (S.extraSeats || []).length);
         S.table = view;
         S.prevCount = (view.community || []).length;
         S.eqCache = { sig: '', eq: null, best: null };
-        if (sameCount) render();
+        // 참가자 화면: 쇼다운 전인데 다른 사람 패가 이미 앞면이면(올인 런아웃) 사람별 공개를 건너뛴다
+        try {
+          var live = 0, rev = 0;
+          (view.seats || []).forEach(function (s) {
+            if (!s || s.folded || s.sittingOut) return;
+            if (!(s.cards && s.cards.length)) return;
+            live++;
+            if (s.revealed) rev++;
+          });
+          if (live >= 2 && rev >= 2 && view.phase && view.phase !== 'showdown' && view.phase !== 'handover') {
+            S.runoutRevealedHand = view.handNo;
+          }
+        } catch (e) { /* ignore */ }
+        // 좌석 수만 보면 '대기석 → 실좌석' 승격을 놓친다 → 구성 서명으로 비교한다
+        var same = S.seatEls.length === seatDomCount(view) && S.seatSig === seatLayoutSig(view);
+        if (same) render();
         else { S.lastBoardSig = ''; buildSeats(); render(); }
       },
       /* 중도 입장해 다음 핸드부터 앉는 사람들 — 엔진 좌석 밖에서 테이블에 보여 준다 */
@@ -4264,6 +4328,7 @@
         if (sig === (S.extraSig || '')) return;
         S.extraSig = sig;
         S.extraSeats = arr;
+        S.seatSig = '';                 // 대기석이 바뀌면 좌석 DOM을 다시 만든다
         if (!S.table) return;
         S.lastBoardSig = '';
         buildSeats();
@@ -4271,9 +4336,14 @@
         render();
       },
       setMySeat: function (i) {
-        // 좌석이 실제로 바뀔 때만 선택 금액을 비운다 (같은 턴의 재렌더는 유지)
-        if (S.mySeat !== i) { S.raiseValue = 0; S.turnKey = null; }
-        S.mySeat = i; positionSeats();
+        // 좌석이 실제로 바뀔 때만 선택 금액을 비우고 자리를 다시 잡는다
+        if (S.mySeat !== i) {
+          S.raiseValue = 0; S.turnKey = null;
+          S.mySeat = i;
+          positionSeats();
+          S.posMySeat = S.mySeat;
+          S.posCount = seatDomCount(S.table);
+        }
       },
       setActionHandler: function (fn) { S.actionHandler = fn || null; },
       setNextHandHandler: function (fn) { S.nextHandHandler = fn || null; },

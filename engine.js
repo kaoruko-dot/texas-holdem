@@ -687,6 +687,21 @@
     return live.filter(function (s) { return !s.allIn; }).length <= 1;
   }
 
+  /* 올인 런아웃: 남은 공통패를 깔기 전에, 폴드하지 않은 모든 좌석의 홀카드를 먼저 공개한다.
+   *  (베팅이 끝났으므로 숨길 이유가 없다 — 모두의 패를 먼저 보고 리버까지 긴장감 있게 본다) */
+  function revealLiveCards(st) {
+    if (!st || !st.seats) return [];
+    var opened = [];
+    st.seats.forEach(function (s) {
+      if (!s || s.folded || s.out) return;
+      if (!s.cards || !s.cards.length) return;
+      if (s.revealed) return;
+      s.revealed = true;
+      opened.push(s.i);
+    });
+    return opened;
+  }
+
   function nextIdx(st, from) {
     var n = st.seats.length;
     for (var k = 1; k <= n; k++) {
@@ -1114,7 +1129,7 @@
     buildPots: buildPots, potOf: potOf, refundUncalled: refundUncalled,
     createTable: createTable, createTableFromSeats: createTableFromSeats, newHand: newHand, legal: legal, applyAction: applyAction,
     settle: settle, roundComplete: roundComplete, aiDecide: aiDecide, showdown: doShowdown,
-    firstActor: firstActor, forceFold: forceFold, isRunout: isRunout,
+    firstActor: firstActor, forceFold: forceFold, isRunout: isRunout, revealLiveCards: revealLiveCards,
     AI_STYLES: AI_STYLES, AI_NAMES: AI_NAMES, liveSeats: liveSeats
   };
   global.Holdem = api;

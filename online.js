@@ -83,7 +83,10 @@
     waitNotified: false,      // '다음 핸드부터 참가' 안내를 이미 띄웠는지
     recordedHand: 0,          // 이미 전적에 넣은 핸드 번호 (중복 집계 방지)
     joinedMidHand: false,     // 진행 중인 판에 들어와 다음 핸드를 기다리는 중
-    writeChain: null          // 게임 상태 쓰기 직렬화 (카드 공개 순서 보장)
+    roomFreshAt: 0,           // 마지막으로 방 문서를 받은 시각 (다음 핸드 시작 판단)
+    pubDirty: false,          // 쓰는 중에 상태가 또 바뀜 → 끝나면 최신 상태를 한 번 더
+    pubBusy: null,            // 진행 중인 상태 쓰기 promise
+    pubSig: '',               // 마지막으로 올린 상태 서명 (같은 내용 재전송 방지)
   };
 
   /* ================= Firebase 로딩 / 인증 ================= */
@@ -913,6 +916,7 @@
       return;
     }
     rememberRoomFaces(room);
+    O.roomFreshAt = Date.now();
     var wasHost = O.isHost;
     var prevHostUid = O.room ? O.room.hostUid : null;
     O.room = room;
@@ -1012,6 +1016,7 @@
     O.sentHand = -1;
     O.appliedSeq = 0;
     O.lastPending = '';
+    O.pubSig = ''; O.pubDirty = false;
     App.setMySeat(O.mySeat);
     App.setTable(st);
     App.setActionHandler(hostLocalAction);
@@ -1043,7 +1048,7 @@
     var seats = (O.room.seats || []).slice().sort(function (a, b) { return a.seat - b.seat; });
     if (seats.length < 2) { O.error = '2명 이상이어야 시작할 수 있어요. AI를 추가해 보세요.'; paintOnline(); return; }
     O.order = seats.map(function (s) { return s.seat; });
-    O.appliedSeq = 0; O.lastPending = ''; O.handEndedHand = -1;
+    O.appliedSeq = 0; O.lastPending = ''; O.handEndedHand = -1; O.pubSig = '';
     var defs = seats.map(function (s) {
       return { name: s.name, isBot: !!s.isBot, uid: s.uid || null, chips: s.chips || O.room.stack, decor: s.decor || null };
     });
@@ -1138,21 +1143,86 @@
   }
 
   // 방 문서의 좌석 칩을 엔진과 맞춘다 (로비 표시·재입장 시 정확한 잔고)
+  //  방장이 들고 있는 방 스냅샷은 조금 전 것일 수 있다 → 통째로 덮어쓰면 그 사이 새로 들어온
+  //  사람의 좌석이 지워져 '다음 핸드에 새 인원이 안 보이는' 일이 생긴다.
+  //  그래서 트랜잭션으로 방금 읽은 문서를 기준으로 칩만 고친다.
   function publishSeatChips() {
     var st = O.engine;
-    if (!st || !O.room || !Array.isArray(O.room.seats)) return;
-    var list = O.room.seats.map(function (s) {
-      var out = Object.assign({}, s);
-      if (s.uid) {
-        var e = st.seats.filter(function (x) { return x.uid === s.uid; })[0];
-        if (e) out.chips = Math.max(0, Math.floor(e.chips || 0));
-        if ('waitingNextHand' in out) delete out.waitingNextHand;
-      }
-      // 아직 처리되지 않은 '다음 핸드부터 다시 앉기' 요청은 지우지 않는다
-      if (!(Number(out.rejoinChips) > 0)) delete out.rejoinChips;
-      return out;
+    if (!st || !O.roomId) return Promise.resolve(null);
+    var chipsBy = {};
+    st.seats.forEach(function (s) {
+      if (s && s.uid) chipsBy[s.uid] = Math.max(0, Math.floor(s.chips || 0));
     });
-    commitFields({ seats: list, updatedAt: Date.now() }, '좌석 칩 저장');
+    return commitRoom(function (data) {
+      if (!data || !Array.isArray(data.seats)) return null;
+      if (data.hostUid && data.hostUid !== O.uid) return null;     // 방장 권한을 잃었으면 쓰지 않는다
+      var changed = false;
+      var list = data.seats.map(function (s) {
+        var out = Object.assign({}, s);
+        if (out.uid && chipsBy[out.uid] != null && out.chips !== chipsBy[out.uid]) {
+          out.chips = chipsBy[out.uid]; changed = true;
+        }
+        // 다음 핸드가 이미 시작되었으면 '대기' 표시는 지운다
+        if (out.uid && eInEngine(st, out.uid) && 'waitingNextHand' in out) { delete out.waitingNextHand; changed = true; }
+        // 아직 처리되지 않은 '다음 핸드부터 다시 앉기' 요청은 지우지 않는다
+        if (!(Number(out.rejoinChips) > 0) && ('rejoinChips' in out)) { delete out.rejoinChips; changed = true; }
+        return out;
+      });
+      if (!changed) return null;
+      return { seats: list, updatedAt: Date.now() };
+    }, '좌석 칩 저장');
+  }
+
+  function eInEngine(st, uid) {
+    if (!st || !st.seats) return false;
+    for (var i = 0; i < st.seats.length; i++) { if (st.seats[i] && st.seats[i].uid === uid) return true; }
+    return false;
+  }
+
+  /* 아무도 다시 앉지 않은 '나감' 자리는 다음 핸드에서 테이블에서 지운다.
+   *  (나간 사람 자리가 계속 '이름(나감)' 으로 남아 실제 인원보다 좌석이 많아 보이고,
+   *   새로 들어온 사람이 그 자리를 쓰지 못하는 혼선을 막는다) */
+  function pruneLeftSeats(st) {
+    if (!st || !Array.isArray(st.seats)) return 0;
+    var oldSeats = st.seats.slice();
+    var map = {}, keep = [];
+    oldSeats.forEach(function (s, i) {
+      if (s && s.left && !s.uid) { map[i] = -1; return; }
+      map[i] = keep.length;
+      keep.push(s);
+    });
+    if (keep.length === oldSeats.length) return 0;
+    var removed = oldSeats.length - keep.length;
+    st.seats = keep;
+    st.seats.forEach(function (s, i) { s.i = i; });
+    if (Array.isArray(O.order)) {
+      var ord = [];
+      oldSeats.forEach(function (s, i) {
+        if (map[i] >= 0 && O.order[i] !== undefined) ord.push(O.order[i]);
+      });
+      O.order = ord;
+    }
+    if (typeof st.button === 'number') {
+      var bt = map[st.button];
+      st.button = (bt != null && bt >= 0) ? bt : Math.max(0, st.seats.length - 1);
+    }
+    if (typeof O.mySeat === 'number' && O.mySeat >= 0) {
+      var my = map[O.mySeat];
+      O.mySeat = (my != null && my >= 0) ? my : 0;
+      if (App && App.setMySeat) App.setMySeat(O.mySeat);
+    }
+    // 좌석별 누적 통계도 같이 옮긴다
+    try {
+      var stats = (App && App.S && App.S.stats) || {};
+      var next = {};
+      Object.keys(stats).forEach(function (k) {
+        var to2 = map[Number(k)];
+        if (to2 != null && to2 >= 0) next[to2] = stats[k];
+      });
+      App.S.stats = next;
+    } catch (e) { /* ignore */ }
+    st.toAct = null;
+    return removed;
   }
 
   function hostNewHand() {
@@ -1168,6 +1238,7 @@
     syncRoomSeatsIntoEngine.rejoined = [];
     try { joined = syncRoomSeatsIntoEngine(); } catch (e) { joined = []; }
     var rejoined = syncRoomSeatsIntoEngine.rejoined || [];
+    try { pruneLeftSeats(st); } catch (e) { /* ignore */ }   // 아무도 다시 앉지 않은 '나감' 자리 정리
     if (joined.length) {
       O.joinedMidHand = false;
       App.setMySeat(O.mySeat);
@@ -1196,10 +1267,25 @@
     hostLoop();
   }
 
+  /* 방 문서를 한 번 새로 읽어 온다 (방장 스냅샷이 조금 전 것일 때 중도 입장자를 놓치지 않게) */
+  function refreshRoomSnapshot() {
+    if (!O.roomId || !O.backend) return Promise.resolve(null);
+    return O.backend.get(roomPath()).then(function (room) {
+      if (room) { O.room = room; O.roomFreshAt = Date.now(); }
+      return room;
+    }).catch(function () { return null; });
+  }
+
   function startNextHand() {
     if (!O.isHost) { toast('방장이 다음 핸드를 시작해요'); return; }
     App.hideResult();
-    hostNewHand();
+    // 최근에 받은 방 상태가 있으면 곧바로 시작한다 (버튼 반응을 늦추지 않는다).
+    // 오래된 상태라면 그 사이 중도 입장한 사람을 놓칠 수 있으니 한 번 새로 읽고 시작한다.
+    if (O.roomFreshAt && (Date.now() - O.roomFreshAt) < 3000) { hostNewHand(); return; }
+    refreshRoomSnapshot().then(function () {
+      if (!O.isHost) { toast('방장이 다음 핸드를 시작해요'); return; }
+      hostNewHand();
+    });
   }
 
   function renderHost() { App.render(); }
@@ -1268,22 +1354,49 @@
     };
   }
 
+  /* 방 문서에 게임 상태를 올린다.
+   * · 쓰는 중에 또 요청되면 큐를 쌓지 않고 '마지막 상태 한 번'만 더 쓴다
+   *   (예전에는 매 렌더마다 체인을 쌓아, 느린 연결에서 밀리면 점점 뒤로 밀렸다)
+   * · 바로 전에 올린 내용과 같으면 쓰지 않는다 (같은 상태를 여러 번 쓰지 않게) */
   function writePublic() {
     if (!O.roomId || !O.engine) return Promise.resolve();
     // 다른 사람이 방장이 되었으면 진행을 멈춘다(위임 직후의 늦은 쓰기 방지)
     if (O.room && O.room.hostUid && O.room.hostUid !== O.uid) { dropHostEngine(); return Promise.resolve(); }
+    O.pubDirty = true;
+    if (O.pubBusy) return O.pubBusy;
+    var run = function () {
+      if (!O.pubDirty || !O.engine) { O.pubBusy = null; return Promise.resolve(); }
+      O.pubDirty = false;
+      return sendPublicOnce().then(function () {
+        if (O.pubDirty) return run();          // 그사이 또 바뀌었으면 최신 상태를 한 번만 더
+        O.pubBusy = null;
+        return true;
+      }, function () { O.pubBusy = null; });
+    };
+    O.pubBusy = Promise.resolve().then(run);
+    return O.pubBusy;
+  }
+
+  function sendPublicOnce() {
     var g = publicState();
+    if (!g) return Promise.resolve();
     var patch = { status: 'playing', order: O.order, updatedAt: Date.now() };
     Object.keys(g).forEach(function (k) {
       if (k === 'pendingAction') return;          // 참가자가 쓰는 필드는 건드리지 않는다
       patch['game.' + k] = g[k];
     });
     patch['game.lastActionSeq'] = O.appliedSeq || 0;
-    // 쓰기를 직렬화한다 — 카드 공개처럼 짧은 간격으로 여러 번 쓸 때 순서가 뒤집히지 않게
-    var send = function () { return commitFields(patch, '게임 상태 저장'); };
-    var prev = O.writeChain || Promise.resolve();
-    O.writeChain = prev.then(send, send);
-    return O.writeChain;
+    // 같은 내용을 다시 쓰지 않는다 (updatedAt 제외하고 서명 비교)
+    var sig = '';
+    try {
+      sig = JSON.stringify(patch, function (k, v) { return k === 'updatedAt' ? 0 : v; });
+    } catch (e) { sig = ''; }
+    if (sig && sig === O.pubSig) return Promise.resolve(true);
+    O.pubSig = sig;
+    return commitFields(patch, '게임 상태 저장').then(function (ok) {
+      if (!ok) O.pubSig = '';                     // 실패했으면 다음에 다시 보낸다
+      return ok;
+    });
   }
 
   function applySeatAction(seatIndex, action) {
@@ -1363,7 +1476,7 @@
     return (Date.now() - seen > AWAY_STALE_MS) ? AWAY_LIMIT_MS : TURN_LIMIT_MS;
   }
 
-  function armTurnTimeout() {
+  function armTurnTimeout(silent) {
     if (O.turnTimer) clearTimeout(O.turnTimer);
     if (!O.engine || O.engine.toAct === null) return;
     var seat = O.engine.toAct;
@@ -1372,7 +1485,7 @@
     O.engine.turnLimit = Math.round(limit / 1000);
     O.turnDeadline = armedAt + limit;
     O.engine.turnDeadline = O.turnDeadline;
-    writePublic();
+    if (!silent) writePublic();
     O.turnTimer = setTimeout(function () {
       if (!O.engine || O.engine.toAct !== seat) return;
       // 시트를 보고 있는 중(모달·홈)이면 조금 더 기다린다
@@ -1574,9 +1687,10 @@
         await sleep(280);
         continue;
       }
-      if (st.toAct === O.mySeat) { renderHost(); armTurnTimeout(); return; }
+      if (st.toAct === O.mySeat) { armTurnTimeout(true); renderHost(); await writePublic(); return; }
       O.waitingSeat = st.toAct;
-      armTurnTimeout();
+      armTurnTimeout(true);          // 데드라인만 정하고,
+      await writePublic();           // 턴·데드라인을 한 번의 쓰기로 알린다
       return;
     }
   }
@@ -1609,6 +1723,7 @@
     recordMyHand({ handNo: st.handNo, results: st.results, seats: st.seats, mySeat: O.mySeat, phase: st.phase });
     flushChips();
     publishSeatChips();
+    refreshRoomSnapshot();          // 다음 핸드 버튼을 누르기 전에 최신 좌석을 받아 둔다
   }
 
   /* 내 전적(플레이·우승) 집계 — 방장·참가자 모두 자기 화면에서 한 번만 센다 */
@@ -2436,6 +2551,10 @@
         HOST_STALE: HOST_STALE_MS, STALL: STALL_MS, nearbyKm: NEARBY_RADIUS_KM,
         pending: function () { return O.pendingPayload; },
         sendAction: function () { sendAction(0); },
+        // 테스트용: 좌석 동기화 경로를 직접 점검한다
+        publishSeatChips: publishSeatChips, pendingRoomSeats: pendingRoomSeats,
+        showPendingSeats: showPendingSeats, syncRoomSeats: syncRoomSeatsIntoEngine,
+        hostNewHand: hostNewHand, setRoom: function (r) { O.room = r; },
         setLimits: function (n, a, stale, hostStale) {
           if (n) TURN_LIMIT_MS = n;
           if (a) AWAY_LIMIT_MS = a;

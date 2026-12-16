@@ -791,6 +791,7 @@ body.no-anim .seat[data-spot="4"].revealing::before{animation:none}
 }
 .seg button.sel{background:rgba(239,203,131,.18); border-color:rgba(239,203,131,.6); color:var(--gold)}
 .sheet-note{font-size:10.5px; color:var(--muted); line-height:1.45; margin:6px 0 12px}
+.build-chip{display:inline-block; margin-left:6px; padding:1px 6px; border-radius:999px; border:1px solid rgba(122,211,161,.28); color:#7ad3a1; font-size:9.5px; letter-spacing:.02em; white-space:nowrap}
 .sheet-actions{display:flex; gap:8px}
 .btn{
   flex:1; height:44px; border-radius:12px; font-size:14px; font-weight:800;

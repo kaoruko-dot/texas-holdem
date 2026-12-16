@@ -14,9 +14,54 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
-<link rel="manifest" href="./manifest.json" />
-<link rel="stylesheet" href="./styles.css" />
-<link rel="stylesheet" href="./meta.css" />
+<link rel="manifest" href="./manifest.json?v=20261216a" />
+<link rel="stylesheet" href="./styles.css?v=20261216a" />
+<link rel="stylesheet" href="./meta.css?v=20261216a" />
+<meta name="holdem-build" content="20261216a" />
+<script>
+/* ===== 빌드(캐시) 버스팅 =====
+ * GitHub Pages에 새 코드를 올려도 iOS Safari·홈 화면 앱(PWA)이 예전 app.js/online.js 를
+ * 캐시해 계속 옛 버전으로 실행되는 일이 있다. 아래 두 가지로 막는다.
+ *  1) 아래 script/css 주소에 배포마다 바뀌는 ?v=빌드 값을 붙인다 (새 주소 = 확실한 새 파일).
+ *  2) 캐시된 index.html 로 열렸다면 version.json 을 no-store 로 확인해, 배포된 빌드와 다르면
+ *     한 번만 새 주소로 다시 연다 (게임 중에는 끊지 않고 다음에 열 때 반영).
+ */
+(function () {
+  var BUILD = '20261216a';
+  window.HOLDEM_BUILD = BUILD;
+  function paint() {
+    var el = document.getElementById('buildChip');
+    if (el) el.textContent = '빌드 ' + BUILD;
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint);
+  else paint();
+  function check() {
+    if (!window.fetch) return;
+    if (!/^https?:$/.test(location.protocol)) return;
+    fetch('./version.json?_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var srv = j && j.build ? String(j.build) : '';
+        if (!srv || srv === BUILD) return;
+        // 게임 중(방에 들어간 상태)이면 지금 판을 끊지 않는다
+        var inRoom = !!(window.Online && window.Online.O && window.Online.O.roomId);
+        if (inRoom) return;
+        var KEY = 'holdem_build_seen';
+        try {
+          if (sessionStorage.getItem(KEY) === srv) return;   // 같은 빌드로 두 번 새로 열지 않는다
+          sessionStorage.setItem(KEY, srv);
+        } catch (e) { /* ignore */ }
+        try {
+          var u = new URL(location.href);
+          u.searchParams.set('v', srv);
+          location.replace(u.toString());
+        } catch (e) { /* ignore */ }
+      })
+      .catch(function () { /* 오프라인 등 → 그냥 진행 */ });
+  }
+  window.addEventListener('load', function () { setTimeout(check, 80); });
+})();
+</script>
 </head>
 <body>
 <div class="app" id="app">
@@ -497,7 +542,7 @@
         <button type="button" data-v="fast">빠르게</button>
       </div>
     </div>
-    <p class="sheet-note">가상 칩으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 파산하면 칩이 자동으로 채워지지 않아요 — 통장에서 꺼내거나 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어오세요.</p>
+    <p class="sheet-note">가상 칩으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 파산하면 칩이 자동으로 채워지지 않아요 — 통장에서 꺼내거나 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어오세요.<span class="build-chip" id="buildChip"></span></p>
     <div class="sheet-actions">
       <button class="btn ghost" type="button" id="btnOpenGuide">튜토리얼 보기</button>
       <button class="btn primary" type="button" id="btnStart">게임 시작</button>
@@ -648,12 +693,12 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
-<script src="./engine.js"></script>
-<script src="./app.js"></script>
-<script src="./qr.js"></script>
-<script src="./online.js"></script>
-<script src="./meta-catalog.js"></script>
-<script src="./meta-core.js"></script>
-<script src="./meta-ui.js"></script>
+<script src="./engine.js?v=20261216a"></script>
+<script src="./app.js?v=20261216a"></script>
+<script src="./qr.js?v=20261216a"></script>
+<script src="./online.js?v=20261216a"></script>
+<script src="./meta-catalog.js?v=20261216a"></script>
+<script src="./meta-core.js?v=20261216a"></script>
+<script src="./meta-ui.js?v=20261216a"></script>
 </body>
 </html>
