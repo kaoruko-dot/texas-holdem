@@ -41,6 +41,14 @@
   }
 
   /* 아바타 + 테두리 묶음 */
+  /* 🏷️ 플레이 성향 칩 (v7) */
+  function styleChip(key, cls) {
+    var tg = key ? HM.styleOf(key) : null;
+    if (!tg) return '';
+    return '<i class="style-chip' + (cls ? ' ' + cls : '') + '" title="' + esc(tg.name + ' — ' + tg.note) + '">' +
+      tg.ic + ' ' + esc(tg.name) + '</i>';
+  }
+
   function avaHtml(d, cls) {
     d = d || {};
     return '<span class="ava ' + frameClass(d.fr) + (cls ? ' ' + cls : '') + '"><i>' + esc(avOf(d.av)) + '</i></span>';
@@ -104,6 +112,17 @@
     }
     var gm = $('homeGems'); if (gm) gm.textContent = '💎 ' + money(HM.gems());
     var gm2 = $('ccGems'); if (gm2) gm2.innerHTML = '💎 <b>' + money(HM.gems()) + '</b>';
+    /* 🏷️ 플레이 성향 태그 (v7) */
+    var tg = HM.styleTag ? HM.styleTag() : null;
+    var tgEl = $('homeStyleTag');
+    if (tgEl) {
+      if (tg && tg.key !== 'rookie') {
+        tgEl.hidden = false;
+        tgEl.textContent = tg.ic + ' ' + tg.name;
+        tgEl.title = tg.name + ' — ' + tg.note;
+      } else { tgEl.hidden = true; }
+      if (tg) tgEl.dataset.tag = tg.key;
+    }
     var sp = $('homeStreak');
     if (sp) {
       var stv = HM.streak();
@@ -239,7 +258,7 @@
       '<span class="rk-rank' + (rank <= 3 ? ' top' : '') + '">' + medal + '</span>' +
       avaHtml(d, 'xs') +
       '<span class="rk-id"><b><i class="rk-dot' + (r.live ? ' on' : '') + '" title="' + (r.live ? '지금 접속 중' : '지금은 접속 안 함') + '"></i>' + esc(r.name || '이름 없음') + '</b>' +
-        '<span>' + (t ? esc(t) : '칭호 없음') + streakBadge(r.st, 'rk') + (r.isMe ? '<i class="rk-tag me">나</i>' : '') + '</span>' +
+        '<span>' + (t ? esc(t) : '칭호 없음') + streakBadge(r.st, 'rk') + styleChip(r.tg, 'rk') + (r.isMe ? '<i class="rk-tag me">나</i>' : '') + '</span>' +
       '</span>' +
       '<span class="rk-val">' + val + '</span>' +
     '</button>';
@@ -380,7 +399,19 @@
       '<p class="live-foot" id="liveFoot"></p>',
       '</div></div>',
       /* 업적 알림 */
-      '<div class="meta-toast" id="metaToast" hidden></div>'
+      '<div class="meta-toast" id="metaToast" hidden></div>',
+      /* 🎉 라운지 이벤트 (v7) */
+      '<div class="modal meta-modal" id="eventModal" hidden><div class="sheet event">',
+      '<div class="sheet-head"><h2>🎉 라운지 이벤트</h2><span class="mh-gems" id="eventSub">오늘의 이벤트</span>',
+      '<button class="icon-x" type="button" data-mclose="eventModal" aria-label="닫기">✕</button></div>',
+      '<div class="event-body" id="eventBody"></div>',
+      '</div></div>',
+      /* 📜 최근 10핸드 (v7) */
+      '<div class="modal meta-modal" id="histModal" hidden><div class="sheet hist">',
+      '<div class="sheet-head"><h2>📜 최근 10핸드</h2><span class="mh-gems" id="histSub">나의 성향 · 기록</span>',
+      '<button class="icon-x" type="button" data-mclose="histModal" aria-label="닫기">✕</button></div>',
+      '<div class="hist-body" id="histBody"></div>',
+      '</div></div>'
     ].join('');
     document.body.appendChild(host);
 
@@ -755,6 +786,46 @@
     var host = $('metaHost');
     host.addEventListener('click', function (e) {
       var t = e.target;
+      /* ---- v7 이벤트 ---- */
+      var cl = t.closest('[data-claim]');
+      if (cl) {
+        var r0 = HM.claimEvent(cl.dataset.claim);
+        if (r0.err) { toast(r0.err); HM.sfx('error'); return; }
+        toast('🎉 ' + r0.name + ' 보상 — ' + (r0.got || []).join(' · '));
+        paintEvent(); renderEvDot(); paintAssets(); paintTop();
+        if (App() && App().paintHome) App().paintHome();
+        return;
+      }
+      if (t.closest('[data-quizstart]') || t.closest('[data-quiznext]')) {
+        HM.quizNext(); paintEvent(); HM.sfx('click'); return;
+      }
+      if (t.closest('[data-quizfinish]')) { paintEvent(); HM.sfx('click'); return; }
+      var qp = t.closest('[data-quizpick]');
+      if (qp) {
+        var ans = HM.quizAnswer(Number(qp.dataset.quizpick));
+        if (ans.err) { toast(ans.err); return; }
+        paintEvent(); HM.sfx(ans.right ? 'gem' : 'error');
+        if (ans.right) toast('🎉 정답! ' + ans.name);
+        return;
+      }
+      if (t.closest('[data-quizclaim]')) {
+        var qc = HM.claimQuiz();
+        if (qc.err) { toast(qc.err); HM.sfx('error'); return; }
+        toast('🎓 퀴즈 보상 — ' + money(qc.chips) + '칩' + (qc.gems ? ' · 💎' + qc.gems : '') + ' (정답 ' + qc.right + '/5)');
+        paintEvent(); paintAssets(); paintTop(); renderEvDot();
+        return;
+      }
+      var lk = t.closest('[data-lucky]');
+      if (lk) {
+        var lr = HM.luckyPick(Number(lk.dataset.lucky));
+        if (lr.err) { toast(lr.err); HM.sfx('error'); return; }
+        toast('🎴 럭키 카드 — ' + lr.label);
+        paintEvent(); paintAssets(); paintTop(); renderEvDot();
+        return;
+      }
+      if (t.closest('[data-evhist]')) { closeModal('eventModal'); openHist(); return; }
+      if (t.closest('[data-evach]')) { closeModal('eventModal'); openAch(5); return; }
+      if (t.closest('[data-histev]')) { closeModal('histModal'); openEvent(); return; }
       var stab = t.closest('[data-shoptab]');
       if (stab) { shopTab = stab.dataset.shoptab; hideAsk(); hideSell(); paintShop(); HM.sfx('click'); return; }
       if (t.closest('#shopToBox')) { closeModal('shopModal'); showBox(); return; }
@@ -1228,8 +1299,9 @@
       }
     });
   }
-  function openAch() {
+  function openAch(ch) {
     buildModals();
+    if (ch) achTab = Number(ch) || achTab;
     paintAch();
     openModal('achModal');
   }
@@ -1379,7 +1451,7 @@
       return '<button class="live-row' + (p.me ? ' me' : '') + '" type="button" data-live-user="' + esc(p.uid) + '">' +
         avaHtml(d, 'sm') +
         '<span class="live-nm"><b>' + esc(p.name) + (p.me ? ' <i class="dim">(나)</i>' : '') + '</b>' +
-          '<span>' + (t ? esc(t) : '칭호 없음') + streakBadge(p.st, 'live') + ' · 오늘 ' + (p.todayRate > 0 ? '+' : '') + (Number(p.todayRate) || 0).toFixed(1) + '%</span></span>' +
+          '<span>' + (t ? esc(t) : '칭호 없음') + styleChip(p.tg, 'live') + streakBadge(p.st, 'live') + ' · 오늘 ' + (p.todayRate > 0 ? '+' : '') + (Number(p.todayRate) || 0).toFixed(1) + '%</span></span>' +
         '<span class="live-tag on">● 접속 중</span>' +
       '</button>';
     }).join('') : '<p class="cos-hint">지금 접속한 사람이 없어요. 친구에게 주소를 보내 함께해 보세요.</p>';
@@ -1413,9 +1485,10 @@
       .findIndex(function (r) { return r.uid === row.uid; }) + 1;
     var rankAll = HM.lbRows().rows.slice().sort(function (a, b) { return b.total - a.total; })
       .findIndex(function (r) { return r.uid === row.uid; }) + 1;
+    var rowTag = row.tg ? HM.styleOf(row.tg) : null;
     body.innerHTML = profileCardHtml(d, {
       name: row.name,
-      sub: '<i>' + esc(dex(row.bd).name) + '</i>',
+      sub: '<i>' + esc(dex(row.bd).name) + '</i>' + (rowTag ? ' · ' + rowTag.ic + ' ' + esc(rowTag.name) : ''),
       foot: '<div class="pfcard-stats"><span>보유 <b>' + money(row.total) + '</b></span>' +
             '<span>지갑 <b>' + money(row.chips) + '</b></span>' +
             '<span>통장 <b>' + money(row.bank) + '</b></span></div>'
@@ -1698,6 +1771,17 @@
     if (found) return Math.max(0, Math.round(Number(found.st) || 0));
     return Math.max(0, Math.round(Number(seat.streak) || 0));
   }
+  /* 좌석의 성향 태그 — 공개 순위표(uid/닉네임)에서 찾는다 */
+  function seatTagOf(seat) {
+    var rows = (HM.lb && HM.lb.rows) || [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (!r) continue;
+      if (seat.uid && (r.uid || r.id) === seat.uid) return r.tg || '';
+      if (seat.name && r.name === seat.name) return r.tg || '';
+    }
+    return '';
+  }
   HM.paintSeat = function (el, seat, isMe) {
     if (!el || !seat) return;
     var av = el.querySelector('.avatar');
@@ -1712,6 +1796,15 @@
         sb.textContent = '🔥' + sn;
         sb.title = sn + '연승 중';
       } else if (sb) sb.remove();
+      /* 🏷️ 성향 태그 (v7) — 내 자리는 내 성향, 남의 자리는 공개 순위표 기록 */
+      var tkey = isMe ? (HM.styleTag ? HM.styleTag().key : '') : seatTagOf(seat);
+      var tg = tkey ? HM.styleOf(tkey) : null;
+      var tEl = nm.querySelector('.seat-tag');
+      if (tg && tg.key !== 'rookie') {
+        if (!tEl) { tEl = document.createElement('i'); tEl.className = 'seat-tag'; nm.appendChild(tEl); }
+        tEl.textContent = tg.ic + tg.name;
+        tEl.title = tg.name + ' — ' + tg.note;
+      } else if (tEl) tEl.remove();
     }
     var d = isMe ? HM.decor() : decorOfSeat(seat);
     if (!d) {
@@ -1929,6 +2022,240 @@
     renderFreeBoxBadges();
   }, 1000);
 
+  /* =========================================================
+     v7 — 🎉 라운지 이벤트 · 🎓 족보 퀴즈 · 🂠 럭키 카드 · 🏷️ 성향 · 📜 최근 10핸드
+     ---------------------------------------------------------
+     · 오늘의 이벤트 3장(날짜 고정) + 🌙 미드나잇 라운지(21~24시) + 챌린지 2종
+     · 모든 카드에 진행도·보상·남은 시간을 한눈에 — 보상 받을 것이 있으면 홈 🎉 배지
+     ========================================================= */
+  var RANK_LABEL = { 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 10: '10', 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+  var SUIT_SYM = { s: '♠', h: '♥', d: '♦', c: '♣' };
+  function qCardHtml(id, hl) {
+    var s = String(id || '');
+    var rk = s.charAt(0), su = s.charAt(1);
+    var lab = RANK_LABEL[{ T: 10, J: 11, Q: 12, K: 13, A: 14 }[rk] || Number(rk)] || rk;
+    var red = su === 'h' || su === 'd';
+    return '<i class="q-card' + (red ? ' red' : '') + (hl ? ' hl' : '') + '">' +
+      '<b>' + lab + '</b><span>' + (SUIT_SYM[su] || '') + '</span></i>';
+  }
+  function moneyCh(n) { return money(n) + '칩'; }
+  function evRewardBits(ev) {
+    var out = [];
+    if (ev.chips) out.push('<span class="ev-rw chip">🪙 ' + moneyCh(ev.chips) + '</span>');
+    if (ev.gems) out.push('<span class="ev-rw gem">💎 ' + money(ev.gems) + '</span>');
+    return out.join('');
+  }
+  function evBarHtml(n, goal) {
+    var pct = goal > 0 ? Math.min(100, Math.round((n / goal) * 100)) : 0;
+    return '<div class="ev-bar"><i style="width:' + pct + '%"></i></div>' +
+      '<b class="ev-count">' + money(Math.min(n, goal)) + ' / ' + money(goal) + '</b>';
+  }
+  function evTimeLeftText() {
+    var ms = HM.evLeftMs ? HM.evLeftMs() : 0;
+    var s = Math.max(0, Math.ceil(ms / 1000));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return (h > 0 ? h + '시간 ' : '') + m + '분';
+  }
+  function evCardHtml(ev, opts) {
+    opts = opts || {};
+    var n = HM.evProg(ev.id);
+    var ready = HM.evReady(ev);
+    var claimed = HM.evClaimed(ev.id);
+    var closed = !!opts.closed;
+    var cls = 'ev-card t-' + (ev.tone || 'hand') + (ready ? ' ready' : '') + (claimed ? ' claimed' : '') + (closed ? ' closed' : '');
+    return '<section class="' + cls + '" data-evcard="' + esc(ev.id) + '">' +
+      '<header class="ev-head">' +
+        '<span class="ev-ic" aria-hidden="true">' + esc(ev.ic) + '</span>' +
+        '<span class="ev-tt"><b>' + esc(ev.name) + '</b><i>' + esc(ev.desc) + '</i></span>' +
+        (claimed ? '<span class="ev-tag done">수령 완료</span>' :
+          ready ? '<span class="ev-tag ready">보상 준비!</span>' :
+            closed ? '<span class="ev-tag shut">21:00~24:00</span>' : '<span class="ev-tag live">진행 중</span>') +
+      '</header>' +
+      (ev.kind === 'streak'
+        ? '<div class="ev-progline">' + evBarHtml(n, ev.goal) + '</div>'
+        : '<div class="ev-progline">' + evBarHtml(n, ev.goal) + '</div>') +
+      '<div class="ev-rewards">' + evRewardBits(ev) + '</div>' +
+      (ev.tip ? '<p class="ev-tip">' + esc(ev.tip) + '</p>' : '') +
+      '<footer class="ev-foot">' +
+        (claimed
+          ? '<span class="ev-note">오늘 보상을 받았어요 · 내일 새 이벤트가 열려요</span>'
+          : ready
+            ? '<button class="btn primary ev-claim" type="button" data-claim="' + esc(ev.id) + '">🎁 보상 받기</button>'
+            : closed
+              ? '<span class="ev-note">🌙 밤 9시가 되면 열려요 (한국 시간)</span>'
+              : '<span class="ev-note">' + (ev.unit ? ev.unit + ' 단위로 쌓여요 · ' : '') + '게임을 하면 저절로 쌓입니다</span>') +
+      '</footer>' +
+    '</section>';
+  }
+
+  /* ---- 🎓 족보 퀴즈 ---- */
+  function evQuizHtml() {
+    var st = HM.quiz();
+    var head = '<header class="ev-sec-head"><h3>🎓 족보 퀴즈 <span>하루 ' + st.per + '문제 · 최고 5문제까지 도전</span></h3>' +
+      '<b class="ev-sec-tag">오늘 ' + st.done + '/' + st.per + ' · 정답 ' + st.right + '</b></header>';
+    if (st.doneAll) {
+      var doneTxt = st.claimed
+        ? '<p class="ev-note big">오늘 퀴즈 완료 — 정답 ' + st.right + '/' + st.per + ' · 보상 수령 완료</p>'
+        : '<div class="ev-quiz-done"><b>오늘 ' + st.per + '문제 완료!</b><span>정답 ' + st.right + '개 · 보상 🪙 ' + money(st.chips) + '칩' + (st.gems ? ' + 💎' + st.gems : '') + '</span>' +
+          '<button class="btn primary" type="button" data-quizclaim="1">🎁 퀴즈 보상 받기</button></div>';
+      return '<section class="ev-box quiz">' + head + doneTxt + '</section>';
+    }
+    var q = st.q;
+    if (!q) {
+      return '<section class="ev-box quiz">' + head +
+        '<p class="ev-note">7장(내 홀 2 + 보드 5) 중 <b>가장 강한 5장</b>의 족보를 맞히는 퀴즈예요. 하루 ' + st.per + '문제, 다 맞히면 💎5까지!</p>' +
+        '<button class="btn primary" type="button" data-quizstart="1">▶ 퀴즈 시작 (' + (st.done + 1) + '번째 문제)</button>' +
+        '</section>';
+    }
+    var answered = st.answered;
+    var cards = (q.cards || []).map(function (id, i) { return qCardHtml(id, i < (q.hole || 0)); }).join('');
+    var opts = (q.options || []).map(function (name, i) {
+      var cls2 = '';
+      var mark = '';
+      if (answered != null) {
+        if (i === q.correct) { cls2 = ' right'; mark = ' ✓'; }
+        else if (i === answered) { cls2 = ' wrong'; mark = ' ✕'; }
+      }
+      return '<button class="quiz-opt' + cls2 + '" type="button" data-quizpick="' + i + '"' + (answered != null ? ' disabled' : '') + '>' +
+        '<b>' + String.fromCharCode(65 + i) + '</b>' + esc(name) + mark + '</button>';
+    }).join('');
+    var result = answered != null
+      ? '<div class="quiz-result ' + (answered === q.correct ? 'ok' : 'no') + '">' +
+        (answered === q.correct ? '🎉 정답! <b>' + esc(q.name) + '</b>' : '😅 아쉬워요 — 정답은 <b>' + esc(q.name) + '</b>') +
+        '</div>' +
+        (st.done >= st.per
+          ? '<button class="btn primary" type="button" data-quizfinish="1">결과 보기</button>'
+          : '<button class="btn primary" type="button" data-quiznext="1">다음 문제 ›</button>')
+      : '';
+    return '<section class="ev-box quiz">' + head +
+      '<div class="quiz-cards">' + cards + '</div>' +
+      '<p class="ev-note">금색 테두리 두 장이 내 홀카드예요 · 이 7장에서 가장 강한 5장은?</p>' +
+      '<div class="quiz-opts">' + opts + '</div>' + result +
+      '</section>';
+  }
+
+  /* ---- 🂠 럭키 카드 ---- */
+  function evLuckyHtml() {
+    var l = HM.luckyCard();
+    var head = '<header class="ev-sec-head"><h3>🎴 럭키 카드 <span>하루 1번 · 4장 중 하나</span></h3>' +
+      '<b class="ev-sec-tag">' + (l.picked ? '완료' : '1회 남음') + '</b></header>';
+    var deck = ['♠', '♥', '♦', '♣'];
+    var cells = deck.map(function (sym, i) {
+      var picked = l.picked && (l.pick - 1) === i;
+      return '<button class="lucky-card' + (picked ? ' picked' : '') + (l.picked && !picked ? ' dim' : '') + '" type="button" data-lucky="' + i + '"' +
+        (l.picked ? ' disabled' : '') + '><span>' + sym + '</span></button>';
+    }).join('');
+    return '<section class="ev-box lucky">' + head +
+      '<div class="lucky-row">' + cells + '</div>' +
+      (l.picked
+        ? '<p class="ev-note big">오늘의 카드 결과 — <b>' + esc(l.rew) + '</b> · 내일 다시 뽑을 수 있어요</p>'
+        : '<p class="ev-note">한 장을 고르면 바로 지급돼요 — 최대 100,000칩 + 💎5</p>') +
+      '</section>';
+  }
+
+  function paintEvent() {
+    var body = $('eventBody');
+    if (!body) return;
+    var t = HM.events();
+    var sub = $('eventSub');
+    if (sub) sub.textContent = (t.d || '') + ' · 자정까지 ' + evTimeLeftText();
+    var ready = 0;
+    t.list.forEach(function (ev) { if (HM.evReady(ev)) ready++; });
+    if (t.night.open && HM.evReady(t.night)) ready++;
+    var head = '<div class="ev-hero">' +
+      '<div class="ev-hero-tx"><b>오늘의 라운지 이벤트</b><span>한국 시간 날짜로 3장이 열립니다 · 매일 자정에 새로 열려요</span></div>' +
+      '<div class="ev-hero-n"><b>' + ready + '</b><span>보상 준비</span></div>' +
+      '</div>';
+    var night = t.night;
+    var nightCard = evCardHtml(night, { closed: !night.open });
+    var html = head +
+      '<div class="ev-list">' + t.list.map(function (ev) { return evCardHtml(ev); }).join('') + '</div>' +
+      '<h3 class="ev-sec-title">🌙 시간 한정 이벤트</h3>' +
+      '<div class="ev-list">' + nightCard + '</div>' +
+      '<h3 class="ev-sec-title">🎲 라운지 챌린지</h3>' +
+      '<div class="ev-challenge">' + evQuizHtml() + evLuckyHtml() + '</div>' +
+      '<p class="ev-foot-note">이벤트는 모두 이 기기 기록으로 판정돼요 · 보상은 지갑으로 바로 들어갑니다(오늘 손익에 포함).</p>' +
+      '<div class="rowbtns narrow"><button class="btn ghost" type="button" data-evhist="1">📜 최근 10핸드 보기</button>' +
+      '<button class="btn ghost" type="button" data-evach="1">🏆 업적 · 챕터 5</button></div>';
+    body.innerHTML = html;
+  }
+
+  function openEvent() {
+    buildModals();
+    paintEvent();
+    openModal('eventModal');
+  }
+  HM.openEvent = openEvent;
+
+  function renderEvDot() {
+    var n = HM.evClaimable();
+    var dot = $('evDot');
+    if (dot) { dot.hidden = !n; if (n) dot.textContent = String(n); }
+    var b = $('homeEvent');
+    if (b) {
+      b.classList.toggle('has-claim', n > 0);
+      b.title = n > 0 ? n + '개의 이벤트 보상이 준비됐어요' : '🎉 라운지 이벤트 · 족보 퀴즈 · 럭키 카드';
+    }
+  }
+  HM.renderEvDot = renderEvDot;
+
+  /* ---- 📜 최근 10핸드 ---- */
+  function handCatText(cat) {
+    if (cat == null || cat < 0) return '—';
+    return (HM.CAT_NAMES || [])[cat] || '—';
+  }
+  function timeAgo(ms) {
+    var s = Math.max(0, Math.round((Date.now() - (Number(ms) || 0)) / 1000));
+    if (s < 60) return '방금';
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + '분 전';
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + '시간 전';
+    return Math.floor(h / 24) + '일 전';
+  }
+  function paintHist() {
+    var body = $('histBody');
+    if (!body) return;
+    var tag = HM.styleTag();
+    var list = HM.recentHands();
+    var a = HM.get().ach || {};
+    var winRate = a.hands ? Math.round((a.wins / a.hands) * 100) : 0;
+    var rows = list.length ? list.map(function (h) {
+      var cls = h.won ? 'win' : 'lose';
+      return '<div class="hist-row ' + cls + '">' +
+        '<span class="hr-res">' + (h.won ? '승' : '패') + '</span>' +
+        '<span class="hr-hand"><b>' + esc(handCatText(h.cat)) + '</b><i>' +
+        (h.reason === 'fold' ? '폴드 승' : h.reason === 'showdown' ? '쇼다운' : '') +
+        (h.pot ? ' · 팟 ' + money(h.pot) : '') + '</i></span>' +
+        '<span class="hr-net">' + (h.net > 0 ? '+' : h.net < 0 ? '−' : '') + money(Math.abs(h.net)) + '</span>' +
+        '<span class="hr-time">' + timeAgo(h.t) + '</span>' +
+      '</div>';
+    }).join('') : '<p class="ev-note">아직 기록이 없어요 — 한 판 플레이하면 여기에 쌓입니다.</p>';
+    body.innerHTML =
+      '<div class="hist-tag"><span class="ht-ic">' + esc(tag.ic) + '</span>' +
+        '<div class="ht-tx"><b>나의 플레이 성향 · ' + esc(tag.name) + '</b><span>' + esc(tag.note) + '</span></div>' +
+      '</div>' +
+      '<div class="hist-stats">' +
+        '<div><span>핸드</span><b>' + money(a.hands || 0) + '</b></div>' +
+        '<div><span>승리</span><b>' + money(a.wins || 0) + '</b></div>' +
+        '<div><span>승률</span><b>' + winRate + '%</b></div>' +
+        '<div><span>최고 연승</span><b>' + money(a.bestStreak || 0) + '</b></div>' +
+        '<div><span>최고 수익</span><b>' + money(a.maxWin || 0) + '</b></div>' +
+        '<div><span>리버 역전</span><b>' + money(a.riverWins || 0) + '</b></div>' +
+      '</div>' +
+      '<h3 class="ev-sec-title">최근 10핸드</h3>' +
+      '<div class="hist-list">' + rows + '</div>' +
+      '<p class="ev-foot-note">내 기기에 남는 기록이에요 · 다른 사람에게는 공개되지 않습니다.</p>' +
+      '<div class="rowbtns narrow"><button class="btn ghost" type="button" data-histev="1">🎉 이벤트 보기</button></div>';
+  }
+  function openHist() {
+    buildModals();
+    paintHist();
+    openModal('histModal');
+  }
+  HM.openHist = openHist;
+
+
   function paintHome() {
     buildModals();
     applyTheme();
@@ -1938,12 +2265,15 @@
     renderAttDot();
     paintDeal();
     renderFreeBoxBadges();
+    if (HM.renderEvDot) HM.renderEvDot();
     if (!$('metaModal').hidden) { paintPreview(); }
     if (!$('shopModal').hidden) paintShop();
     if (!$('achModal').hidden) paintAch();
     if (!$('bossModal').hidden) paintBoss();
     if (!$('boxModal').hidden) paintBox();
     if (!$('attendModal').hidden) paintAttend();
+    if (!$('eventModal').hidden) paintEvent();
+    if (!$('histModal').hidden) paintHist();
   }
   HM.paintHome = paintHome;
 
@@ -1966,10 +2296,19 @@
   };
 
   HM.onLb = function () { paintTop(); paintRank(); };
-  HM.onSound = function () { paintTop(); };
+  /* 이벤트 목표를 새로 채우면 — 홈 🎉 배지 + 알림 (v7) */
+  HM.onEventProgress = function (list) {
+    if (HM.renderEvDot) HM.renderEvDot();
+    if ($('eventModal') && !$('eventModal').hidden) paintEvent();
+    if (!list || !list.length) return;
+    var ev = list[0];
+    toast('🎉 이벤트 달성: ' + ev.name + ' — 보상 받으러 이벤트 버튼');
+    HM.sfx('gem');
+  };  HM.onSound = function () { paintTop(); };
   HM.onEquip = function () { applyTheme(); paintTop(); if (App()) App().render && App().render(); };
   HM.onChange = function () {
     paintTop(); paintAssets(); paintRank(); paintDeal(); renderFreeBoxBadges(); renderAttDot();
+    if (HM.renderEvDot) HM.renderEvDot();
     var g = $('metaGems'); if (g) g.textContent = '💎 ' + money(HM.gems());
     var g0 = $('shopGems'); if (g0) g0.textContent = '💎 ' + money(HM.gems());
     var g2 = $('boxGems'); if (g2) g2.textContent = '💎 ' + money(HM.gems());
@@ -2034,6 +2373,9 @@
     on('rkAch', function () { openAch(); });
     on('homeFriends', function () { openFriend(); });
     on('homeSave', function () { openSave(); });
+    /* v7 — 🎉 이벤트 · 📜 최근 10핸드 */
+    on('homeEvent', function () { openEvent(); });
+    on('homeHistoryList', function () { openHist(); });
     var tabs = $('rkTabs');
     if (tabs) {
       tabs.addEventListener('click', function (e) {

@@ -323,29 +323,65 @@
     metaHandSummary(st, winners);
   }
 
-  /* 업적·오늘 손익용 한 판 요약 (내 패 족보·올인·쇼다운 여부) */
+  /* 업적·오늘 손익·이벤트용 한 판 요약 (내 패 족보·올인·쇼다운·역전·블러프) */
   function metaHandSummary(st, winners) {
     if (!meta() || !st) return;
     var i = mySeatIdx();
     var me = st.seats[i];
     if (!me) return;
     var base = (S.handBase && S.handBase[i] != null) ? S.handBase[i] : me.chips;
+    var res = st.results || {};
     var hand = me.hand || null;
     if (!hand && me.cards && me.cards.length && st.community && st.community.length >= 3) {
       try { hand = H.evaluate7(me.cards.concat(st.community)); } catch (e) { hand = null; }
     }
     var cat = hand ? hand.cat : null;
     var royal = !!(hand && hand.cat === 8 && hand.tie && hand.tie[0] === 14);
+    var potTotal = (res.pots || []).reduce(function (a, p) { return a + (p.amount || 0); }, 0);
+    var won = !!winners[i];
+    var showdown = res.reason === 'showdown';
+    var board = st.community || [];
+
+    /* 🌊 리버 대역전 — 리버에서 내 패가 좋아졌고, 턴까지는 까본 상대에게 뒤지고 있었다 */
+    var comeback = false;
+    if (won && showdown && board.length >= 5 && hand && me.cards && me.cards.length === 2) {
+      try {
+        var turnBoard = board.slice(0, 4);
+        var mineTurn = H.evaluate7(me.cards.concat(turnBoard));
+        if (H.compare(hand, mineTurn) > 0) {
+          st.seats.forEach(function (s, j) {
+            if (j === i || s.folded || !s.cards || s.cards.length !== 2) return;
+            if (H.compare(H.evaluate7(s.cards.concat(turnBoard)), mineTurn) > 0) comeback = true;
+          });
+        }
+      } catch (e) { comeback = false; }
+    }
+    /* 🦈 숏스택 — 시작 칩이 다른 사람들 평균보다 적었는가 */
+    var myStart = base;
+    var others = [];
+    st.seats.forEach(function (s, j) {
+      if (j === i || !s.cards || !s.cards.length) return;
+      others.push((S.handBase && S.handBase[j] != null) ? S.handBase[j] : (s.chips || 0));
+    });
+    var avg = others.length ? others.reduce(function (a, b) { return a + b; }, 0) / others.length : 0;
+
     metaCall('onHand', {
       handNo: st.handNo,
-      reason: (st.results && st.results.reason) || '',
+      reason: res.reason || '',
+      pot: potTotal,
+      players: st.seats.length,
       me: {
-        won: !!winners[i],
+        won: won,
         net: (me.chips || 0) - base,
         folded: !!me.folded,
         allin: !!me.allIn,
-        sd: (st.results && st.results.reason === 'showdown') && !!winners[i],
-        cat: cat, royal: royal
+        sd: showdown && won,
+        cat: cat, royal: royal,
+        /* v7 — 이벤트·성향 판정용 */
+        comeback: comeback,
+        bluff: !!(won && showdown && cat != null && cat <= 1),
+        pocket: !!(me.cards && me.cards.length === 2 && me.cards[0].r === me.cards[1].r),
+        short: !!(avg > 0 && myStart < avg * 0.85)
       }
     });
   }
@@ -1304,16 +1340,19 @@
       }
     }
 
-    /* 남은 시간 진행 바 */
+    /* 남은 시간 진행 바 — 넓게, 줄어들고, 마지막 5초에는 색과 맥박으로 강조 */
     var prog = $('turnProgress'), bar = $('turnProgressBar');
     if (prog && bar) {
       var showBar = myTurn && secs !== null;
       prog.hidden = !showBar;
       prog.classList.toggle('urgent', urgent);
       prog.classList.toggle('warn', warn && !urgent);
+      prog.classList.toggle('critical', secs !== null && secs <= 5);
       if (showBar) {
         var pct = Math.max(0, Math.min(100, (left / total) * 100));
         bar.style.width = pct.toFixed(1) + '%';
+        var numEl = $('turnProgressNum');
+        if (numEl) numEl.textContent = (awayGrace ? '대기 ' : '') + secs + '초';
       }
     }
 

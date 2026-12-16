@@ -1776,11 +1776,21 @@ button.pill:hover{background:rgba(255,255,255,.08); color:#eef6f0}
 @media (min-width:760px){ .turn-banner{font-size:14px; padding:8px 18px; top:8px} .turn-banner .tb-sub{font-size:11px} }
 @media (max-width:430px){ .turn-banner .tb-sub{display:none} }
 
-.turn-progress{height:4px; border-radius:3px; background:rgba(255,255,255,.12); overflow:hidden; margin:0 auto 3px; width:min(100%,420px); flex:0 0 auto}
+/* v7 — 내 턴 제한시간 바: 넓게 · 부드럽게 줄어들고 · 마지막 5초에는 색과 맥박으로 강조 */
+.turn-progress{display:flex; align-items:center; gap:9px; margin:0 0 6px; width:100%; flex:0 0 auto}
 .turn-progress[hidden]{display:none}
-.turn-progress i{display:block; height:100%; width:100%; border-radius:3px; background:linear-gradient(90deg,#8ef0bb,#efcb83); transition:width .45s linear, background .3s}
-.turn-progress.warn i{background:linear-gradient(90deg,#ffb56b,#f6a04d)}
-.turn-progress.urgent i{background:linear-gradient(90deg,#ff7a5c,#e04b3a)}
+.turn-progress .tp-track{flex:1 1 auto; height:7px; border-radius:999px; background:rgba(255,255,255,.13); overflow:hidden; box-shadow:inset 0 1px 0 rgba(0,0,0,.25)}
+.turn-progress .tp-track i{display:block; height:100%; width:100%; border-radius:999px; background:linear-gradient(90deg,#8ef0bb,#efcb83); transition:width .25s linear, background .3s}
+.turn-progress .tp-num{flex:0 0 auto; min-width:34px; text-align:right; font-size:10px; font-weight:900; color:#cfe8d8; font-variant-numeric:tabular-nums; letter-spacing:.02em}
+.turn-progress.warn .tp-track i{background:linear-gradient(90deg,#ffb56b,#f6a04d)}
+.turn-progress.warn .tp-num{color:#ffcf9a}
+.turn-progress.urgent .tp-track i{background:linear-gradient(90deg,#ff7a5c,#e04b3a)}
+.turn-progress.urgent .tp-num{color:#ff9d80}
+.turn-progress.critical .tp-track i{animation:tpGlow .8s ease-in-out infinite}
+.turn-progress.critical .tp-num{font-size:11px; animation:tpGlowText .8s ease-in-out infinite}
+@keyframes tpGlow{0%,100%{filter:brightness(1)}50%{filter:brightness(1.45) saturate(1.2)}}
+@keyframes tpGlowText{0%,100%{opacity:.85}50%{opacity:1}}
+@media (max-width:560px){ .turn-progress{margin-bottom:5px} .turn-progress .tp-num{min-width:30px; font-size:9.5px} }
 
 .actions.my-turn{border-top:1px solid rgba(239,203,131,.55); box-shadow:0 -10px 30px rgba(239,203,131,.14)}
 .actions.my-turn .main-row .act:not([disabled]){box-shadow:0 0 0 1px rgba(239,203,131,.35), 0 4px 16px rgba(0,0,0,.35)}

@@ -34,7 +34,9 @@
     { id: 'a14', e: '🐺', name: '늑대', gacha: true, rarity: 'advanced' },
     { id: 'a15', e: '🦄', name: '유니콘', gacha: true, rarity: 'rare' },
     { id: 'a16', e: '🏆', name: '챔피언', gacha: true, rarity: 'legend' },
-    { id: 'a17', e: '🐲', name: '용', req: 'boss6' }
+    { id: 'a17', e: '🐲', name: '용', req: 'boss6' },
+    /* v7 — 🎉 이벤트 챕터 완주 보상 (상점·상자에서는 나오지 않는다) */
+    { id: 'a18', e: '🎉', name: '이벤트 마스터', ch: 5 }
   ];
 
   /* ---------------- 프로필 테두리 ---------------- */
@@ -56,7 +58,9 @@
     { id: 'bf2', name: '구리 날개', gacha: true, rarity: 'common' },
     { id: 'bf3', name: '에메랄드 웨이브', gacha: true, rarity: 'advanced' },
     { id: 'bf4', name: '보랏빛 유성', gacha: true, rarity: 'rare' },
-    { id: 'bf5', name: '무지개 보석 왕관', gacha: true, rarity: 'legend' }
+    { id: 'bf5', name: '무지개 보석 왕관', gacha: true, rarity: 'legend' },
+    /* v7 — 이벤트 챕터 완주 보상 */
+    { id: 'f11', name: '라운지 골드', ch: 5 }
   ];
 
   /* ---------------- 칭호 ---------------- */
@@ -212,6 +216,27 @@
         { id: 'friend3', ic: '👥', name: '라운지 친구', desc: '친구 3명 등록', stat: 'friends', goal: 3, gems: 15, chips: 30000 },
         { id: 'rich1m', ic: '💎', name: '백만장자', desc: '총 자산 1,000,000칩 달성', stat: 'assets', goal: 1000000, gems: 50, chips: 0 }
       ]
+    },
+    {
+      n: 5, name: '라운지 이벤트', tone: 'c5', ic: '🎉',
+      note: '오늘의 이벤트 · 족보 퀴즈 · 럭키 카드에 참여해 보세요',
+      gems: 200, chips: 800000, reward: { fr: 'f11', ti: 't15', av: 'a18' },
+      list: [
+        { id: 'ev1', ic: '🎉', name: '첫 이벤트 보상', desc: '오늘의 이벤트 보상을 1번 받기', stat: 'evClaims', goal: 1, gems: 10, chips: 20000 },
+        { id: 'ev10', ic: '🎪', name: '이벤트 단골', desc: '이벤트 보상을 10번 받기', stat: 'evClaims', goal: 10, gems: 30, chips: 80000 },
+        { id: 'q10', ic: '🎓', name: '족보 우등생', desc: '족보 퀴즈에서 10문제 맞히기', stat: 'quizRight', goal: 10, gems: 12, chips: 15000 },
+        { id: 'q50', ic: '📚', name: '족보 박사', desc: '족보 퀴즈에서 50문제 맞히기', stat: 'quizRight', goal: 50, gems: 35, chips: 120000 },
+        { id: 'lk7', ic: '🎴', name: '럭키 카드', desc: '럭키 카드를 7번 뽑기', stat: 'luckyPicks', goal: 7, gems: 15, chips: 30000 },
+        { id: 'rv1', ic: '🌊', name: '리버 대역전', desc: '리버에서 뒤집어 1번 이기기', stat: 'riverWins', goal: 1, gems: 12, chips: 25000 },
+        { id: 'rv10', ic: '🌊', name: '역전의 명수', desc: '리버 역전승 10번', stat: 'riverWins', goal: 10, gems: 30, chips: 100000 },
+        { id: 'bl1', ic: '🎭', name: '블러프의 순간', desc: '원 페어 이하로 쇼다운 승리 1번', stat: 'bluffWins', goal: 1, gems: 10, chips: 20000 },
+        { id: 'bl10', ic: '🃏', name: '거쉬운 얼굴', desc: '블러프 승리 10번', stat: 'bluffWins', goal: 10, gems: 30, chips: 90000 },
+        { id: 'bp5', ic: '💰', name: '빅 팟 사냥', desc: '25,000칩 이상 팟을 5번 쟁탈', stat: 'bigPots', goal: 5, gems: 20, chips: 60000 },
+        { id: 'pp3', ic: '🃏', name: '포켓 페어', desc: '포켓 페어로 3번 이기기', stat: 'pocketWins', goal: 3, gems: 12, chips: 30000 },
+        { id: 'tag1', ic: '🏷️', name: '나의 성향', desc: '20핸드를 채우고 플레이 성향 얻기', stat: 'tagged', goal: 1, gems: 10, chips: 20000 },
+        { id: 'fold20', ic: '🧊', name: '냉정한 폴드', desc: '폴드로 침치기 20번', stat: 'folds', goal: 20, gems: 12, chips: 25000 },
+        { id: 'st10', ic: '🔥', name: '10연승', desc: '10판 연속 우승', stat: 'bestStreak', goal: 10, gems: 50, chips: 300000 }
+      ]
     }
   ];
 
@@ -222,44 +247,146 @@
       lv: 1, name: '루키', ic: '🎯', tone: 'b1', entry: 5000, bb: 100,
       style: { key: 'rookie', label: '공격적', aggr: 0.72, bluff: 0.16, tight: 0.0, callThresh: -0.04 },
       tag: '첫 테이블의 루키', note: '무턱대고 베팅하는 편 — 좋은 패에 콜하면 이겨요',
-      gems: 25, chips: 0, reward: { ti: 't14', fr: '' }
+      gems: 25, chips: 20000, reward: { ti: 't14', fr: '' }
     },
     {
       lv: 2, name: '그라인더', ic: '🧊', tone: 'b2', entry: 20000, bb: 400,
       style: { key: 'grinder', label: '신중', aggr: 0.34, bluff: 0.06, tight: 0.12, callThresh: 0.06 },
       tag: '지치지 않는 신중파', note: '아무 패로도 들어오지 않아요 — 블러프로 흔들어 보세요',
-      gems: 40, chips: 0, reward: { av: 'a9', ti: '' }
+      gems: 40, chips: 60000, reward: { av: 'a9', ti: '' }
     },
     {
       lv: 3, name: '블러퍼', ic: '🎭', tone: 'b3', entry: 60000, bb: 1200,
       style: { key: 'bluffer', label: '블러프', aggr: 0.68, bluff: 0.32, tight: 0.06, callThresh: -0.02 },
       tag: '얼굴에 거짓말을 쓰는 자', note: '큰 베팅의 절반은 블러프 — 쉽게 접지 마세요',
-      gems: 70, chips: 0, reward: { fr: 'f7', ti: '' }
+      gems: 70, chips: 180000, reward: { fr: 'f7', ti: '' }
     },
     {
       lv: 4, name: '카르텔', ic: '🕴️', tone: 'b4', entry: 200000, bb: 4000,
       style: { key: 'cartel', label: '계산', aggr: 0.52, bluff: 0.12, tight: 0.08, callThresh: 0.03 },
       tag: '확률로 사람을 이기는 자', note: '배당과 승률을 정확히 계산해요 — 팟 오즈를 지키세요',
-      gems: 110, chips: 0, reward: { av: 'a8', ti: '' }
+      gems: 110, chips: 500000, reward: { av: 'a8', ti: '' }
     },
     {
       lv: 5, name: '하이롤러', ic: '🥂', tone: 'b5', entry: 600000, bb: 12000,
       style: { key: 'highroller', label: '압박', aggr: 0.82, bluff: 0.26, tight: 0.05, callThresh: -0.08 },
       tag: '칩을 두려워하지 않는 자', note: '계속 압박해 옵니다 — 강한 패를 기다렸다 받아치세요',
-      gems: 180, chips: 0, reward: { fr: 'f10', ti: '' }
+      gems: 180, chips: 1500000, reward: { fr: 'f10', ti: '' }
     },
     {
       lv: 6, name: '전설의 샤크', ic: '🦈', tone: 'b6', entry: 2000000, bb: 40000,
       style: { key: 'shark', label: '냉혹', aggr: 0.7, bluff: 0.22, tight: 0.1, callThresh: 0.0 },
       tag: '라운지의 마지막 문지기', note: '성향을 바꿔 가며 덤벼요 — 한 번의 실수도 놓치지 않아요',
-      gems: 300, chips: 0, reward: { av: 'a17', fr: 'bf5', ti: 't5' }
+      gems: 300, chips: 4000000, reward: { av: 'a17', fr: 'bf5', ti: 't5' }
     }
   ];
 
   /* 보스전 보상 칭호(1단계)는 카탈로그에 없으면 자동 추가된다 (meta-core) */
   CAT.TITLES.push({ id: 't14', name: '첫 관문', req: 'boss1' });
+  /* v7 — 이벤트 챕터 완주 보상 칭호 */
+  CAT.TITLES.push({ id: 't15', name: '라운지 마스터', ch: 5 });
 
   /* ---------------- 쿠폰형 보너스 없음(기존 쿠폰은 app.js) ---------------- */
+
+  /* ---------------- 🎉 라운지 이벤트 (v7) ----------------
+     · 섯다 v2.10~v2.16 의 이벤트(미션·미니게임)를 홀덤만의 재미로 다시 설계한 것
+     · 하루에 3개가 날짜(한국 시간)로 정해져 열리고, 진행도는 핸드가 끝날 때마다 쌓인다
+     · kind: onHand 가 진행도를 올리는 방식 · goal: 목표 횟수 · unit: 표시 단위 */
+  CAT.EV_HANDS = [
+    { cat: 1, name: '원 페어', ic: '🃏' },
+    { cat: 2, name: '투 페어', ic: '🎴' },
+    { cat: 3, name: '트리플', ic: '♠' },
+    { cat: 4, name: '스트레이트', ic: '🪜' },
+    { cat: 5, name: '플러시', ic: '🌊' },
+    { cat: 6, name: '풀 하우스', ic: '🏠' }
+  ];
+
+  /* 고정 이벤트 — 오늘의 3개 중 2개가 날짜 시드로 여기서 뽑힌다 */
+  CAT.EVENTS = [
+    {
+      id: 'river', ic: '🌊', name: '리버 대역전', kind: 'river', goal: 1, unit: '회', tone: 'epic',
+      chips: 40000, gems: 20,
+      desc: '리버 카드로 판을 뒤집어 이기기',
+      tip: '턴까지 상대에게 뒤지고 있다가 리버에서 내 패가 완성되어 이긴 판만 인정돼요.'
+    },
+    {
+      id: 'bluff', ic: '🎭', name: '블러프의 순간', kind: 'bluff', goal: 2, unit: '회', tone: 'cool',
+      chips: 30000, gems: 15,
+      desc: '원 페어 이하의 약한 패로 쇼다운 승리',
+      tip: '쇼다운까지 가서 하이카드·원 페어로 이기면 블러프 성공이에요.'
+    },
+    {
+      id: 'bigpot', ic: '💰', name: '빅 팟 사냥', kind: 'bigpot', goal: 1, unit: '회', tone: 'gold',
+      chips: 35000, gems: 18,
+      desc: '한 판에 25,000칩 이상 팟을 가져가기',
+      tip: '블라인드가 큰 테이블이나 큰 베팅이 오가면 쉽게 넘어요.'
+    },
+    {
+      id: 'streak', ic: '🔥', name: '연승 피버', kind: 'streak', goal: 3, unit: '연승', tone: 'fire',
+      chips: 45000, gems: 22,
+      desc: '3연승 달성하기',
+      tip: '오늘 이벤트 화면을 열었을 때부터의 연승이 아니라, 지금 내 연승 기록이에요.'
+    },
+    {
+      id: 'allin', ic: '⚡', name: '올인 더블업', kind: 'allin', goal: 2, unit: '회', tone: 'fire',
+      chips: 30000, gems: 15,
+      desc: '올인으로 2번 이기기',
+      tip: '올인한 판에서 이기면 하나씩 쌓여요.'
+    },
+    {
+      id: 'pocket', ic: '🃏', name: '포켓 페어', kind: 'pocket', goal: 2, unit: '회', tone: 'deal',
+      chips: 25000, gems: 12,
+      desc: '포켓 페어(같은 숫자 두 장)로 2번 이기기',
+      tip: 'AA·KK처럼 같은 숫자 두 장으로 시작해 이기면 됩니다.'
+    },
+    {
+      id: 'showdown', ic: '🔍', name: '쇼다운 명승부', kind: 'sd', goal: 3, unit: '회', tone: 'deal',
+      chips: 32000, gems: 16,
+      desc: '쇼다운까지 가서 3번 이기기',
+      tip: '폴드 승리는 세지 않아요 — 끝까지 까보고 이겨야 해요.'
+    },
+    {
+      id: 'shortallin', ic: '🦈', name: '숏스택의 기적', kind: 'shortallin', goal: 1, unit: '회', tone: 'epic',
+      chips: 50000, gems: 25,
+      desc: '내 스택이 테이블 평균보다 적은 채로 올인해 이기기',
+      tip: '칩이 적을 때 올인해서 이겨야 짜릿하죠.'
+    },
+    {
+      id: 'steady', ic: '🧊', name: '냉정한 판단', kind: 'fold', goal: 4, unit: '회', tone: 'cool',
+      chips: 15000, gems: 8,
+      desc: '오늘 4번 폴드해서 칩 지키기',
+      tip: '버리는 것도 실력 — 좋지 않은 패는 접어 두세요.'
+    },
+    {
+      id: 'firstwin', ic: '🌅', name: '오늘의 첫 승', kind: 'firstwin', goal: 1, unit: '승', tone: 'gold',
+      chips: 12000, gems: 6,
+      desc: '오늘 첫 승리를 챙기기',
+      tip: '하루를 여는 단 한 번의 승리 — 이벤트 화면에 들어와도 돼요.'
+    }
+  ];
+
+  /* 🌙 시간대 이벤트 — 매일 21:00~24:00 (한국 시간) 에만 열리는 보너스 카드 */
+  CAT.EV_NIGHT = {
+    id: 'night', ic: '🌙', name: '미드나잇 라운지', kind: 'night', goal: 2, unit: '승', tone: 'night',
+    chips: 60000, gems: 30,
+    desc: '밤 9시 ~ 12시 사이에 2승',
+    tip: '라운지 조명이 가장 낮아지는 시간 — 이 시간의 승리만 집계돼요.',
+    from: 21, to: 24
+  };
+
+  /* 🂠 럭키 카드 — 하루 1번, 4장 중 하나를 골라 보상을 뽑는다 (홀덤 감성의 미니 뽑기) */
+  CAT.LUCKY = [
+    { w: 40, chips: 10000, label: '10,000칩' },
+    { w: 25, chips: 20000, label: '20,000칩' },
+    { w: 15, chips: 40000, label: '40,000칩' },
+    { w: 10, gems: 3, label: '💎 3' },
+    { w: 7, gems: 8, label: '💎 8' },
+    { w: 3, chips: 100000, gems: 5, label: '💰 100,000칩 + 💎 5' }
+  ];
+
+  /* 🎓 족보 퀴즈 — 하루 5문제 · 7장(홀 2 + 보드 5) 중 최고의 5장 족보 맞히기 */
+  CAT.QUIZ_PER_DAY = 5;
+  CAT.QUIZ_OPTIONS = 4;
 
   CAT.KIND_LABEL = { av: '아바타', fr: '테두리', ti: '칭호', bd: '배경', em: '이모티콘' };
   CAT.KIND_IC = { av: '😀', fr: '⭕', ti: '🏷️', bd: '🖼️', em: '💬' };

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="color-scheme" content="dark" />
 <title>텍사스 홀덤 · 가상 칩</title>
-<meta name="description" content="실제 돈 없이 가상 칩으로 즐기는 텍사스 홀덤. 최대 8인 테이블, 초보자 튜토리얼과 족보표, 친구와 온라인 방, 상점·출석·특가·무료 상자·연승 배지." />
+<meta name="description" content="실제 돈 없이 가상 칩으로 즐기는 텍사스 홀덤. 최대 8인 테이블, 초보자 튜토리얼과 족보표, 친구와 온라인 방, 상점·출석·특가·무료 상자·연승 배지, 라운지 이벤트·족보 퀴즈." />
 <meta name="theme-color" content="#0a1611" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -14,10 +14,12 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
-<link rel="manifest" href="./manifest.json?v=20261216e" />
-<link rel="stylesheet" href="./styles.css?v=20261216e" />
-<link rel="stylesheet" href="./meta.css?v=20261216e" />
-<meta name="holdem-build" content="20261216e" />
+<link rel="manifest" href="./manifest.json?v=20261216g" />
+<link rel="stylesheet" href="./styles.css?v=20261216g" />
+<link rel="stylesheet" href="./meta.css?v=20261216g" />
+<meta name="holdem-build" content="20261216g" />
+<meta name="app-version" content="7.0.0" />
+<meta name="app-build" content="20261216g" />
 <script>
 /* ===== 빌드(캐시) 버스팅 =====
  * GitHub Pages에 새 코드를 올려도 iOS Safari·홈 화면 앱(PWA)이 예전 app.js/online.js 를
@@ -27,7 +29,7 @@
  *     한 번만 새 주소로 다시 연다 (게임 중에는 끊지 않고 다음에 열 때 반영).
  */
 (function () {
-  var BUILD = '20261216e';
+  var BUILD = '20261216g';
   window.HOLDEM_BUILD = BUILD;
   function paint() {
     var el = document.getElementById('buildChip');
@@ -152,7 +154,7 @@
   </section>
 
   <footer class="actions" id="actions">
-    <div class="turn-progress" id="turnProgress" hidden><i id="turnProgressBar"></i></div>
+    <div class="turn-progress" id="turnProgress" hidden><span class="tp-track"><i id="turnProgressBar"></i></span><b class="tp-num" id="turnProgressNum">30초</b></div>
     <div class="turn-chip" id="turnChip" hidden><span>남은 시간</span><b>30</b><span>초</span></div>
     <div class="raise-box" id="raiseBox">
       <div class="quick">
@@ -276,6 +278,7 @@
           <span class="hp-id">
             <b id="homeNickName">로그인</b>
             <i id="homeTitleChip" class="hp-title off">꾸미기</i>
+            <span id="homeStyleTag" class="hp-style" hidden></span>
           </span>
           <i class="hp-act" id="homeNickAct">꾸미기</i>
         </button>
@@ -470,6 +473,9 @@
         <button class="pill util-key" type="button" id="homeFriends">👥 친구</button>
         <button class="pill util-key" type="button" id="homeSave">💾 저장 코드</button>
         <button class="pill util-key" type="button" id="homeAchBar">🏅 업적 <b>0/24</b></button>
+        <button class="pill util-key event-pill" type="button" id="homeEvent">🎉 이벤트<i class="ev-dot" id="evDot" hidden></i></button>
+        <button class="pill" type="button" id="homeHistoryList">📜 최근 10핸드</button>
+        <button class="pill ver-pill" type="button" id="verChip" title="📋 패치 노트">📋 <b id="verChipText">v7.0.0</b></button>
       </nav>
 
       <div class="invite" id="inviteBar">
@@ -694,12 +700,13 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
-<script src="./engine.js?v=20261216e"></script>
-<script src="./app.js?v=20261216e"></script>
-<script src="./qr.js?v=20261216e"></script>
-<script src="./online.js?v=20261216e"></script>
-<script src="./meta-catalog.js?v=20261216e"></script>
-<script src="./meta-core.js?v=20261216e"></script>
-<script src="./meta-ui.js?v=20261216e"></script>
+<script src="./engine.js?v=20261216g"></script>
+<script src="./app.js?v=20261216g"></script>
+<script src="./qr.js?v=20261216g"></script>
+<script src="./online.js?v=20261216g"></script>
+<script src="./meta-catalog.js?v=20261216g"></script>
+<script src="./meta-core.js?v=20261216g"></script>
+<script src="./meta-ui.js?v=20261216g"></script>
+<script src="./update.js?v=20261216g"></script>
 </body>
 </html>

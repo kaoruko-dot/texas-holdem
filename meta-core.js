@@ -54,7 +54,10 @@
     ach: {
       hands: 0, wins: 0, sdWins: 0, streak: 0, bestStreak: 0,
       allinWins: 0, maxWin: 0, foldWins: 0, cats: {},
-      bossWins: 0, bossMax: 0, boxes: 0
+      bossWins: 0, bossMax: 0, boxes: 0,
+      /* v7 — 이벤트·성향·최근 핸드용 카운터 */
+      folds: 0, sdSeen: 0, riverWins: 0, bluffWins: 0, bigPots: 0, pocketWins: 0,
+      evClaims: 0, quizRight: 0, luckyPicks: 0, quizDone: 0
     },
     claimed: {},        // 업적 id → 받은 시각
     chapClaimed: {},    // 챕터 n → 받은 시각
@@ -70,7 +73,12 @@
     newItems: {},
     sound: true,
     lbOn: true,
-    hideLb: false
+    hideLb: false,
+    /* v7 — 🎉 라운지 이벤트 · 🎓 족보 퀴즈 · 🂠 럭키 카드 · 📜 최근 핸드 */
+    ev: { d: '', prog: {}, claimed: {}, night: 0 },
+    quiz: { d: '', done: 0, right: 0, q: null, answered: null, claimed: 0 },
+    lucky: { d: '', pick: 0, rew: '' },
+    hist: []
   };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -112,7 +120,11 @@
       streak: floor(a.streak), bestStreak: floor(a.bestStreak),
       allinWins: floor(a.allinWins), maxWin: floor(a.maxWin), foldWins: floor(a.foldWins),
       cats: (a.cats && typeof a.cats === 'object') ? a.cats : {},
-      bossWins: floor(a.bossWins), bossMax: floor(a.bossMax), boxes: floor(a.boxes)
+      bossWins: floor(a.bossWins), bossMax: floor(a.bossMax), boxes: floor(a.boxes),
+      folds: floor(a.folds), sdSeen: floor(a.sdSeen), riverWins: floor(a.riverWins),
+      bluffWins: floor(a.bluffWins), bigPots: floor(a.bigPots), pocketWins: floor(a.pocketWins),
+      evClaims: floor(a.evClaims), quizRight: floor(a.quizRight), luckyPicks: floor(a.luckyPicks),
+      quizDone: floor(a.quizDone)
     };
     s.claimed = (raw.claimed && typeof raw.claimed === 'object') ? raw.claimed : {};
     s.chapClaimed = (raw.chapClaimed && typeof raw.chapClaimed === 'object') ? raw.chapClaimed : {};
@@ -145,6 +157,29 @@
     s.newItems = {};
     var ni = (raw.newItems && typeof raw.newItems === 'object') ? raw.newItems : {};
     Object.keys(ni).forEach(function (k) { if (k.indexOf(':') > 0) s.newItems[k] = num(ni[k]); });
+    /* v7 — 이벤트 진행/수령 · 퀴즈 · 럭키 카드 · 최근 핸드 */
+    var ev = raw.ev || {};
+    s.ev = { d: String(ev.d || '').slice(0, 10), prog: {}, claimed: {}, night: floor(ev.night) };
+    var pr = (ev.prog && typeof ev.prog === 'object') ? ev.prog : {};
+    Object.keys(pr).forEach(function (k) { s.ev.prog[String(k).slice(0, 20)] = floor(pr[k]); });
+    var cl = (ev.claimed && typeof ev.claimed === 'object') ? ev.claimed : {};
+    Object.keys(cl).forEach(function (k) { s.ev.claimed[String(k).slice(0, 20)] = num(cl[k]); });
+    var qz = raw.quiz || {};
+    s.quiz = {
+      d: String(qz.d || '').slice(0, 10), done: floor(qz.done),
+      right: floor(qz.right), q: Array.isArray(qz.q) ? qz.q.slice(0, 8) : null,
+      answered: (typeof qz.answered === 'number') ? qz.answered : null,
+      claimed: qz.claimed ? 1 : 0
+    };
+    var lk = raw.lucky || {};
+    s.lucky = { d: String(lk.d || '').slice(0, 10), pick: floor(lk.pick), rew: String(lk.rew || '').slice(0, 40) };
+    s.hist = (Array.isArray(raw.hist) ? raw.hist : []).slice(0, 10).map(function (x) {
+      return {
+        t: num(x && x.t), won: !!(x && x.won), net: Math.round(num(x && x.net)),
+        cat: (x && x.cat != null) ? floor(x.cat) : -1, pot: floor(x && x.pot),
+        reason: String((x && x.reason) || '').slice(0, 10)
+      };
+    });
     s.sound = raw.sound !== false;
     s.hideLb = raw.hideLb === true;
     s.at = num(raw.at);
@@ -862,6 +897,386 @@
   HM.boxOdds = boxOdds;
 
   /* =========================================================
+     v7 — 🎉 라운지 이벤트 · 🎓 족보 퀴즈 · 🂠 럭키 카드 · 🏷️ 성향 · 📜 최근 핸드
+     ---------------------------------------------------------
+     · 섯다 v2.10~v2.16 의 이벤트(미션·미니게임)는 운영자(MQTT retained)가 여는 구조였다.
+       홀덤에는 운영자 계정이 없으므로, 서버 없이도 모든 사람에게 같은 재미가 돌아가도록
+       "한국 시간 날짜로 정해지는 오늘의 이벤트 3장 + 시간대 이벤트 + 두 가지 미니게임"으로 다시 설계했다.
+     · 조건은 전부 홀덤의 실제 플레이(족보·리버 역전·블러프·빅 팟·올인·폴드)에서 나온다.
+     · 진행도·수령은 하루(KST)마다 새로 시작하고, 보상은 칩·💎(지갑 → 통장 구조 그대로).
+     ========================================================= */
+  function evHash(str) {
+    var h = 2166136261;
+    var t = String(str || '');
+    for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function evRng(seed) {
+    var a = evHash(seed);
+    return function () {
+      a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  /* 한국 시간 기준 시각 조각 (날짜·시) — 자정까지 남은 시간과 미드나잇 라운지 판정에 쓴다 */
+  function kstParts(ms) {
+    var d = new Date(ms == null ? Date.now() : ms);
+    try {
+      var parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Seoul', hour12: false,
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+      }).formatToParts(d);
+      var o = {};
+      parts.forEach(function (p) { if (p.type !== 'literal') o[p.type] = p.value; });
+      return { y: num(o.year), mo: num(o.month), d: num(o.day), h: num(o.hour) % 24, mi: num(o.minute), s: num(o.second) };
+    } catch (e) { /* Intl 실패 → 기기 시각 */ }
+    return { y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), h: d.getHours(), mi: d.getMinutes(), s: d.getSeconds() };
+  }
+  function evLeftMs() {
+    var p = kstParts();
+    return Math.max(0, ((24 - p.h) * 3600 - p.mi * 60 - p.s) * 1000);
+  }
+  HM.evLeftMs = evLeftMs;
+
+  /* ---- 오늘의 이벤트 (날짜 시드로 모두에게 같은 3장) ---- */
+  function evBuildDay(dkey) {
+    var rnd = evRng('holdem-lounge-ev-' + dkey);
+    var hands = CAT.EV_HANDS || [];
+    var hand = hands[Math.floor(rnd() * hands.length)] || hands[0];
+    var pool = (CAT.EVENTS || []).slice();
+    for (var i = pool.length - 1; i > 0; i--) {
+      var j = Math.floor(rnd() * (i + 1));
+      var t = pool[i]; pool[i] = pool[j]; pool[j] = t;
+    }
+    var out = [{
+      id: 'handday', kind: 'cat', cat: hand.cat, ic: hand.ic,
+      name: '오늘의 족보 · ' + hand.name, unit: '회', tone: 'hand', goal: 1,
+      chips: 20000, gems: 10,
+      desc: hand.name + '로 1번 이기기',
+      tip: '오늘의 지정 족보는 ' + hand.name + ' — 조금만 기다리면 충분히 노려볼 수 있어요.'
+    }];
+    pool.slice(0, 2).forEach(function (p) {
+      out.push({
+        id: p.id, kind: p.kind, ic: p.ic, name: p.name, unit: p.unit, tone: p.tone,
+        goal: p.goal, chips: p.chips, gems: p.gems, desc: p.desc, tip: p.tip
+      });
+    });
+    return out;
+  }
+  function evEnsure() {
+    var today = dayKeyKST();
+    if (!M.ev || typeof M.ev !== 'object') M.ev = { d: '', prog: {}, claimed: {}, night: 0 };
+    if (M.ev.d !== today) {
+      M.ev = { d: today, prog: {}, claimed: {}, night: 0 };
+      save();
+    }
+    if (!M.ev.prog || typeof M.ev.prog !== 'object') M.ev.prog = {};
+    if (!M.ev.claimed || typeof M.ev.claimed !== 'object') M.ev.claimed = {};
+    return M.ev;
+  }
+  function nightOpen() { var h = kstParts().h; return h >= (CAT.EV_NIGHT.from || 21) && h < (CAT.EV_NIGHT.to || 24); }
+  function evNight() {
+    var n = CAT.EV_NIGHT;
+    return {
+      id: n.id, kind: n.kind, ic: n.ic, name: n.name, unit: n.unit, tone: n.tone,
+      goal: n.goal, chips: n.chips, gems: n.gems, desc: n.desc, tip: n.tip,
+      from: n.from, to: n.to, open: nightOpen()
+    };
+  }
+  function evToday() {
+    evEnsure();
+    return { d: M.ev.d, list: evBuildDay(M.ev.d || dayKeyKST()), night: evNight(), leftMs: evLeftMs(), kst: kstParts() };
+  }
+  HM.events = evToday;
+  function evProg(id) { var e = evEnsure(); return floor(e.prog[id] || 0); }
+  HM.evProg = evProg;
+  function evClaimed(id) { var e = evEnsure(); return !!e.claimed[id]; }
+  HM.evClaimed = evClaimed;
+  function evReady(ev) { return !!ev && evProg(ev.id) >= ev.goal && !evClaimed(ev.id); }
+  HM.evReady = evReady;
+  /* 보상을 받을 수 있는 이벤트 수 (홈 배지) */
+  function evClaimableCount() {
+    var t = evToday();
+    var n = 0;
+    t.list.forEach(function (ev) { if (evReady(ev)) n++; });
+    if (t.night.open && evReady(t.night)) n++;
+    return n;
+  }
+  HM.evClaimable = evClaimableCount;
+
+  function evClaim(id) {
+    evEnsure();
+    var t = evToday();
+    var ev = null, night = false;
+    t.list.forEach(function (x) { if (x.id === id) ev = x; });
+    if (!ev && id === CAT.EV_NIGHT.id) { ev = t.night; night = true; }
+    if (!ev) return { err: '지금은 열리지 않은 이벤트예요' };
+    if (night && !t.night.open) return { err: '🌙 미드나잇 라운지는 밤 9시부터 12시까지만 열려요' };
+    if (evClaimed(id)) return { err: '이미 보상을 받았어요' };
+    if (evProg(id) < ev.goal) return { err: '아직 목표를 채우지 못했어요' };
+    M.ev.claimed[id] = Date.now();
+    var got = [];
+    if (ev.chips) { if (App() && App().walletAdd) App().walletAdd(ev.chips); got.push(money(ev.chips) + '칩'); }
+    if (ev.gems) { addGems(ev.gems); got.push('💎' + money(ev.gems)); }
+    M.ach.evClaims = floor(M.ach.evClaims + 1);
+    save(true);
+    HM.sfx('win');
+    if (HM.onChange) HM.onChange();
+    checkAchievements(false);
+    return { ok: true, id: id, name: ev.name, chips: ev.chips || 0, gems: ev.gems || 0, got: got };
+  }
+  HM.claimEvent = evClaim;
+
+  /* 한 판이 끝날 때마다 진행도 갱신 — app.js 가 넘겨 주는 요약을 그대로 읽는다 */
+  function evOnHand(sum) {
+    if (!sum || !sum.me) return 0;
+    evEnsure();
+    var t = evToday();
+    var me = sum.me;
+    var changed = 0;
+    var newlyReady = [];
+    function bump(id, amount, replace) {
+      var cur = floor(M.ev.prog[id] || 0);
+      var next = replace != null ? floor(replace) : cur + Math.max(0, floor(amount));
+      next = Math.max(0, Math.min(9999, next));
+      if (next !== cur) { M.ev.prog[id] = next; changed++; }
+    }
+    var list = t.list.slice();
+    if (t.night.open) list.push(t.night);
+    list.forEach(function (ev) {
+      if (!ev || evClaimed(ev.id)) return;
+      var before = floor(M.ev.prog[ev.id] || 0);
+      var win = !!me.won;
+      switch (ev.kind) {
+        case 'cat': if (win && me.cat === ev.cat) bump(ev.id, 1); break;
+        case 'river': if (win && me.comeback) bump(ev.id, 1); break;
+        case 'bluff': if (win && me.bluff) bump(ev.id, 1); break;
+        case 'bigpot': if (win && floor(sum.pot) >= 25000) bump(ev.id, 1); break;
+        case 'streak': bump(ev.id, 0, Math.max(before, floor(me.streakAfter != null ? me.streakAfter : M.ach.streak))); break;
+        case 'allin': if (win && me.allin) bump(ev.id, 1); break;
+        case 'pocket': if (win && me.pocket) bump(ev.id, 1); break;
+        case 'sd': if (win && me.sd) bump(ev.id, 1); break;
+        case 'shortallin': if (win && me.allin && me.short) bump(ev.id, 1); break;
+        case 'fold': if (me.folded) bump(ev.id, 1); break;
+        case 'firstwin': if (win) bump(ev.id, 1); break;
+        case 'night': if (win) bump(ev.id, 1); break;
+        default: break;
+      }
+      var after = floor(M.ev.prog[ev.id] || 0);
+      if (before < ev.goal && after >= ev.goal) newlyReady.push({ id: ev.id, name: ev.name, ic: ev.ic, chips: ev.chips, gems: ev.gems });
+    });
+    if (changed) {
+      save();
+      if (HM.onEventProgress) { try { HM.onEventProgress(newlyReady); } catch (e) { /* ignore */ } }
+    }
+    return newlyReady.length;
+  }
+  HM.onHandEvent = evOnHand;
+
+  /* ---- 🎓 족보 퀴즈 (하루 5문제 · 7장 중 최고 5장 맞히기) ---- */
+  function quizEnsure() {
+    var today = dayKeyKST();
+    if (!M.quiz || typeof M.quiz !== 'object') M.quiz = { d: '', done: 0, right: 0, q: null, answered: null };
+    if (M.quiz.d !== today) {
+      M.quiz = { d: today, done: 0, right: 0, q: null, answered: null, claimed: 0 };
+      save();
+    }
+    return M.quiz;
+  }
+  function quizCatName(hand) {
+    if (!hand) return '하이카드';
+    if (hand.cat === 8 && hand.tie && hand.tie[0] === 14) return '로열 스트레이트 플러시';
+    var names = ['하이카드', '원 페어', '투 페어', '트리플', '스트레이트', '플러시', '풀 하우스', '포카드', '스트레이트 플러시'];
+    return names[hand.cat] || '하이카드';
+  }
+  var QUIZ_ALL = ['하이카드', '원 페어', '투 페어', '트리플', '스트레이트', '플러시', '풀 하우스', '포카드', '스트레이트 플러시'];
+  function quizMake(key) {
+    var H = window.Holdem;
+    if (!H || !H.createDeck) return null;
+    var rnd = evRng('holdem-quiz-' + key);
+    var deck = H.createDeck();
+    H.shuffle(deck, rnd);
+    var cards = deck.slice(0, 7);
+    var hand = H.evaluate7(cards);
+    var name = quizCatName(hand);
+    var others = QUIZ_ALL.filter(function (n) { return n !== name; });
+    for (var i = others.length - 1; i > 0; i--) {
+      var j = Math.floor(rnd() * (i + 1));
+      var t = others[i]; others[i] = others[j]; others[j] = t;
+    }
+    var opts = [name].concat(others.slice(0, (CAT.QUIZ_OPTIONS || 4) - 1));
+    for (var k = opts.length - 1; k > 0; k--) {
+      var m = Math.floor(rnd() * (k + 1));
+      var s = opts[k]; opts[k] = opts[m]; opts[m] = s;
+    }
+    return {
+      cards: cards.map(function (c) { return H.cardId(c); }),
+      hole: 2,
+      options: opts,
+      correct: opts.indexOf(name),
+      name: name
+    };
+  }
+  function quizState() {
+    var q = quizEnsure();
+    var per = CAT.QUIZ_PER_DAY || 5;
+    return {
+      d: q.d, done: floor(q.done), right: floor(q.right), per: per,
+      left: Math.max(0, per - floor(q.done)), doneAll: floor(q.done) >= per,
+      q: q.q, answered: (q.answered == null ? null : q.answered), claimed: !!q.claimed,
+      chips: floor(q.right) * 2500, gems: floor(q.right) >= per ? 5 : (floor(q.right) >= 3 ? 2 : 0)
+    };
+  }
+  HM.quiz = quizState;
+  function quizNext() {
+    var q = quizEnsure();
+    var per = CAT.QUIZ_PER_DAY || 5;
+    if (floor(q.done) >= per) { q.answered = null; save(); return quizState(); }
+    if (q.answered != null || !q.q) {
+      q.answered = null;
+      q.q = quizMake(q.d + '-q' + (floor(q.done) + 1));
+      save();
+    }
+    return quizState();
+  }
+  HM.quizNext = quizNext;
+  function quizAnswer(pick) {
+    var q = quizEnsure();
+    var per = CAT.QUIZ_PER_DAY || 5;
+    if (q.done >= per) return { err: '오늘 ' + per + '문제를 다 풀었어요 — 내일 다시 도전!' };
+    if (!q.q) quizNext();
+    if (!q.q) return { err: '문제를 만들지 못했어요' };
+    if (q.answered != null) return { err: '이미 답했어요' };
+    pick = Math.round(num(pick));
+    if (pick < 0 || pick >= q.q.options.length) return { err: '보기에 없는 답이에요' };
+    var right = pick === q.q.correct;
+    q.answered = pick;
+    q.done = floor(q.done) + 1;
+    if (right) { q.right = floor(q.right) + 1; M.ach.quizRight = floor(M.ach.quizRight + 1); }
+    M.ach.quizDone = floor(M.ach.quizDone + 1);
+    save(true);
+    HM.sfx(right ? 'gem' : 'error');
+    checkAchievements(false);
+    if (HM.onChange) HM.onChange();
+    return { ok: true, right: right, correct: q.q.correct, name: q.q.name, state: quizState() };
+  }
+  HM.quizAnswer = quizAnswer;
+  function quizClaim() {
+    var q = quizEnsure();
+    var per = CAT.QUIZ_PER_DAY || 5;
+    if (q.claimed) return { err: '이미 오늘 보상을 받았어요' };
+    if (floor(q.done) < per) return { err: per + '문제를 모두 풀면 보상을 받을 수 있어요' };
+    var chips = floor(q.right) * 2500;
+    var gems = floor(q.right) >= per ? 5 : (floor(q.right) >= 3 ? 2 : 0);
+    q.claimed = 1;
+    if (chips && App() && App().walletAdd) App().walletAdd(chips);
+    if (gems) addGems(gems);
+    save(true);
+    HM.sfx('win');
+    checkAchievements(false);
+    if (HM.onChange) HM.onChange();
+    return { ok: true, chips: chips, gems: gems, right: floor(q.right) };
+  }
+  HM.claimQuiz = quizClaim;
+
+  /* ---- 🂠 럭키 카드 (하루 1번 · 4장 중 하나) ---- */
+  function luckyEnsure() {
+    var today = dayKeyKST();
+    if (!M.lucky || typeof M.lucky !== 'object') M.lucky = { d: '', pick: 0, rew: '' };
+    if (M.lucky.d !== today) { M.lucky = { d: today, pick: 0, rew: '' }; save(); }
+    return M.lucky;
+  }
+  function luckyState() {
+    var l = luckyEnsure();
+    return { d: l.d, pick: floor(l.pick), picked: floor(l.pick) > 0, rew: String(l.rew || '') };
+  }
+  HM.luckyCard = luckyState;
+  function luckyPick(idx) {
+    var l = luckyEnsure();
+    if (l.pick) return { err: '오늘은 이미 카드를 뽑았어요 — 내일 다시!' };
+    idx = Math.max(0, Math.min(3, Math.round(num(idx))));
+    var rnd = evRng('holdem-lucky-' + l.d + '-' + idx);
+    var roll = rnd() * 100, acc = 0, got = null;
+    (CAT.LUCKY || []).forEach(function (x) {
+      if (got) return;
+      acc += num(x.w);
+      if (roll <= acc) got = x;
+    });
+    if (!got) got = (CAT.LUCKY || [])[0] || { chips: 10000, label: '10,000칩' };
+    l.pick = idx + 1;
+    l.rew = got.label;
+    if (got.chips && App() && App().walletAdd) App().walletAdd(got.chips);
+    if (got.gems) addGems(got.gems);
+    M.ach.luckyPicks = floor(M.ach.luckyPicks + 1);
+    save(true);
+    HM.sfx(got.gems || num(got.chips) >= 100000 ? 'rare' : 'gem');
+    checkAchievements(false);
+    if (HM.onChange) HM.onChange();
+    return { ok: true, label: got.label, chips: got.chips || 0, gems: got.gems || 0 };
+  }
+  HM.luckyPick = luckyPick;
+
+  /* ---- 🏷️ 플레이 성향 (섯다의 「무슨형」을 홀덤 답게) ---- */
+  var STYLE_MAP = {
+    comeback: { ic: '🌊', name: '역전형', note: '리버에서 판을 뒤집는 승부사' },
+    bluff: { ic: '🎭', name: '마술사형', note: '약한 패로도 이겨내는 블러퍼' },
+    bomb: { ic: '💣', name: '폭탄형', note: '한 방에 거는 승부' },
+    turtle: { ic: '🐢', name: '거북이형', note: '좋은 패만 기다리는 신중파' },
+    sniper: { ic: '🎯', name: '정밀형', note: '쇼다운에서 강한 계산파' },
+    shark: { ic: '🦈', name: '상어형', note: '테이블을 지배하는 승률' },
+    whale: { ic: '💰', name: '큰손형', note: '큰 팟을 노리는 하이롤러' },
+    ice: { ic: '🧊', name: '냉정형', note: '버릴 건 버리는 계산파' },
+    friendly: { ic: '🐑', name: '순한형', note: '끝까지 따라가 보는 낭만파' },
+    pair: { ic: '🂡', name: '페어형', note: '포켓 페어를 사랑하는 타입' },
+    free: { ic: '🎲', name: '자유형', note: '때에 따라 달라지는 올라운더' },
+    rookie: { ic: '🐣', name: '첫걸음형', note: '20핸드부터 성향이 정해져요' }
+  };
+  function tagOf(key, note) {
+    var t = STYLE_MAP[key] || STYLE_MAP.free;
+    return { key: STYLE_MAP[key] ? key : 'free', ic: t.ic, name: t.name, note: note || t.note };
+  }
+  HM.styleOf = function (key) { return key ? tagOf(String(key)) : null; };
+  function styleTag() {
+    var a = M.ach;
+    var h = floor(a.hands);
+    if (h < 20) return tagOf('rookie', h + '/20핸드 — 성향은 20핸드부터 정해져요');
+    var winRate = a.wins / h;
+    var foldRate = a.folds / h;
+    var allinRate = a.allinWins / h;
+    var sdRate = a.sdSeen ? a.sdWins / a.sdSeen : 0;
+    if (a.riverWins >= 3) return tagOf('comeback');
+    if (a.bluffWins >= 3) return tagOf('bluff');
+    if (allinRate >= 0.15) return tagOf('bomb');
+    if (foldRate >= 0.55) return tagOf('turtle');
+    if (sdRate >= 0.6 && a.sdSeen >= 10) return tagOf('sniper');
+    if (winRate >= 0.42) return tagOf('shark');
+    if (a.bigPots >= 3) return tagOf('whale');
+    if (foldRate >= 0.4) return tagOf('ice');
+    if (foldRate <= 0.2 && winRate < 0.35) return tagOf('friendly');
+    if (a.pocketWins >= 5) return tagOf('pair');
+    return tagOf('free');
+  }
+  HM.styleTag = styleTag;
+
+  /* ---- 📜 최근 10핸드 ---- */
+  function pushHist(sum) {
+    var me = sum.me || {};
+    M.hist.unshift({
+      t: Date.now(), won: !!me.won, net: Math.round(num(me.net)),
+      cat: (me.cat == null ? -1 : floor(me.cat)), pot: floor(sum.pot),
+      reason: String(sum.reason || '').slice(0, 10)
+    });
+    M.hist = M.hist.slice(0, 10);
+  }
+  function recentHands() { return (M.hist || []).slice(); }
+  HM.recentHands = recentHands;
+  HM.CAT_NAMES = ['하이카드', '원 페어', '투 페어', '트리플', '스트레이트', '플러시', '풀 하우스', '포카드', '스트레이트 플러시', '로열 스트레이트 플러시'];
+
+
+  /* =========================================================
      업적
      ========================================================= */
   function achVal(stat) {
@@ -880,6 +1295,16 @@
       case 'boxes': return M.ach.boxes;
       case 'friends': return (M.friends || []).length;
       case 'assets': return assets();
+      /* v7 — 이벤트·성향 카운터 */
+      case 'folds': return a.folds;
+      case 'riverWins': return a.riverWins;
+      case 'bluffWins': return a.bluffWins;
+      case 'bigPots': return a.bigPots;
+      case 'pocketWins': return a.pocketWins;
+      case 'evClaims': return a.evClaims;
+      case 'quizRight': return a.quizRight;
+      case 'luckyPicks': return a.luckyPicks;
+      case 'tagged': return a.hands >= 20 ? 1 : 0;
       default: return 0;
     }
   }
@@ -974,12 +1399,14 @@
   }
   HM.checkAchievements = checkAchievements;
 
-  /* 게임 한 판 요약을 받아 업적 카운터를 갱신한다 */
+  /* 게임 한 판 요약을 받아 업적 카운터·이벤트 진행도·최근 핸드를 갱신한다 */
   function onHand(sum) {
     if (!sum || !sum.me) return;
     var a = M.ach;
-    a.hands += 1;
     var me = sum.me;
+    a.hands += 1;
+    if (me.folded) a.folds = floor(a.folds + 1);
+    if (sum.reason === 'showdown' && !me.folded) a.sdSeen = floor(a.sdSeen + 1);
     if (me.won) {
       a.wins += 1;
       a.streak += 1;
@@ -987,6 +1414,10 @@
       if (me.sd) a.sdWins += 1;
       if (me.allin) a.allinWins += 1;
       if (sum.reason === 'fold') a.foldWins += 1;
+      if (me.comeback) a.riverWins = floor(a.riverWins + 1);
+      if (me.bluff) a.bluffWins = floor(a.bluffWins + 1);
+      if (me.pocket) a.pocketWins = floor(a.pocketWins + 1);
+      if (floor(sum.pot) >= 25000) a.bigPots = floor(a.bigPots + 1);
       var gain = Math.max(0, Math.round(num(me.net)));
       if (gain > a.maxWin) a.maxWin = gain;
       if (me.cat != null && me.cat >= 1) {
@@ -996,7 +1427,11 @@
     } else {
       a.streak = 0;
     }
+    pushHist(sum);
     save();
+    /* v7 — 오늘의 이벤트 진행도 (연승은 갱신된 연승 기록을 그대로 넘긴다) */
+    me.streakAfter = a.streak;
+    evOnHand(sum);
     if (HM.onChange) HM.onChange();
     checkAchievements(false);
   }
@@ -1058,7 +1493,7 @@
     var lv = info.lv || 0;
     var b = bossOf(lv);
     if (!b) return null;
-    var out = { lv: lv, boss: b, win: result === 'win', gems: 0, items: [], first: false };
+    var out = { lv: lv, boss: b, win: result === 'win', gems: 0, chips: 0, items: [], first: false };
     if (result === 'win') {
       var first = M.boss.indexOf(lv) < 0;
       out.first = first;
@@ -1069,7 +1504,13 @@
       M.ach.bossWins = floor(M.ach.bossWins + 1);
       M.ach.bossMax = Math.max(M.ach.bossMax, lv);
       var g = b.gems || 0;
-      if (first) { out.gems = g; addGems(g); } else { out.gems = 0; }
+      var c = floor(b.chips);
+      if (first) {
+        out.gems = g; out.chips = c;
+        addGems(g);
+        /* v2.16 '보스 클리어 보상' 반영 — 업적·보석과 별도로 칩을 바로 준다 */
+        if (c && App() && App().walletAdd) App().walletAdd(c);
+      } else { out.gems = 0; out.chips = 0; }
       var rw = b.reward || {};
       ['av', 'fr', 'ti'].forEach(function (k) {
         if (rw[k] && first && grant(k, rw[k])) out.items.push({ kind: k, id: rw[k] });
@@ -1109,6 +1550,7 @@
       gems: gems(),
       av: M.equip.av, fr: M.equip.fr, ti: M.equip.ti, bd: M.equip.bd,
       st: streakNow(),
+      tg: styleTag().key,
       todayNet: t.net, todayRate: t.rate,
       at: Date.now()
     };
@@ -1139,7 +1581,7 @@
         total: floor(r.total != null ? r.total : (num(r.chips) + num(r.bank))),
         chips: floor(r.chips), bank: floor(r.bank), gems: floor(r.gems),
         av: r.av || 'a0', fr: r.fr || 'f0', ti: r.ti || '', bd: r.bd || 'b0',
-        st: floor(r.st),
+        st: floor(r.st), tg: String(r.tg || ''),
         todayNet: dayOk ? num(r.todayNet) : 0,
         todayRate: dayOk ? num(r.todayRate) : 0,
         at: at, dayOk: dayOk,
@@ -1174,6 +1616,7 @@
       lb: '1', uid: S.uid, name: rows.name,
       chips: rows.chips, bank: rows.bank, total: rows.total, gems: rows.gems,
       av: rows.av, fr: rows.fr, ti: rows.ti, bd: rows.bd, st: rows.st,
+      tg: rows.tg,
       todayNet: rows.todayNet, todayRate: Math.round(rows.todayRate * 10) / 10,
       day: dayKeyKST(),
       hidden: !!M.hideLb, at: Date.now(), updatedAt: Date.now()
@@ -1237,7 +1680,7 @@
         total: floor(r.total != null ? r.total : (num(r.chips) + num(r.bank))),
         chips: floor(r.chips), bank: floor(r.bank), gems: floor(r.gems),
         av: r.av || 'a0', fr: r.fr || 'f0', ti: r.ti || '', bd: r.bd || 'b0',
-        st: floor(r.st), todayNet: num(r.todayNet), todayRate: num(r.todayRate), liveAt: at
+        st: floor(r.st), tg: String(r.tg || ''), todayNet: num(r.todayNet), todayRate: num(r.todayRate), liveAt: at
       });
     });
     out.sort(function (a, b) {
