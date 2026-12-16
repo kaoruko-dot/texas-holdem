@@ -2083,7 +2083,7 @@
             ? '<button class="btn primary ev-claim" type="button" data-claim="' + esc(ev.id) + '">🎁 보상 받기</button>'
             : closed
               ? '<span class="ev-note">🌙 밤 9시가 되면 열려요 (한국 시간)</span>'
-              : '<span class="ev-note">' + (ev.unit ? ev.unit + ' 단위로 쌓여요 · ' : '') + '게임을 하면 저절로 쌓입니다</span>') +
+              : '<span class="ev-note">' + (ev.goal > 1 ? '게임을 하면 저절로 쌓여요 · 목표 ' + ev.goal + (ev.unit || '회') : '게임에서 조건을 한 번 채우면 바로 보상!') + '</span>') +
       '</footer>' +
     '</section>';
   }
