@@ -22,6 +22,14 @@
       return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     } catch (e) { return dayKey(); }
   }
+  /* 어떤 시각(ms)이 한국 시간으로 무슨 날인지 — 순위표의 '오늘자 이익'이 어제 값으로 남지 않게 */
+  function dayKeyAtKST(ms) {
+    var n = num(ms);
+    if (!n) return '';
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(n));
+    } catch (e) { return dayKey(new Date(n)); }
+  }
   function fmtCool(ms) {
     var s = Math.max(0, Math.ceil(num(ms) / 1000));
     var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
@@ -1083,8 +1091,12 @@
      · 순위표에는 로그인한 실제 플레이어의 공개 문서와 내 기록만 올린다.
      · AI 봇/가상 라이벌은 어떤 경우에도 채워 넣지 않는다(비로그인·규칙 미게시 포함).
      ========================================================= */
-  var LB = { rows: [], state: 'idle', err: '', unsub: null, mine: null };
+  var LB = { rows: [], state: 'idle', err: '', unsub: null, mine: null, at: 0, max: 0 };
   HM.lb = LB;
+  var LB_LIMIT = 500;          // 서버 전체 순위표 — 30명에서 잘리지 않게 넉넉히
+  var LB_LIVE_MS = 5 * 60 * 1000;   // 최근 5분 안에 기록했으면 '접속 중' 초록 점
+  /* 순위표를 서버 전체로 열기 위해 Firebase 콘솔에 붙여 넣을 규칙 블록(기존 규칙 안에 추가) */
+  HM.LB_RULES = 'match /holdem_leaderboard/{uid} {\n  allow read: if true;\n  allow write: if request.auth != null && request.auth.uid == uid;\n}';
 
   function myRow() {
     var p = profile() || {};
@@ -1102,47 +1114,72 @@
     };
   }
 
+  /*
+     서버 전체 순위표 — 접속 중이 아니어도, 로그인하지 않아도 서버에 남은 기록을 모두 보여 준다.
+      · holdem_leaderboard 문서는 유저가 앱을 닫아도 지워지지 않는다(마지막으로 기록한 값이 남는다).
+      · 그래서 recent 5분 필터(liveRows)와 달리 lbRows()는 시간과 무관하게 전부 넣는다.
+      · 대신 '오늘자 이익'은 기록 날짜가 오늘(KST)일 때만 인정한다(어제 값이 오늘 이익으로 보이지 않게).
+      · 최근 5분 안에 기록한 사람은 live:true → UI에 초록 점(접속 중)으로 표시한다.
+  */
   function lbRows() {
     var rows = [];
     var seen = {};
+    var now = Date.now();
+    var today = dayKeyKST();
     (LB.rows || []).forEach(function (r) {
       if (!r || !r.name) return;
       if (r.hidden) return;
       var uid = r.uid || r.id || r.name;
       if (seen[uid]) return;
       seen[uid] = 1;
+      var at = num(r.at);
+      var dayOk = r.day ? (String(r.day) === today) : (!at ? false : dayKeyAtKST(at) === today);
       rows.push({
         uid: uid, name: String(r.name).slice(0, 16),
         total: floor(r.total != null ? r.total : (num(r.chips) + num(r.bank))),
         chips: floor(r.chips), bank: floor(r.bank), gems: floor(r.gems),
         av: r.av || 'a0', fr: r.fr || 'f0', ti: r.ti || '', bd: r.bd || 'b0',
-        st: floor(r.st), todayNet: num(r.todayNet), todayRate: num(r.todayRate),
-        at: num(r.at)
+        st: floor(r.st),
+        todayNet: dayOk ? num(r.todayNet) : 0,
+        todayRate: dayOk ? num(r.todayRate) : 0,
+        at: at, dayOk: dayOk,
+        live: !!at && (now - at) <= LB_LIVE_MS
       });
     });
     var me = myRow();
-    if (!rows.some(function (r) { return r.uid === (LB.myUid || '') && LB.myUid; })) {
-      if (!M.hideLb) rows.push(me);
+    me.live = true; me.dayOk = true;
+    var myUid = LB.myUid || '';
+    // 내 서버 기록은 이 기기의 값이 더 최신이므로 그 줄을 내 값으로 바꿔 준다
+    var myIdx = -1;
+    if (myUid) rows.forEach(function (r, i) { if (r.uid === myUid) myIdx = i; });
+    if (myIdx >= 0) {
+      var srv = rows[myIdx];
+      if (!M.hideLb) rows[myIdx] = Object.assign({}, me, { uid: myUid, name: srv.name || me.name, live: true });
+      else rows.splice(myIdx, 1);
+    } else if (!M.hideLb) {
+      rows.push(me);
     }
     rows.forEach(function (r) { if (r.me) r.isMe = true; });
     var usedPublic = rows.filter(function (r) { return !r.me; }).length > 0;
-    return { rows: rows, source: usedPublic ? 'public' : 'local', hidden: !!M.hideLb };
+    return { rows: rows, source: usedPublic ? 'public' : 'local', hidden: !!M.hideLb, live: rows.filter(function (r) { return r.live; }).length };
   }
   HM.lbRows = lbRows;
 
   function publishLb() {
     var O = Onl();
-    if (!loggedIn() || !O || !O.backend || !O.O.uid) return;
+    var S = O && O.O;
+    if (!loggedIn() || !S || !S.backend || !S.backend.merge || !S.uid) return;
     var rows = myRow();
     var doc = {
-      lb: '1', uid: O.O.uid, name: rows.name,
+      lb: '1', uid: S.uid, name: rows.name,
       chips: rows.chips, bank: rows.bank, total: rows.total, gems: rows.gems,
       av: rows.av, fr: rows.fr, ti: rows.ti, bd: rows.bd, st: rows.st,
       todayNet: rows.todayNet, todayRate: Math.round(rows.todayRate * 10) / 10,
+      day: dayKeyKST(),
       hidden: !!M.hideLb, at: Date.now(), updatedAt: Date.now()
     };
     try {
-      Promise.resolve(O.backend.merge(LB_COLL + '/' + O.O.uid, doc)).catch(function () {
+      Promise.resolve(S.backend.merge(LB_COLL + '/' + S.uid, doc)).catch(function () {
         LB.state = 'denied';
         if (HM.onLb) HM.onLb();
       });
@@ -1150,22 +1187,32 @@
   }
   HM.publishLb = publishLb;
 
-  function lbSubscribe() {
+  /* 순위표 구독 — 로그인 여부와 무관하게 서버를 읽는다.
+   *  (규칙이 `allow read: if true` 로 게시되면 비로그인 방문자도 서버 전체 순위표를 본다)
+   *  권한이 없으면 조용히 내 기록만 보여 주고 안내 문구를 띄운다. */
+  function lbSubscribe(force) {
     var O = Onl();
-    if (!O || !O.O || !O.O.user || !O.backend || !O.backend.list) return;
-    if (LB.unsub) return;
-    LB.myUid = O.O.uid;
-    LB.state = 'loading';
+    var S = O && O.O;
+    if (!S || !S.backend || !S.backend.list) return false;
+    if (LB.unsub && !force) return true;
+    if (LB.unsub) { try { LB.unsub(); } catch (e) { /* ignore */ } LB.unsub = null; }
+    LB.myUid = S.uid || '';
+    if (LB.state !== 'ok') LB.state = 'loading';
     try {
-      LB.unsub = O.backend.list(LB_COLL, 'lb', '1', function (rows) {
+      LB.unsub = S.backend.list(LB_COLL, 'lb', '1', function (rows) {
         LB.rows = Array.isArray(rows) ? rows : [];
-        LB.state = 'ok';
+        LB.max = Math.max(LB.max, LB.rows.length);
+        LB.state = 'ok'; LB.err = ''; LB.at = Date.now();
         if (HM.onLb) HM.onLb();
-      }, function () {
-        LB.state = 'denied';
+      }, function (e) {
+        var code = String((e && (e.code || e.message)) || e || '');
+        LB.err = code;
+        LB.state = /permission-denied|insufficient|no-db/i.test(code) ? 'denied' : 'offline';
+        LB.unsub = null;         // 다음 주기에 한 번 더 시도한다(규칙 게시·재로그인 후 자동 복구)
         if (HM.onLb) HM.onLb();
-      });
-    } catch (e) { LB.state = 'denied'; }
+      }, { max: LB_LIMIT });
+    } catch (e) { LB.state = 'denied'; LB.unsub = null; return false; }
+    return true;
   }
   HM.lbSubscribe = lbSubscribe;
   /* 실시간 접속자 — 공개 순위표에서 최근 5분 안에 기록된 사람 + 나 */
@@ -1208,8 +1255,9 @@
     save(true);
     if (hide) {
       var O = Onl();
-      if (loggedIn() && O && O.backend) {
-        try { O.backend.merge(LB_COLL + '/' + O.O.uid, { hidden: true, at: Date.now() }); } catch (e) { /* ignore */ }
+      var S = O && O.O;
+      if (loggedIn() && S && S.backend && S.backend.merge) {
+        try { S.backend.merge(LB_COLL + '/' + S.uid, { hidden: true, at: Date.now() }); } catch (e) { /* ignore */ }
       }
     }
     if (HM.onLb) HM.onLb();
@@ -1337,16 +1385,17 @@
     armAudio();
 
     // 프로필(서버 meta)이 늦게 도착할 수 있으니 몇 번 확인한다
+    //  순위표 구독은 로그인과 무관하게 준비되는 즉시 시작한다(비로그인 방문자도 서버 전체 기록을 본다)
     var tries = 0;
     var t = setInterval(function () {
       tries++;
+      lbSubscribe();
       if (loggedIn()) {
         adoptFromProfile();
-        lbSubscribe();
         publishLb();
         if (HM.onChange) HM.onChange();
-        if (tries > 6) clearInterval(t);
-      } else if (tries > 20) clearInterval(t);
+      }
+      if (tries > 40) clearInterval(t);      // 48초까지 backend 준비를 기다린다
     }, 1200);
 
     // 오늘 기준금/순위 갱신
@@ -1356,15 +1405,19 @@
     setInterval(function () { if (loggedIn()) publishLb(); }, 20000);
     setInterval(function () {
       if (document.visibilityState === 'hidden') return;
-      if (loggedIn() && !LB.unsub) lbSubscribe();
+      if (!LB.unsub) lbSubscribe();
     }, 30000);
 
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') { save(true); }
-      else { rollDay(); if (HM.onChange) HM.onChange(); }
+      else {
+        rollDay();
+        if (!LB.unsub) lbSubscribe();
+        if (HM.onChange) HM.onChange();
+      }
     });
     window.addEventListener('beforeunload', function () { save(true); });
-    setTimeout(function () { if (!loggedIn()) { if (HM.onLb) HM.onLb(); } }, 900);
+    setTimeout(function () { lbSubscribe(); if (!loggedIn()) { if (HM.onLb) HM.onLb(); } }, 900);
   }
 
   Object.defineProperty(HM, 'M', { get: function () { return M; }, configurable: true });

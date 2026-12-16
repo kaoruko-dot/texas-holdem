@@ -281,6 +281,16 @@
 .rk-net{font-size:11.5px; color:#e7efe9}
 .rk-net.up{color:#8ce7b4}
 .rk-net.down{color:#f19a92}
+.rk-net.dim{color:#7f948a}
+.rk-dot{flex:0 0 auto; width:6px; height:6px; border-radius:50%; background:#4c5c52; box-shadow:none; font-style:normal}
+.rk-dot.on{background:#5fe39c; box-shadow:0 0 0 2px rgba(95,227,156,.16)}
+.rk-sep{text-align:center; font-size:10px; color:#6c7f75; line-height:1; padding:1px 0}
+.rk-rules{
+  margin:6px 0 0; padding:5px 9px; border-radius:9px; font-size:9.5px; font-weight:800; color:#f7e6bd;
+  background:rgba(239,203,131,.12); border:1px solid rgba(239,203,131,.3);
+}
+.rk-rules:hover{background:rgba(239,203,131,.2)}
+.rk-rules[hidden]{display:none}
 .rk-rate{font-size:9px; color:#8ea396}
 .rk-rate.up{color:#7ad3a1}
 .rk-rate.down{color:#e08a82}

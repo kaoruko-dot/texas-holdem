@@ -120,9 +120,13 @@
         if (!firebase.apps || !firebase.apps.length) firebase.initializeApp(CONFIG);
         O.auth = firebase.auth();
         O.db = firebase.firestore();
+        // 로그인 여부와 무관하게 서버 읽기(순위표 등)에 쓸 backend 를 준비한다
+        if (!O.backend) O.backend = new FirestoreBackend();
         try { O.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) { /* ignore */ }
         O.sdk = 'ready';
         O.auth.onAuthStateChanged(function (u) { onUser(u); });
+        // 비로그인 방문자도 순위표(공개 컬렉션)를 바로 읽을 수 있게 구독을 건다
+        setTimeout(function () { if (window.HM && HM.lbSubscribe) HM.lbSubscribe(true); }, 60);
       } catch (e) {
         O.sdk = 'failed'; FB.failed = true;
         paintAccount(); paintOnline();
@@ -155,6 +159,8 @@
       try { localStorage.removeItem('holdem_chips_backup'); } catch (e) { /* ignore */ }
       stopLobbyWatch();
       O.lobby = null; O.lobbyState = 'idle';
+      // 로그아웃해도 순위표 구독은 유지한다(공개 읽기)
+      setTimeout(function () { if (window.HM && HM.lbSubscribe) HM.lbSubscribe(true); }, 0);
       paintAccount(); paintOnline();
       return;
     }
@@ -173,6 +179,8 @@
       handsPlayed: 0, handsWon: 0, refills: 0
     };
     if (MOCK || O.db) startLobbyWatch();
+    // 로그인하면 (규칙에 따라 막혔던) 순위표 구독을 다시 건다
+    setTimeout(function () { if (window.HM && HM.lbSubscribe) HM.lbSubscribe(true); }, 120);
     if (O.pendingJoin) {
       var wanted = O.pendingJoin;
       O.pendingJoin = null;
@@ -342,12 +350,13 @@
     });
   };
   /* 대기 중인 방 목록 (대시보드 로비) — 규칙상 로그인 사용자면 훑어볼 수 있는 공개 정보만 읽는다 */
-  FirestoreBackend.prototype.list = function (coll, field, value, cb, err) {
+  FirestoreBackend.prototype.list = function (coll, field, value, cb, err, opts) {
     if (!O.db) { if (err) err(new Error('no-db')); return function () { }; }
     var vals = String(value == null ? '' : value).split(',').filter(function (v) { return !!v; });
+    var max = Math.max(1, Math.min(1000, Math.floor((opts && opts.max) || 30)));
     var q = O.db.collection(coll);
     q = (vals.length > 1) ? q.where(field, 'in', vals) : q.where(field, '==', vals[0] || value);
-    var unsub = q.limit(30).onSnapshot(function (snap) {
+    var unsub = q.limit(max).onSnapshot(function (snap) {
       var out = [];
       snap.forEach(function (d) {
         var o = d.data() || {};

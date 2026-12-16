@@ -227,15 +227,18 @@
     var t = titleOf(r.ti);
     var rank = i + 1;
     var medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : String(rank);
+    var noToday = rkTab === 'today' && !r.dayOk && !r.me;
     var val = rkTab === 'today'
-      ? '<b class="rk-net ' + (r.todayNet > 0 ? 'up' : r.todayNet < 0 ? 'down' : '') + '">' +
-        (r.todayNet > 0 ? '+' : r.todayNet < 0 ? '−' : '') + money(Math.abs(r.todayNet)) + '</b>' +
-        '<span class="rk-rate ' + (r.todayNet > 0 ? 'up' : r.todayNet < 0 ? 'down' : '') + '">' + rateText(r.todayNet, r.todayRate) + '</span>'
+      ? (noToday
+        ? '<b class="rk-net dim">—</b><span class="rk-rate">오늘 기록 없음</span>'
+        : '<b class="rk-net ' + (r.todayNet > 0 ? 'up' : r.todayNet < 0 ? 'down' : '') + '">' +
+          (r.todayNet > 0 ? '+' : r.todayNet < 0 ? '−' : '') + money(Math.abs(r.todayNet)) + '</b>' +
+          '<span class="rk-rate ' + (r.todayNet > 0 ? 'up' : r.todayNet < 0 ? 'down' : '') + '">' + rateText(r.todayNet, r.todayRate) + '</span>')
       : '<b class="rk-net">' + money(r.total) + '</b><span class="rk-rate">지갑 ' + money(r.chips) + '</span>';
     return '<button class="rk-row' + (r.isMe ? ' me' : '') + '" type="button" data-rk-user="' + esc(r.uid) + '" title="프로필 보기">' +
       '<span class="rk-rank' + (rank <= 3 ? ' top' : '') + '">' + medal + '</span>' +
       avaHtml(d, 'xs') +
-      '<span class="rk-id"><b>' + esc(r.name || '이름 없음') + '</b>' +
+      '<span class="rk-id"><b><i class="rk-dot' + (r.live ? ' on' : '') + '" title="' + (r.live ? '지금 접속 중' : '지금은 접속 안 함') + '"></i>' + esc(r.name || '이름 없음') + '</b>' +
         '<span>' + (t ? esc(t) : '칭호 없음') + streakBadge(r.st, 'rk') + (r.isMe ? '<i class="rk-tag me">나</i>' : '') + '</span>' +
       '</span>' +
       '<span class="rk-val">' + val + '</span>' +
@@ -257,19 +260,29 @@
       var st = (HM.lb && HM.lb.state) || 'idle';
       if (st === 'loading') html = '<div class="rk-empty">순위표를 불러오는 중이에요…</div>';
       else if (res.hidden) html = '<div class="rk-empty">순위표 공개가 꺼져 있어요 · 공개를 켜면 내 기록이 여기에 올라와요</div>';
-      else if (!(window.Online && window.Online.O && window.Online.O.user)) html = '<div class="rk-empty">아직 순위표에 올라온 기록이 없어요 · 로그인하면 친구 기록과 함께 보여요</div>';
-      else html = '<div class="rk-empty">아직 공개된 기록이 없어요 · 친구가 순위표를 공개하면 여기에 나타나요</div>';
+      else html = '<div class="rk-empty">아직 순위표에 올라온 기록이 없어요 · 로그인하면 내 기록이 서버 순위표에 올라가요</div>';
     } else {
       html = top.map(rkRowHtml).join('');
+      // 내가 8위 밖이어도 내 순위를 따로 보여 준다
+      var myIdx = -1;
+      rows.forEach(function (r, i) { if (r.isMe) myIdx = i; });
+      if (myIdx >= 8) {
+        html += '<div class="rk-sep">⋯</div>' + rkRowHtml(rows[myIdx], myIdx);
+      }
     }
     body.innerHTML = html;
     var foot = $('rkFoot');
     if (foot) {
-      if (res.source === 'public') foot.textContent = '접속 중인 실제 플레이어 기록 · 20초마다 갱신';
-      else if (HM.lb && HM.lb.state === 'denied') foot.textContent = '전체 순위는 Firestore 규칙을 게시하면 켜져요 · 지금은 내 기록만 보여요';
-      else if (!(window.Online && window.Online.O && window.Online.O.user)) foot.textContent = '로그인하면 친구들과 같은 순위표에서 겨룰 수 있어요 · 지금은 내 기록만 보여요';
-      else foot.textContent = '공개된 기록이 쌓이면 자동으로 채워져요 · 지금은 내 기록만 보여요';
+      var st2 = (HM.lb && HM.lb.state) || 'idle';
+      var n = rows.length;
+      if (st2 === 'denied') foot.textContent = '전체 순위는 Firestore 규칙(read: true)을 게시하면 켜져요 · 지금은 내 기록만 보여요';
+      else if (st2 === 'offline') foot.textContent = '서버에 연결하지 못했어요 · 연결되면 서버 전체 순위가 보여요 · 지금은 내 기록만 보여요';
+      else if (res.source === 'public') foot.textContent = '서버 전체 ' + n + '명 · 접속 중이 아니어도 기록 유지 · 20초마다 갱신';
+      else if (st2 === 'loading') foot.textContent = '서버 순위표를 불러오는 중이에요…';
+      else foot.textContent = '공개된 서버 기록이 쌓이면 자동으로 채워져요 · 지금은 내 기록만 보여요';
     }
+    var rulesBtn = $('rkRules');
+    if (rulesBtn) rulesBtn.hidden = !((HM.lb && HM.lb.state) === 'denied');
     var tabs = $('rkTabs');
     if (tabs) {
       Array.prototype.forEach.call(tabs.querySelectorAll('[data-rk]'), function (b) {
@@ -1373,7 +1386,7 @@
     var foot = $('liveFoot');
     if (foot) {
       foot.textContent = (HM.lb && HM.lb.state === 'ok')
-        ? '순위표를 공유하는 플레이어 중 최근 5분 안에 활동한 사람이에요 · 20초마다 갱신'
+        ? '지금 접속 중인 플레이어예요(최근 5분 활동) · 순위표에는 접속하지 않아도 기록이 남아요'
         : '전체 접속자 목록은 Firestore 규칙을 게시하면 켜져요 · 지금은 내 접속만 보여요';
     }
   }
@@ -2041,6 +2054,9 @@
     }
     var foot = $('rkFoot');
     if (foot) foot.addEventListener('click', function () {});
+    on('rkRules', function () {
+      copyText(HM.LB_RULES || '', '규칙 블록을 복사했어요 · Firebase 콘솔 규칙의 기존 블록 안에 붙여 넣고 게시해 주세요');
+    });
   }
 
   /* 홈에 필요한 골격(모드 카드 등)을 HTML 에서 못 찾았을 때를 대비한 안전장치 */

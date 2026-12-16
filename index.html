@@ -14,10 +14,10 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
-<link rel="manifest" href="./manifest.json?v=20261216a" />
-<link rel="stylesheet" href="./styles.css?v=20261216a" />
-<link rel="stylesheet" href="./meta.css?v=20261216a" />
-<meta name="holdem-build" content="20261216a" />
+<link rel="manifest" href="./manifest.json?v=20261216b" />
+<link rel="stylesheet" href="./styles.css?v=20261216b" />
+<link rel="stylesheet" href="./meta.css?v=20261216b" />
+<meta name="holdem-build" content="20261216b" />
 <script>
 /* ===== 빌드(캐시) 버스팅 =====
  * GitHub Pages에 새 코드를 올려도 iOS Safari·홈 화면 앱(PWA)이 예전 app.js/online.js 를
@@ -27,7 +27,7 @@
  *     한 번만 새 주소로 다시 연다 (게임 중에는 끊지 않고 다음에 열 때 반영).
  */
 (function () {
-  var BUILD = '20261216a';
+  var BUILD = '20261216b';
   window.HOLDEM_BUILD = BUILD;
   function paint() {
     var el = document.getElementById('buildChip');
@@ -437,6 +437,7 @@
           </header>
           <div class="rk-body" id="rkBody"></div>
           <p class="rk-foot" id="rkFoot"></p>
+          <button type="button" class="rk-rules" id="rkRules" hidden>📋 순위표 규칙 복사</button>
         </section>
 
         <section class="hcard lobby-card" aria-label="현재 열린 방">
@@ -693,12 +694,12 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
-<script src="./engine.js?v=20261216a"></script>
-<script src="./app.js?v=20261216a"></script>
-<script src="./qr.js?v=20261216a"></script>
-<script src="./online.js?v=20261216a"></script>
-<script src="./meta-catalog.js?v=20261216a"></script>
-<script src="./meta-core.js?v=20261216a"></script>
-<script src="./meta-ui.js?v=20261216a"></script>
+<script src="./engine.js?v=20261216b"></script>
+<script src="./app.js?v=20261216b"></script>
+<script src="./qr.js?v=20261216b"></script>
+<script src="./online.js?v=20261216b"></script>
+<script src="./meta-catalog.js?v=20261216b"></script>
+<script src="./meta-core.js?v=20261216b"></script>
+<script src="./meta-ui.js?v=20261216b"></script>
 </body>
 </html>
