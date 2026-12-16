@@ -32,6 +32,9 @@
   var ACTION_BACKOFF = [300, 700, 1500, 3000];
   var ACTION_CONFIRM_MS = 4000;     // 반영 확인 대기
   var NEARBY_RADIUS_KM = 5;         // 근처 방 반경
+  var LOBBY_TTL_MS = 90 * 1000;     // 로비에서 방 신호가 이만큼 없으면 유령 방으로 숨긴다
+  var TX_RETRY_BACKOFF = [120, 250, 500, 900, 1500];   // 입장·방 생성 충돌 재시도 간격 (최대 5회)
+  var PRESENCE_MIN_GAP_MS = 2500;   // 같은 presence 를 이 간격 안에 또 쓰지 않는다
 
   var RULES_TEXT = "match /holdem_users/{uid} {\n" +
     "  allow read, write: if request.auth != null && request.auth.uid == uid;\n" +
@@ -57,7 +60,12 @@
     engine: null, loopToken: 0, waitingSeat: null, lastPending: '', turnTimer: null, turnDeadline: null,
     presenceTimer: null, watchdogTimer: null,
     net: 'ok',                // ok | retry   (실시간 연결 상태)
-    resyncTries: 0, resubTimer: null,
+    resyncTries: 0, resubTimer: null, resyncCount: 0,
+    authResolved: false,      // 로그인 상태 복원이 끝났는지
+    writeChain: null,         // 방 문서 쓰기를 한 줄로 직렬화하는 체인
+    lastRoomWriteAt: 0, lastPresenceAt: 0, presenceInFlight: false,
+    turnTimerInfo: null,      // 현재 턴 타이머의 { seat, limit, armedAt }
+    lobbyAt: 0,               // 마지막으로 로비 목록을 받은 시각
     stallKey: '', stallAt: 0, resultPendingAt: 0, hostClaim: 0,
     actionSeq: 0, appliedSeq: 0, sentTurn: '', pendingPayload: null, confirmTimer: null,
     handEndedHand: -1, wasHostReminder: null,
@@ -149,6 +157,7 @@
   }
 
   function onUser(u) {
+    O.authResolved = true;
     O.user = u || null;
     if (O.profileUnsub) { try { O.profileUnsub(); } catch (e) { /* ignore */ } O.profileUnsub = null; }
     if (!u) {
@@ -278,6 +287,39 @@
   }
 
   /* ================= 백엔드 (Firestore / 테스트용 HTTP 모의) ================= */
+  function txErrCode(err) {
+    return String((err && (err.code || err.message)) || err || '');
+  }
+  /* 트랜잭션 경합·일시 장애로 다시 해 보면 풀리는 오류인지 */
+  function isTransientTxError(err) {
+    var code = txErrCode(err);
+    if (/NOT_FOUND|FULL|MID_GAME|NOT_LOGGED_IN|HOST_LOST|permission-denied|insufficient/i.test(code)) return false;
+    return /aborted|failed-precondition|unavailable|CONFLICT|deadline-exceeded|resource-exhausted|network|failed to fetch|timeout|HTTP 5|internal/i.test(code);
+  }
+  /* 일시 오류면 지수 백오프로 최대 5회 다시 시도한다 (기본 120·250·500·900·1500ms) */
+  function retryTransient(fn, backoff) {
+    var waits = backoff || TX_RETRY_BACKOFF;
+    var tries = 0;
+    function attempt() {
+      return Promise.resolve().then(fn).catch(function (err) {
+        if (tries < waits.length && isTransientTxError(err)) {
+          var wait = waits[Math.min(tries, waits.length - 1)];
+          tries++;
+          return sleep(wait).then(attempt);
+        }
+        throw err;
+      });
+    }
+    return attempt();
+  }
+  /* 방 문서 쓰기 직렬화: 방장 상태 쓰기·presence·트랜잭션이 같은 문서에서 겹치지 않게 한 줄로 보낸다 */
+  function enqueueWrite(fn) {
+    var prev = O.writeChain || Promise.resolve();
+    var run = prev.then(function () { return fn(); }, function () { return fn(); });
+    O.writeChain = run.then(function () { }, function () { });
+    return run;
+  }
+
   function FirestoreBackend() { }
   FirestoreBackend.prototype.ref = function (path) { return O.db.doc(path); };
   FirestoreBackend.prototype.get = function (path) {
@@ -293,41 +335,47 @@
    *  fn(data) → patch(객체) | null(변경 없음). 동시에 다른 사람이 썼다면 SDK 가 다시 돌린다. */
   FirestoreBackend.prototype.tx = function (path, fn) {
     var db = O.db;
-    return db.runTransaction(function (tx) {
-      var ref = db.doc(path);
-      return tx.get(ref).then(function (snap) {
-        var data = snap.exists ? (snap.data() || {}) : null;
-        var patch = fn(data);
-        if (!patch) return { skipped: true };
-        var rev = Number((data && data._rev) || 0) + 1;
-        var out = Object.assign({}, patch, { _rev: rev });
-        if (snap.exists) tx.update(ref, out);
-        else tx.set(ref, out);
-        return { rev: rev };
+    return retryTransient(function () {
+      return db.runTransaction(function (tx) {
+        var ref = db.doc(path);
+        return tx.get(ref).then(function (snap) {
+          var data = snap.exists ? (snap.data() || {}) : null;
+          var patch = fn(data);
+          if (!patch) return { skipped: true };
+          var rev = Number((data && data._rev) || 0) + 1;
+          var out = Object.assign({}, patch, { _rev: rev });
+          if (snap.exists) tx.update(ref, out);
+          else tx.set(ref, out);
+          return { rev: rev };
+        });
       });
     });
   };
   FirestoreBackend.prototype.join = function (path, seat) {
     var db = O.db;
-    return db.runTransaction(function (tx) {
-      var ref = db.doc(path);
-      return tx.get(ref).then(function (snap) {
-        if (!snap.exists) throw new Error('NOT_FOUND');
-        var data = snap.data() || {};
-        var seats = (data.seats || []).slice();
-        if (seats.some(function (s) { return s.uid === seat.uid; })) return data;
-        if (seats.length >= (data.maxPlayers || 8)) throw new Error('FULL');
-        var used = seats.map(function (s) { return s.seat; });
-        var free = 0;
-        while (used.indexOf(free) >= 0) free++;
-        // 진행 중인 방: 이번 핸드가 끝나고 다음 핸드부터 합류한다
-        var playing = data.status === 'playing';
-        var row = Object.assign({}, seat, { seat: free });
-        if (playing) row.waitingNextHand = true;
-        var next = seats.concat([row]);
-        tx.update(ref, { seats: next, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
-        data.seats = next;
-        return data;
+    /* 방장이 게임 상태·하트비트를 쓰는 순간과 겹치면 Firestore 가 트랜잭션을 aborted 등으로 되돌린다.
+     *  한 번 실패했다고 입장이 실패하지 않도록 지수 백오프로 최대 5회 다시 시도한다. */
+    return retryTransient(function () {
+      return db.runTransaction(function (tx) {
+        var ref = db.doc(path);
+        return tx.get(ref).then(function (snap) {
+          if (!snap.exists) { var e = new Error('NOT_FOUND'); e.code = 'NOT_FOUND'; throw e; }
+          var data = snap.data() || {};
+          var seats = (data.seats || []).slice();
+          if (seats.some(function (s) { return s.uid === seat.uid; })) return data;
+          if (seats.length >= (data.maxPlayers || 8)) { var e2 = new Error('FULL'); e2.code = 'FULL'; throw e2; }
+          var used = seats.map(function (s) { return s.seat; });
+          var free = 0;
+          while (used.indexOf(free) >= 0) free++;
+          // 진행 중인 방: 이번 핸드가 끝나고 다음 핸드부터 합류한다
+          var playing = data.status === 'playing';
+          var row = Object.assign({}, seat, { seat: free });
+          if (playing) row.waitingNextHand = true;
+          var next = seats.concat([row]);
+          tx.update(ref, { seats: next, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+          data.seats = next;
+          return data;
+        });
       });
     });
   };
@@ -422,7 +470,11 @@
     return attempt();
   };
   HttpBackend.prototype.join = function (path, seat) {
-    return this._fetch('/join', { method: 'POST', body: JSON.stringify({ path: path, seat: seat }) }).then(function (j) { return j.data; });
+    var self = this;
+    return retryTransient(function () {
+      return self._fetch('/join', { method: 'POST', body: JSON.stringify({ path: path, seat: seat }) })
+        .then(function (j) { return j.data; });
+    });
   };
   HttpBackend.prototype.leave = function (path, uid) {
     return this._fetch('/leave', { method: 'POST', body: JSON.stringify({ path: path, uid: uid }) }).then(function (j) { return j.data; });
@@ -509,8 +561,9 @@
     O.resubTimer = setTimeout(function () { O.resubTimer = null; resync(); }, wait);
   }
   /* 연결이 돌아오면 최신 방 상태·내 패를 다시 받아 화면을 맞춘다 */
-  function resync() {
+  function resync(resume) {
     if (!O.roomId || !O.backend || !O.user) return Promise.resolve();
+    O.resyncCount = (O.resyncCount || 0) + 1;
     var path = roomPath();
     var jobs = [];
     jobs.push(O.backend.get(path).then(function (room) {
@@ -529,8 +582,55 @@
       pingPresence();
       if (!O.unsubRoom) subscribeRoom();
       if (O.phase === 'playing' && !O.isHost) renderGuest();
-      if (O.isHost && O.engine && O.engine.toAct !== null && !O.turnTimer) hostLoop();
+      if (O.isHost && O.engine) {
+        if (resume) resumeHostClock();
+        else if (O.engine.toAct !== null && !O.turnTimer) hostLoop();
+      }
     }).catch(function () { netRetry(); scheduleResync(); });
+  }
+
+  /* 로비 목록에서 신호가 LOBBY_TTL_MS(90초) 넘게 없는 유령 방을 뺀다.
+   *  방금 만든 방은 createdAt/updatedAt 이 지금이라 그대로 보인다. */
+  function stampAny(v) {
+    if (!v) return 0;
+    if (typeof v === 'number') return v;
+    if (typeof v === 'object') {
+      if (typeof v.seconds === 'number') return v.seconds * 1000;
+      if (typeof v.toMillis === 'function') { try { return v.toMillis(); } catch (e) { /* ignore */ } }
+    }
+    return 0;
+  }
+  function freshLobbyRooms(rooms, now) {
+    now = now || Date.now();
+    return (rooms || []).filter(function (r) {
+      if (!r) return false;
+      if (r.status && r.status !== 'waiting' && r.status !== 'playing') return false;
+      var last = Math.max(stampAny(r.updatedAt), stampAny(r.createdAt));
+      var pres = r.presence || {};
+      Object.keys(pres).forEach(function (k) { last = Math.max(last, stampAny(pres[k])); });
+      return last > 0 && (now - last) < LOBBY_TTL_MS;
+    });
+  }
+  function refreshLobbyOnResume() {
+    if (!O.user || !O.backend) return;
+    var stale = !O.lobbyUnsub || O.lobbyState === 'error' || !O.lobbyAt || (Date.now() - O.lobbyAt) > 8000;
+    if (stale) startLobbyWatch();
+  }
+  /* 폰 화면을 다시 켜거나 다른 앱에서 돌아왔을 때 즉시 최신 상태로 복구한다 */
+  function handleResume(reason) {
+    if (reason === 'visibilitychange' && document.visibilityState && document.visibilityState !== 'visible' && document.hidden) return;
+    O.resyncTries = 0;
+    if (O.roomId) {
+      // 리스너가 끊겼으면 먼저 다시 붙이고, 최신 방 상태·내 패를 받는다
+      if (!O.unsubRoom) subscribeRoom();
+      else {
+        if (!O.presenceTimer) startPresence();
+        if (!O.watchdogTimer) startWatchdog();
+      }
+      resync(true);
+    } else {
+      refreshLobbyOnResume();
+    }
   }
 
   /* ================= 위치 ================= */
@@ -583,7 +683,7 @@
   }
   function nearbyList() {
     if (!O.nearbyMode || O.nearbyState !== 'ready' || !O.myPos) return [];
-    return H.nearbyRooms(O.lobby || [], O.myPos, NEARBY_RADIUS_KM, { excludeId: O.roomId });
+    return H.nearbyRooms(freshLobbyRooms(O.lobby || []), O.myPos, NEARBY_RADIUS_KM, { excludeId: O.roomId });
   }
   function nearbyRowsHtml() {
     if (O.nearbyState === 'loading') return '<div class="lc-note">내 위치를 확인하는 중…</div>';
@@ -611,12 +711,21 @@
   function commitFields(patch, what, attempt) {
     if (!O.roomId || !O.backend) return Promise.resolve(null);
     var tries = attempt || 0;
-    return O.backend.update(roomPath(), patch).then(function () {
-      netOk();
-      return true;
-    }).catch(function (err) {
+    var rid = O.roomId, path = roomPath();
+    // writeChain 으로 직렬화: presence·트랜잭션·상태 쓰기가 같은 방 문서에서 동시에 겹치지 않는다
+    return enqueueWrite(function () {
+      if (O.roomId !== rid || !O.backend) return { skipped: true };
+      return O.backend.update(path, patch).then(function () {
+        netOk();
+        O.lastRoomWriteAt = Date.now();
+        return true;
+      });
+    }).then(function (res) {
+      if (res && res.skipped) return null;
+      return res === true;
+    }, function (err) {
       var code = String((err && (err.code || err.message)) || err);
-      var transient = /CONFLICT|unavailable|network|failed to fetch|timeout|deadline|HTTP 5|internal|aborted/i.test(code);
+      var transient = /CONFLICT|unavailable|network|failed to fetch|timeout|deadline|HTTP 5|internal|aborted|failed-precondition/i.test(code);
       if (transient && tries < ACTION_BACKOFF.length) {
         netRetry();
         return sleep(ACTION_BACKOFF[Math.min(tries, ACTION_BACKOFF.length - 1)])
@@ -631,10 +740,17 @@
   /* 방 문서를 트랜잭션으로 고친다: 실패·충돌·방장 상실을 한 곳에서 처리 */
   function commitRoom(fn, what) {
     if (!O.roomId || !O.backend) return Promise.resolve(null);
-    return O.backend.tx(roomPath(), fn).then(function (res) {
-      netOk();
+    var rid = O.roomId, path = roomPath();
+    return enqueueWrite(function () {
+      if (O.roomId !== rid || !O.backend) return { skipped: true };
+      return O.backend.tx(path, fn).then(function (res) {
+        netOk();
+        O.lastRoomWriteAt = Date.now();
+        return res;
+      });
+    }).then(function (res) {
       return res;
-    }).catch(function (err) {
+    }, function (err) {
       var code = String((err && (err.code || err.message)) || err);
       if (code.indexOf('HOST_LOST') >= 0) {
         dropHostEngine();
@@ -642,7 +758,7 @@
         return null;
       }
       netRetry();
-      if (/CONFLICT|aborted/i.test(code)) { scheduleResync(); return null; }
+      if (/CONFLICT|aborted|failed-precondition/i.test(code)) { scheduleResync(); return null; }
       if (/unavailable|network|failed to fetch|timeout|deadline|HTTP 5|internal/i.test(code)) { scheduleResync(); return null; }
       handleErr(err, what || '저장');
       return null;
@@ -659,6 +775,7 @@
       O.lobbyUnsub = O.backend.list('holdem_rooms', 'status', 'waiting,playing', function (rooms) {
         O.lobby = rooms || [];
         O.lobbyState = 'ready';
+        O.lobbyAt = Date.now();
         if (App && App.paintHome) App.paintHome();
       }, function (e) {
         if (permDenied(e)) O.rulesNeeded = true;
@@ -697,6 +814,17 @@
     if (c.length !== 6) { toast('방 코드는 6자리예요'); return; }
     initFirebase();
     if (!O.user) {
+      // SDK·로그인 복원이 아직이면 "잠시만 기다려 주세요"로 튕기지 않고 준비되면 이어서 입장한다
+      if (!((MOCK || O.db) && O.authResolved) && O.sdk !== 'failed' && !FB.failed) {
+        ensureOnlineReady(8000).then(function (ok) {
+          if (O.user) { joinByCode(c); return; }
+          if (!ok) { initFirebase(); }
+          O.pendingJoin = c;
+          openAccount();
+          toast('로그인하면 ' + c + ' 방으로 들어갈게요');
+        });
+        return;
+      }
       O.pendingJoin = c;
       openAccount();
       toast('로그인하면 ' + c + ' 방으로 들어갈게요');
@@ -743,6 +871,22 @@
   }
 
   /* ================= 방 만들기 / 입장 / 나가기 ================= */
+  /* SDK·로그인 복원이 끝날 때까지 기다린다 ("잠시만 기다려 주세요…"로 튕기지 않고 이어서 실행) */
+  function ensureOnlineReady(timeoutMs) {
+    if ((MOCK || O.db) && O.authResolved) return Promise.resolve(true);
+    if (O.sdk === 'failed' || FB.failed) return Promise.resolve(false);
+    initFirebase();
+    return new Promise(function (resolve) {
+      var start = Date.now();
+      var limit = timeoutMs || 8000;
+      (function check() {
+        if ((MOCK || O.db) && O.authResolved) { resolve(true); return; }
+        if (O.sdk === 'failed' || FB.failed) { resolve(false); return; }
+        if (Date.now() - start >= limit) { resolve(false); return; }
+        setTimeout(check, 60);
+      })();
+    });
+  }
   function requireLogin() {
     if (!O.user) { O.error = '온라인은 로그인이 필요해요.'; paintOnline(); return false; }
     if (!O.db && !MOCK) { O.error = FB.failed ? '로그인 기능을 불러오지 못했어요. 인터넷을 확인해 주세요.' : '잠시만 기다려 주세요…'; paintOnline(); initFirebase(); return false; }
@@ -750,57 +894,90 @@
   }
 
   function createRoom() {
+    if (O.busy) return;
+    if (!((MOCK || O.db) && O.authResolved) && O.sdk !== 'failed' && !FB.failed) {
+      O.busy = true; O.error = ''; paintOnline();
+      ensureOnlineReady(8000).then(function (ok) {
+        O.busy = false;
+        if (!ok) { requireLogin(); return; }
+        paintOnline();
+        createRoom();
+      });
+      return;
+    }
     if (!requireLogin()) return;
     var nameEl = $('roomName');
     var name = (nameEl && nameEl.value.trim()) || (nick() + '의 방');
     var maxPlayers = O.newRoomCount || 8;
     var sb = O.newRoomSb || 10;
     // 방도 고정 바이인이 아니라 내 지갑 칩 전체로 입장한다 (통장에 넣은 칩은 안 걸린다)
-    var myChips = Math.max(0, Math.floor(O.profile.chips || 0));
+    var myChips = Math.max(0, Math.floor((O.profile && O.profile.chips) || 0));
     if (myChips <= 0) { O.error = '지갑 칩이 없어요. 통장에서 꺼내거나 쿠폰·⚡ 빠른 8인 대전으로 칩을 마련한 뒤 다시 시도해 주세요.'; paintOnline(); return; }
     var stack = myChips;
     var wantNearby = O.newRoomNearby !== false;
     O.busy = true; O.error = ''; paintOnline();
     (async function () {
-      // 근처 방 공개: 대략적 위치(소수 3자리 ≈ 110m)만 저장한다
-      var loc = null;
-      if (wantNearby) {
-        loc = await requestPosition(4000);
-        if (!loc && O.geoError === 'denied') toast('위치 권한이 꺼져 있어 근처 방 목록에는 안 떠요');
-        else if (!loc && O.geoError === 'unsupported') toast('이 브라우저는 위치를 못 써서 근처 방 목록에는 안 떠요');
+      try {
+        // 근처 방 공개: 대략적 위치(소수 3자리 ≈ 110m)만 저장한다
+        var loc = null;
+        if (wantNearby) {
+          loc = await requestPosition(4000);
+          if (!loc && O.geoError === 'denied') toast('위치 권한이 꺼져 있어 근처 방 목록에는 안 떠요');
+          else if (!loc && O.geoError === 'unsupported') toast('이 브라우저는 위치를 못 써서 근처 방 목록에는 안 떠요');
+        }
+        var code = genCode();
+        O.roomId = code;
+        var doc = {
+          code: code, name: name, hostUid: O.uid, hostName: nick(),
+          maxPlayers: maxPlayers, sb: sb, bb: sb * 2, stack: stack,
+          status: 'waiting', seats: [{ seat: 0, uid: O.uid, name: nick(), chips: myChips, isBot: false, decor: myDecor() }],
+          game: null, nearby: !!wantNearby, createdAt: Date.now(), updatedAt: Date.now()
+        };
+        if (loc) doc.location = { lat: H.roundCoord(loc.lat, 3), lng: H.roundCoord(loc.lng, 3), at: Date.now() };
+        for (var attempt = 0; attempt < 4; attempt++) {
+          try {
+            var exists = await O.backend.get(roomPath());
+            if (exists) {
+              code = genCode();
+              O.roomId = code;
+              doc.code = code;
+              continue;
+            }
+          } catch (e) { /* 조회 실패 시 그대로 시도 */ }
+          var rid = O.roomId, path = roomPath();
+          // 방 생성 쓰기도 일시 충돌이면 지수 백오프로 다시 시도한다
+          await retryTransient(function () {
+            if (O.roomId !== rid) throw new Error('ROOM_CHANGED');
+            return O.backend.set(path, Object.assign({}, doc, { createdAt: Date.now(), updatedAt: Date.now() }));
+          });
+          return code;
+        }
+        throw new Error('CODE_COLLISION');
+      } finally {
+        // 성공·실패·예외 어느 경우에도 버튼이 잠긴 채 남지 않는다
+        O.busy = false;
+        paintOnline();
       }
-      var code = genCode();
-      O.roomId = code;
-      var doc = {
-        code: code, name: name, hostUid: O.uid, hostName: nick(),
-        maxPlayers: maxPlayers, sb: sb, bb: sb * 2, stack: stack,
-        status: 'waiting', seats: [{ seat: 0, uid: O.uid, name: nick(), chips: myChips, isBot: false, decor: myDecor() }],
-        game: null, nearby: !!wantNearby, createdAt: Date.now(), updatedAt: Date.now()
-      };
-      if (loc) doc.location = { lat: H.roundCoord(loc.lat, 3), lng: H.roundCoord(loc.lng, 3), at: Date.now() };
-      for (var attempt = 0; attempt < 4; attempt++) {
-        try {
-          var exists = await O.backend.get(roomPath());
-          if (exists) {
-            code = genCode();
-            O.roomId = code;
-            doc.code = code;
-            continue;
-          }
-        } catch (e) { /* 조회 실패 시 그대로 시도 */ }
-        await O.backend.set(roomPath(), doc);
-        return code;
-      }
-      throw new Error('CODE_COLLISION');
     })().then(function () {
-      O.busy = false; O.isHost = true; O.myRoomSeat = 0; O.phase = 'waiting';
+      O.isHost = true; O.myRoomSeat = 0; O.phase = 'waiting';
       subscribeRoom();
       try { history.replaceState(null, '', location.pathname + '?room=' + O.roomId); } catch (e) { /* ignore */ }
       paintOnline();
-    }).catch(function (err) { O.busy = false; O.roomId = null; handleErr(err, '방 만들기'); });
+    }).catch(function (err) { O.roomId = null; O.isHost = false; handleErr(err, '방 만들기'); paintOnline(); });
   }
 
   function joinRoom(codeArg) {
+    if (O.busy) return;
+    if (!((MOCK || O.db) && O.authResolved) && O.sdk !== 'failed' && !FB.failed) {
+      O.busy = true; O.error = ''; paintOnline();
+      ensureOnlineReady(8000).then(function (ok) {
+        O.busy = false;
+        if (!ok) { requireLogin(); return; }
+        paintOnline();
+        joinRoom(codeArg);
+      });
+      return;
+    }
     if (!requireLogin()) return;
     var el = $('joinCode');
     var code = String(codeArg || (el && el.value) || '').trim().toUpperCase();
@@ -809,18 +986,18 @@
     if (myChips <= 0) { O.error = '지갑 칩이 없어요. 통장에서 꺼내거나 쿠폰·⚡ 빠른 8인 대전으로 칩을 마련한 뒤 다시 시도해 주세요.'; paintOnline(); return; }
     O.busy = true; O.error = ''; paintOnline();
     O.roomId = code;
-    O.backend.join(roomPath(), { uid: O.uid, name: nick(), chips: myChips, isBot: false, decor: myDecor() })
-      .then(function (room) {
-        O.busy = false; O.room = room; O.phase = room && room.status === 'playing' ? 'playing' : 'waiting';
+    (async function () {
+      try {
+        var room = await O.backend.join(roomPath(), { uid: O.uid, name: nick(), chips: myChips, isBot: false, decor: myDecor() });
+        O.room = room; O.phase = room && room.status === 'playing' ? 'playing' : 'waiting';
         O.isHost = !!(room && room.hostUid === O.uid);
         O.nearbyMode = false; O.nearbyState = 'idle';
-        var mine = (room.seats || []).filter(function (s) { return s.uid === O.uid; })[0];
+        var mine = ((room && room.seats) || []).filter(function (s) { return s.uid === O.uid; })[0];
         O.myRoomSeat = mine ? mine.seat : -1;
         var playing = !!(room && room.status === 'playing');
         O.joinedMidHand = playing;
         subscribeRoom();
         try { history.replaceState(null, '', location.pathname + '?room=' + code); } catch (e) { /* ignore */ }
-        paintOnline();
         if (playing) {
           // 진행 중인 판: 이번 핸드가 끝나면 다음 핸드부터 합류 (관전석으로 보여 준다)
           App.closeModal('onlineModal');
@@ -829,7 +1006,15 @@
         } else {
           App.openModal('onlineModal');
         }
-      }).catch(function (err) { O.busy = false; O.roomId = null; handleErr(err, '방 입장'); });
+      } catch (err) {
+        O.roomId = null; O.room = null; O.isHost = false;
+        handleErr(err, '방 입장');
+      } finally {
+        // 실패·예외 때도 O.busy 가 잠긴 채 남지 않는다
+        O.busy = false;
+        paintOnline();
+      }
+    })();
   }
 
   function subscribeRoom() {
@@ -871,6 +1056,7 @@
     if (App && App.stopReveal) App.stopReveal();     // 순차 쇼다운 공개 타이머 정리
     if (O.autoNext) { clearTimeout(O.autoNext); O.autoNext = null; }
     if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
+    O.turnTimerInfo = null;
     if (O.confirmTimer) { clearTimeout(O.confirmTimer); O.confirmTimer = null; }
     if (O.resubTimer) { clearTimeout(O.resubTimer); O.resubTimer = null; }
     O.turnDeadline = null;
@@ -1485,9 +1671,19 @@
     return (Date.now() - seen > AWAY_STALE_MS) ? AWAY_LIMIT_MS : TURN_LIMIT_MS;
   }
 
+  /* 턴 제한 타이머를 건다. waitMs 를 주면 데드라인을 유지한 채 남은 시간만큼만 다시 건다 */
+  function scheduleTurnClock(seat, limit, armedAt, waitMs) {
+    if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
+    O.turnTimerInfo = { seat: seat, limit: limit, armedAt: armedAt };
+    O.turnTimer = setTimeout(function () {
+      O.turnTimer = null;
+      fireTurnClock(seat, limit, armedAt);
+    }, Math.max(0, waitMs));
+  }
+
   function armTurnTimeout(silent) {
-    if (O.turnTimer) clearTimeout(O.turnTimer);
-    if (!O.engine || O.engine.toAct === null) return;
+    if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
+    if (!O.engine || O.engine.toAct === null) { O.turnTimerInfo = null; return; }
     var seat = O.engine.toAct;
     var limit = turnLimitFor(seat);
     var armedAt = Date.now();
@@ -1495,44 +1691,118 @@
     O.turnDeadline = armedAt + limit;
     O.engine.turnDeadline = O.turnDeadline;
     if (!silent) writePublic();
-    O.turnTimer = setTimeout(function () {
-      if (!O.engine || O.engine.toAct !== seat) return;
-      // 시트를 보고 있는 중(모달·홈)이면 조금 더 기다린다
-      if (document.querySelector('.modal:not([hidden])') || (window.HoldemApp && !document.getElementById('home').hidden)) { armTurnTimeout(); return; }
-      // 30초를 기다리는 사이 하트비트가 끊겼다면 '복귀 대기 60초'로 연장
-      if (limit < AWAY_LIMIT_MS && turnLimitFor(seat) >= AWAY_LIMIT_MS && (Date.now() - armedAt) < AWAY_LIMIT_MS - 1500) {
-        armTurnTimeout();
-        return;
-      }
-      var away = limit >= AWAY_LIMIT_MS;
-      var la = H.legal(O.engine, seat);
-      var nm = O.engine.seats[seat].name;
-      applySeatAction(seat, la.canCheck ? { type: 'check' } : { type: 'fold' });
-      O.turnDeadline = null;
-      toast(nm + '님이 ' + (away ? '복귀하지 않아' : '30초 안에 응답하지 않아') + ' 자동 ' + (la.canCheck ? '체크' : '폴드') + '했어요');
-      renderHost(); writePublic(); hostLoop();
-    }, limit);
+    scheduleTurnClock(seat, limit, armedAt, limit);
   }
 
-  /* 하트비트: 내가 아직 접속 중임을 방에 알린다 (끊기면 60초 여유) */
-  function pingPresence() {
-    if (!O.roomId || !O.uid || !O.backend) return;
+  /* 타이머가 울렸을 때(또는 백그라운드에서 돌아와 데드라인이 이미 지났을 때) 처리 */
+  function fireTurnClock(seat, limit, armedAt) {
+    if (!O.engine || O.engine.toAct !== seat) return;
+    // 시트를 보고 있는 중(모달·홈)이면 조금 더 기다린다
+    if (document.querySelector('.modal:not([hidden])') || (window.HoldemApp && !document.getElementById('home').hidden)) { armTurnTimeout(); return; }
+    // 30초를 기다리는 사이 하트비트가 끊겼다면 '복귀 대기 60초'로 연장
+    if (limit < AWAY_LIMIT_MS && turnLimitFor(seat) >= AWAY_LIMIT_MS && (Date.now() - armedAt) < AWAY_LIMIT_MS - 1500) {
+      armTurnTimeout();
+      return;
+    }
+    var away = limit >= AWAY_LIMIT_MS;
+    var la = H.legal(O.engine, seat);
+    var nm = O.engine.seats[seat].name;
+    applySeatAction(seat, la.canCheck ? { type: 'check' } : { type: 'fold' });
+    O.turnDeadline = null;
+    O.turnTimerInfo = null;
+    toast(nm + '님이 ' + (away ? '복귀하지 않아' : '30초 안에 응답하지 않아') + ' 자동 ' + (la.canCheck ? '체크' : '폴드') + '했어요');
+    renderHost(); writePublic(); hostLoop();
+  }
+
+  /* 화면 복귀 시 방장 진행 재개: 멈춰 있던 hostLoop·턴 타이머를 데드라인 기준으로 이어간다 */
+  function resumeHostClock() {
+    var st = O.engine;
+    if (!st || !O.isHost) return;
+    var now = Date.now();
+    if (st.phase === 'showdown' || st.phase === 'handover') {
+      if (O.handEndedHand !== st.handNo) hostWatchdog();
+      return;
+    }
+    if (st.toAct === null) {
+      // 올인 런아웃 등: hostLoop 를 다시 이어간다
+      O.stallKey = ''; O.stallAt = 0;
+      hostLoop();
+      return;
+    }
+    if (O.turnDeadline && O.turnTimerInfo) {
+      var info = O.turnTimerInfo;
+      if (info.seat !== st.toAct) {
+        // 좌석이 바뀌었으면 오래된 타이머는 버리고 다시 건다
+        clearTurnDeadline();
+        hostLoop();
+        return;
+      }
+      if (now >= O.turnDeadline) {
+        // 백그라운드에서 타이머가 멈춰 있었다 → 지금 즉시 처리
+        if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
+        O.turnTimerInfo = null;
+        fireTurnClock(info.seat, info.limit, info.armedAt);
+        return;
+      }
+      if (!O.turnTimer) {
+        // 데드라인은 아직 남음 → 남은 시간으로 다시 건다 (시간을 새로 주지 않는다)
+        scheduleTurnClock(info.seat, info.limit, info.armedAt, O.turnDeadline - now);
+      }
+      if (st.toAct === O.mySeat) renderHost();
+      return;
+    }
+    // 데드라인이 없으면 hostLoop 가 상태를 보고 다시 건다
+    if (st.toAct === O.mySeat) armTurnTimeout(true);
+    else hostLoop();
+  }
+
+  /* 하트비트: 내가 아직 접속 중임을 방에 알린다 (끊기면 60초 여유)
+   *  · 같은 하트비트를 아주 짧은 간격으로 중복 전송하지 않는다 (resync 직후 등)
+   *  · 방 문서 쓰기는 writeChain 으로 직렬화되어 게임 상태 쓰기와 동시에 겹치지 않는다 */
+  function pingPresence(force) {
+    if (!O.roomId || !O.uid || !O.backend) return Promise.resolve();
+    var now = Date.now();
+    if (!force) {
+      if (O.presenceInFlight) return Promise.resolve();
+      if (O.lastPresenceAt && (now - O.lastPresenceAt) < PRESENCE_MIN_GAP_MS) return Promise.resolve();
+    }
+    var rid = O.roomId, path = roomPath();
+    O.lastPresenceAt = now;
+    O.presenceInFlight = true;
     var patch = {};
-    patch['presence.' + O.uid] = Date.now();
-    if (O.isHost) patch.hostBeat = Date.now();
-    O.backend.update(roomPath(), patch).then(function () { netOk(); }).catch(function () {
+    patch['presence.' + O.uid] = now;
+    if (O.isHost) patch.hostBeat = now;
+    return enqueueWrite(function () {
+      if (O.roomId !== rid || !O.backend) return null;
+      return O.backend.update(path, patch).then(function () {
+        netOk();
+        O.lastRoomWriteAt = Date.now();
+        return true;
+      });
+    }).then(function (ok) {
+      O.presenceInFlight = false;
+      if (ok === true) return true;
       netRetry();
       scheduleResync();
+      return false;
+    }, function () {
+      O.presenceInFlight = false;
+      O.lastPresenceAt = 0;      // 실패했으면 다음 resync 때 다시 보낸다
+      netRetry();
+      scheduleResync();
+      return false;
     });
   }
   function startPresence() {
     stopPresence();
     if (!O.roomId || !O.uid) return;
+    O.lastPresenceAt = 0;
     pingPresence();
-    O.presenceTimer = setInterval(pingPresence, 8000);
+    O.presenceTimer = setInterval(function () { pingPresence(); }, 8000);
   }
   function stopPresence() {
     if (O.presenceTimer) { clearInterval(O.presenceTimer); O.presenceTimer = null; }
+    O.presenceInFlight = false; O.lastPresenceAt = 0;
   }
 
   /* ================= 워치독: 방장 위임 · 교착 복구 ================= */
@@ -1642,6 +1912,7 @@
 
   function clearTurnDeadline() {
     if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
+    O.turnTimerInfo = null;
     O.turnDeadline = null;
     if (O.engine) O.engine.turnDeadline = null;
   }
@@ -2523,12 +2794,11 @@
     initFirebase();
     // 연결이 끊겼다 돌아오면 화면을 최신 상태로 다시 맞춘다
     window.addEventListener('offline', function () { netRetry(); });
-    window.addEventListener('online', function () { O.resyncTries = 0; resync(); });
+    window.addEventListener('online', function () { handleResume('online'); });
+    window.addEventListener('pageshow', function () { handleResume('pageshow'); });
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) return;
-      if (!O.roomId) return;
-      if (O.isHost && O.engine) hostLoop();          // 백그라운드에서 멈춘 턴 재개
-      else resync();
+      if (document.visibilityState === 'hidden' || document.hidden) return;
+      handleResume('visibilitychange');
     });
     var q = /[?&]room=([A-Za-z0-9]{6})/.exec(location.search);
     if (q) O.pendingJoin = q[1].toUpperCase();
@@ -2549,7 +2819,8 @@
       findNearby: findNearby, hideNearby: hideNearby, nearbyList: nearbyList, nearbyRowsHtml: nearbyRowsHtml,
       nearbyRadiusKm: NEARBY_RADIUS_KM, requestPosition: requestPosition,
       qrSvg: inviteQrSvg, inviteUrl: function () { return location.origin + location.pathname + (O.room ? '?room=' + roomCode() : ''); },
-      resync: resync, netState: function () { return O.net; },
+      resync: resync, netState: function () { return O.net; }, resyncCount: function () { return O.resyncCount || 0; },
+      freshLobbyRooms: freshLobbyRooms, resetBusy: function () { O.busy = false; },
       saveProfile: saveProfile, queueChips: queueChips, flushChips: flushChips,
       queueBank: queueBank, flushBank: flushBank,
       chatMessages: chatMessages, sendChat: sendChat,
@@ -2558,6 +2829,9 @@
         turnLimitFor: turnLimitFor, armTurnTimeout: armTurnTimeout, TURN: TURN_LIMIT_MS, AWAY: AWAY_LIMIT_MS,
         watchdog: watchdogTick, maybeTakeover: maybeTakeover, hostCandidates: hostCandidates,
         HOST_STALE: HOST_STALE_MS, STALL: STALL_MS, nearbyKm: NEARBY_RADIUS_KM,
+        resumeHostClock: resumeHostClock, handleResume: handleResume, fireTurnClock: fireTurnClock,
+        FirestoreBackend: FirestoreBackend, retryTransient: retryTransient, TX_RETRY_BACKOFF: TX_RETRY_BACKOFF,
+        LOBBY_TTL_MS: LOBBY_TTL_MS,
         pending: function () { return O.pendingPayload; },
         sendAction: function () { sendAction(0); },
         // 테스트용: 좌석 동기화 경로를 직접 점검한다

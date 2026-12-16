@@ -2170,7 +2170,7 @@
     return base;
   }
 
-  /* 온라인 로비: 열린 방 (대기 중 + 진행 중 · 10분 넘게 신호가 없는 방은 숨김) */
+  /* 온라인 로비: 열린 방 (대기 중 + 진행 중 · 90초 넘게 신호가 없는 유령 방은 숨김) */
   function openRooms() {
     var O = onlineState();
     if (!O || !O.lobby || !O.lobby.length) return [];
@@ -2184,7 +2184,7 @@
       var last = Math.max(stampMs(r.updatedAt), stampMs(r.createdAt));
       var pres = r.presence || {};
       Object.keys(pres).forEach(function (k) { last = Math.max(last, stampMs(pres[k])); });
-      return (now - last) < 10 * 60 * 1000;
+      return last > 0 && (now - last) < 90 * 1000;
     }).sort(function (a, b) {
       // 대기 중인 방을 먼저, 그 다음 최근 활동순
       var aw = a.status === 'waiting' ? 0 : 1, bw = b.status === 'waiting' ? 0 : 1;
