@@ -110,6 +110,7 @@
       if (t) { tt.textContent = t; tt.hidden = false; tt.classList.remove('off'); }
       else { tt.textContent = ''; tt.hidden = true; }
     }
+    paintAdminEntry();
     var gm = $('homeGems'); if (gm) gm.textContent = '💎 ' + money(HM.gems());
     var gm2 = $('ccGems'); if (gm2) gm2.innerHTML = '💎 <b>' + money(HM.gems()) + '</b>';
     /* 🏷️ 플레이 성향 태그 (v7) */
@@ -411,7 +412,18 @@
       '<div class="sheet-head"><h2>📜 최근 10핸드</h2><span class="mh-gems" id="histSub">나의 성향 · 기록</span>',
       '<button class="icon-x" type="button" data-mclose="histModal" aria-label="닫기">✕</button></div>',
       '<div class="hist-body" id="histBody"></div>',
-      '</div></div>'
+      '</div></div>',
+      /* 🏷️ 칭호 상자 결과 (v7.3 · 이스터에그 전용 연출 포함) */
+      '<div class="modal meta-modal tbox-modal" id="tboxModal" hidden><div class="sheet tbox"><div class="tbox-body" id="tboxBody"></div></div></div>',
+      /* 🛠 관리자 콘솔 (v7.2) */
+      '<div class="modal meta-modal" id="adminModal" hidden><div class="sheet adm"><div class="sheet-head">',
+      '<h2>🛠 관리자 콘솔</h2><span class="mh-gems" id="admSub">관리자 전용</span>',
+      '<button class="icon-x" type="button" data-mclose="adminModal" aria-label="닫기">✕</button></div>',
+      '<div class="adm-body" id="admBody"></div></div></div>',
+      /* 관리자 공지 띠 */
+      '<div class="ad-noticebar" id="adNoticeBar" hidden><span class="anb-ic">📢</span>' +
+        '<span class="anb-tx" id="adNoticeTx"></span>' +
+        '<button type="button" class="anb-x" id="adNoticeX" aria-label="공지 닫기">✕</button></div>'
     ].join('');
     document.body.appendChild(host);
 
@@ -426,6 +438,7 @@
     bindFriend();
     bindSave();
     bindUser();
+    bindAdmin();
   }
 
   function openModal(id) {
@@ -631,6 +644,12 @@
     var list = HM.listOf(kind).filter(function (it) {
       if (!it || typeof it.id !== 'string') return false;
       if (it.attend) return HM.owns(kind, it.id);
+      if (it.admin && !(HM.adminActive && HM.adminActive())) return false;   /* 🛠 관리자 전용은 관리자에게만 */
+      if (it.egg) return false;                                              /* 🥚 이스터에그 칭호는 상점 미판매(상자 전용) */
+      /* 🖼️ 사진 이모티콘 — 해금 전에는 상점 목록에 아예 나오지 않는다 (보유한 것만 보인다) */
+      if (it.couponOnly && it.unlockPack && HM.packUnlocked && !HM.packUnlocked(it.unlockPack)) {
+        return HM.owns(kind, it.id);
+      }
       return true;
     });
     var order = { price: 0, gem: 1, gacha: 2, locked: 3, free: 4, lock: 4, own: 5, on: 6 };
@@ -682,7 +701,21 @@
       }).join('') + '</div>' +
       '<p class="cos-hint">무료 상자는 일반 <b>3시간</b> · 고급 <b>24시간</b> · 전설 <b>5일</b>마다 한 번씩 칩 없이 열 수 있어요. 무료로 열면 칩 환급은 없고 꾸미기·💎만 나옵니다.</p>' +
       '<div class="rowbtns narrow"><button class="btn primary" type="button" id="shopToBox">🎁 상자 뽑기 열기</button></div>' +
-    '</div>';
+      '</div>' +
+      /* 🏷️ 칭호 상자 3종 (v7.3) */
+      '<div class="cos-sec" id="shopSecTitleBox"><h3>🏷️ 칭호 상자 <span>일반 · 희귀 · 고급 — 칭호만 나오는 상자</span></h3>' +
+      '<div class="shop-boxlist">' + (CAT.TITLE_BOXES || []).map(function (b) {
+        return '<div class="shop-boxcard tbox-card ' + b.tone + '">' +
+          '<span class="sb-ic">' + b.ic + '</span>' +
+          '<b>' + esc(b.name) + '</b>' +
+          '<small>1회 ' + money(b.price) + '칩</small>' +
+          '<em class="tb-note">' + esc(b.note || '') + '</em>' +
+          '<span class="tb-odds">' + esc(b.table || '') + '</span>' +
+          '<button class="btn primary sm" type="button" data-tbox="' + b.id + '">🏷️ 열기</button>' +
+        '</div>';
+      }).join('') + '</div>' +
+      '<p class="cos-hint">칭호 상자에서는 <b>칭호만</b> 나옵니다. 이미 가진 칭호가 나오면 등급에 따라 💎로 환급되고, ' +
+      '<b>🥚 이스터에그 칭호</b>는 세 상자 모두에 낮은 확률로 들어 있어요. 업적 해금 칭호 8종은 상자에 들어가지 않습니다.</p></div>';
   }
 
   function paintShop() {
@@ -706,13 +739,17 @@
     else if (shopTab === 'box') content = shopBoxHtml();
     else if (shopTab === 'em') {
       var owned = HM.listOf('em').filter(function (e) { return HM.owns('em', e.id); });
-      var forSale = HM.listOf('em').filter(function (e) { return !HM.owns('em', e.id) && (e.gem || e.price || e.gacha); })
-        .sort(function (a, b) { return (a.couponOnly ? 1 : 0) - (b.couponOnly ? 1 : 0); });
+      var forSale = HM.listOf('em').filter(function (e) {
+        if (HM.owns('em', e.id)) return false;
+        /* 🖼️ 사진 이모티콘 — 해금 전에는 상점에 아예 보이지 않는다 (보유한 것만 보인다) */
+        if (e.couponOnly && e.unlockPack && !HM.packUnlocked(e.unlockPack)) return false;
+        return !!(e.gem || e.price || e.gacha);
+      }).sort(function (a, b) { return (a.couponOnly ? 1 : 0) - (b.couponOnly ? 1 : 0); });
       var picLocked = HM.listOf('em').some(function (e) { return e.couponOnly && !HM.owns('em', e.id) && !HM.packUnlocked(e.unlockPack); });
       content = '<div class="cos-sec"><h3>😀 이모티콘 <span>보유 ' + owned.length + '종 · 게임 중 😀 버튼</span></h3>' +
         '<div class="cos-grid">' + forSale.map(function (e) { return shopCell('em', e); }).join('') + '</div>' +
         (forSale.length ? '' : '<p class="cos-hint">살 수 있는 이모티콘을 모두 모았어요.</p>') +
-        (picLocked ? '<p class="cos-hint em-lock-hint">🔒 <b>사진 이모티콘 20종</b>은 🎟 <b>쿠폰함</b>에 상점 해금 쿠폰을 입력하면 열려요. (흰 글씨 9종 1,500,000칩 · 노란 글씨 11종 2,500,000칩)</p>' : '') +
+        (picLocked ? '<p class="cos-hint em-lock-hint">🔒 <b>사진 이모티콘 20종</b>은 아직 상점에 없어요 — 🎟 <b>쿠폰함</b>에 상점 해금 쿠폰을 입력하면 20종이 열립니다. (흰 글씨 9종 1,500,000칩 · 노란 글씨 11종 2,500,000칩)</p>' : '') +
         '<p class="cos-hint">이모티콘은 장착하지 않고, 게임 중 테이블 아래 <b>😀</b> 버튼에서 골라 보냅니다. 상자 한정 이모티콘은 되팔 수 없어요.</p></div>';
     } else {
       var items = shopKindList(shopTab);
@@ -898,7 +935,7 @@
         if (HM.owns(ikind, id)) {
           if (ikind === 'ti' && it.id === '') { HM.equip(ikind, ''); paintCos(); return; }
           var eq = HM.decor()[ikind] === id;
-          var rel = HM.equip(ikind, eq && ikind !== 'av' ? { av: 'a0', fr: 'f0', ti: '', bd: 'b0' }[ikind] : id);
+          var rel = HM.equip(ikind, eq && ikind !== 'av' ? HM.baseOf(ikind) : id);
           if (rel.err) toast(rel.err);
           paintCos(); paintPreview();
           return;
@@ -1117,6 +1154,15 @@
         var g = $('boxGems'); if (g) g.textContent = '💎 ' + money(HM.gems());
         return;
       }
+      var tb = t.closest('[data-tbox]');
+      if (tb) {
+        var tres = HM.openTitleBox(tb.dataset.tbox);
+        if (tres.err) { toast(tres.err); HM.sfx('error'); return; }
+        revealTitleBox(tres);
+        paintShop(); paintAssets(); paintRank(); paintPreview();
+        var tg = $('shopGems'); if (tg) tg.textContent = '💎 ' + money(HM.gems());
+        return;
+      }
       var fb = t.closest('[data-freebox]');
       if (fb) {
         var rf = HM.openFreeBox(fb.dataset.freebox);
@@ -1127,6 +1173,62 @@
       }
     });
   }
+  /* 🏷️ 칭호 상자 결과 — 일반은 담백하게, 이스터에그는 전용 연출로 */
+  function tboxTierName(t) {
+    return ({ free: '기본 칭호', low: '10만칩 칭호', mid: '35만칩 칭호', high: '100만칩 칭호', egg: '이스터에그 칭호' })[t] || '칭호';
+  }
+  function revealTitleBox(res) {
+    buildModals();
+    var m = $('tboxModal'), body = $('tboxBody');
+    if (!m || !body) return;
+    var it = res.item || {};
+    var egg = !!it.egg;
+    m.className = 'modal meta-modal tbox-modal' + (egg ? ' egg' : '');
+    var sparks = egg
+      ? '<div class="egg-rays" aria-hidden="true"></div><div class="egg-stars" aria-hidden="true"></div>' +
+        '<span class="egg-spark s1" aria-hidden="true">✦</span><span class="egg-spark s2" aria-hidden="true">✧</span>' +
+        '<span class="egg-spark s3" aria-hidden="true">✦</span><span class="egg-spark s4" aria-hidden="true">✧</span>' +
+        '<span class="egg-spark s5" aria-hidden="true">✦</span>'
+      : '';
+    body.innerHTML = sparks +
+      '<p class="tb-cap">' + (egg ? '🥚 이스터에그 칭호 발견!' : res.box.name + ' 개봉') + '</p>' +
+      '<div class="tb-plate' + (egg ? ' egg' : ' t-' + (it.tier || '')) + '">' +
+        '<span class="tb-ic">' + (egg ? '🥚' : '🏷️') + '</span>' +
+        '<b class="tb-name">' + esc(it.name || '') + '</b>' +
+        '<span class="tb-tier">' + (egg ? '이스터에그 · 상자 전용' : tboxTierName(it.tier)) + '</span>' +
+        (it.note ? '<span class="tb-sub">' + esc(it.note) + '</span>' : '') +
+      '</div>' +
+      (it.dup
+        ? '<p class="tb-note2">이미 가진 칭호예요 — 💎 <b>' + money(it.refund) + '</b> 로 환급했습니다.</p>'
+        : '<p class="tb-note2">새 칭호를 얻었어요! 바로 장착할 수 있습니다.</p>') +
+      '<div class="rowbtns narrow">' +
+        (it.dup ? '' : '<button class="btn primary" type="button" data-tb-equip="' + esc(it.id || '') + '">장착하기</button>') +
+        '<button class="btn ghost" type="button" data-tb-close="1">확인</button>' +
+      '</div>';
+    openModal('tboxModal');
+    if (egg) {
+      HM.sfx('rare');
+      setTimeout(function () { HM.sfx('gem'); }, 380);
+      setTimeout(function () { HM.sfx('rare'); }, 760);
+    }
+  }
+  HM.revealTitleBox = revealTitleBox;      // 테스트·관리자 도구에서 같은 연출을 열 수 있게
+
+  /* 결과 창 버튼 */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target : null;
+    if (!t) return;
+    var eq = t.closest('[data-tb-equip]');
+    if (eq) {
+      var id = eq.dataset.tbEquip || '';
+      var r = HM.equip('ti', id);
+      if (r && r.err) toast(r.err); else { toast('🏷️ 칭호를 장착했어요'); paintHome(); paintPreview(); }
+      closeModal('tboxModal');
+      return;
+    }
+    if (t.closest('[data-tb-close]')) { closeModal('tboxModal'); }
+  });
+
   function showBox(boxId) {
     buildModals();
     boxProbOpen = false;
@@ -1794,6 +1896,18 @@
     if (found) return Math.max(0, Math.round(Number(found.st) || 0));
     return Math.max(0, Math.round(Number(seat.streak) || 0));
   }
+  /* 좌석 주인이 관리자인가 — 내 자리는 내 권한, 남의 자리는 공개 순위표(uid/닉네임)에서 찾는다 */
+  function adminOfSeat(seat) {
+    if (!seat) return false;
+    var rows = (HM.lb && HM.lb.rows) || [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (!r) continue;
+      if (seat.uid && (r.uid || r.id) === seat.uid) return !!r.admin;
+      if (seat.name && r.name === seat.name) return !!r.admin;
+    }
+    return false;
+  }
   /* 좌석의 성향 태그 — 공개 순위표(uid/닉네임)에서 찾는다 */
   function seatTagOf(seat) {
     var rows = (HM.lb && HM.lb.rows) || [];
@@ -1828,6 +1942,12 @@
         tEl.textContent = tg.ic + tg.name;
         tEl.title = tg.name + ' — ' + tg.note;
       } else if (tEl) tEl.remove();
+    }
+    if (nm) {
+      var adB = nm.querySelector('.ad-badge.seat');
+      var adOn = isMe ? isAdmin() : adminOfSeat(seat);
+      if (adOn) { if (!adB) { adB = document.createElement('i'); adB.className = 'ad-badge seat'; adB.textContent = '관리자'; nm.appendChild(adB); } }
+      else if (adB) adB.remove();
     }
     var d = isMe ? HM.decor() : decorOfSeat(seat);
     if (!d) {
@@ -2328,7 +2448,12 @@
     toast('🎉 이벤트 달성: ' + ev.name + ' — 보상 받으러 이벤트 버튼');
     HM.sfx('gem');
   };  HM.onSound = function () { paintTop(); };
-  HM.onEquip = function () { applyTheme(); paintTop(); if (App()) App().render && App().render(); };
+  HM.onEquip = function () {
+    applyTheme(); paintTop();
+    if (App()) App().render && App().render();
+    /* 온라인 방에 앉아 있으면 내 좌석 꾸미기를 상대 화면에도 바로 알린다 */
+    try { if (window.Online && typeof window.Online.publishDecor === 'function') window.Online.publishDecor(); } catch (e) { /* ignore */ }
+  };
   HM.onChange = function () {
     paintTop(); paintAssets(); paintRank(); paintDeal(); renderFreeBoxBadges(); renderAttDot();
     if (HM.renderEvDot) HM.renderEvDot();
@@ -2423,6 +2548,300 @@
       copyText(HM.LB_RULES || '', '규칙 블록을 복사했어요 · Firebase 콘솔 규칙의 기존 블록 안에 붙여 넣고 게시해 주세요');
     });
   }
+
+  /* =========================================================
+     🛠 관리자 콘솔 (v7.2)
+     · 쿠폰으로 관리자 권한을 받은 계정에만 열린다 (meta.isAdmin)
+     · 재화·전체 해금·진행 초기화는 내 계정에, 공지·뿌리기·개인 지령은
+       내 공개 순위표 문서(ad)를 통해 다른 화면에도 전달된다
+     ========================================================= */
+  function isAdmin() { return !!(HM.adminActive && HM.adminActive()); }
+
+  function paintAdminEntry() {
+    var tools = document.querySelector('.home-tools');
+    var btn = $('homeAdmin');
+    if (isAdmin()) {
+      if (!btn && tools) {
+        btn = document.createElement('button');
+        btn.className = 'pill adm-pill';
+        btn.id = 'homeAdmin';
+        btn.type = 'button';
+        btn.title = '관리자 콘솔';
+        btn.textContent = '🛠 관리자';
+        btn.addEventListener('click', function () { openAdmin(); });
+        tools.insertBefore(btn, tools.firstChild);
+      }
+      var idBox = document.querySelector('#homeNick .hp-id');
+      if (idBox && !idBox.querySelector('.ad-badge')) {
+        var bd = document.createElement('span');
+        bd.className = 'ad-badge hp';
+        bd.textContent = '관리자';
+        idBox.appendChild(bd);
+      }
+    } else {
+      if (btn) btn.remove();
+      var old = document.querySelector('#homeNick .hp-id .ad-badge');
+      if (old) old.remove();
+    }
+  }
+
+  function admCard(title, sub, inner) {
+    return '<section class="adm-card"><h3>' + title + (sub ? ' <small>' + sub + '</small>' : '') + '</h3>' + inner + '</section>';
+  }
+
+  function renderAdmin() {
+    var body = $('admBody');
+    if (!body) return;
+    var sub = $('admSub');
+    if (sub) sub.textContent = 'v7.2 · ' + (HM.wallet ? money(HM.wallet()) : 0) + '칩 · 💎' + money(HM.gems ? HM.gems() : 0);
+    var rows = (HM.lbRows ? HM.lbRows().rows : []) || [];
+    var users = rows.map(function (r) { return r.name; }).filter(Boolean);
+    var lobby = (window.Online && window.Online.O && window.Online.O.lobby) || [];
+    var opts = users.length
+      ? users.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('')
+      : '<option value="">(순위표에 올라온 유저 없음)</option>';
+
+    body.innerHTML =
+      '<p class="adm-lead">관리자 권한이 켜져 있습니다. 여기서 바꾼 내 계정 값은 이 기기·계정에 바로 적용되고, ' +
+      '<b>공지·전체 뿌리기·개인 지령</b>은 공개 순위표의 내 기록(<b>ad</b>)을 통해 다른 접속 화면에도 전달됩니다.</p>' +
+
+      admCard('💰 재화', '지급 · 차감 · 설정',
+        '<div class="adm-row"><input id="admChipAmt" class="adm-in" type="number" min="0" step="1000" placeholder="칩">' +
+        '<button class="btn primary sm" type="button" data-adm="chips" data-mode="plus">지급</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="chips" data-mode="minus">차감</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="chips" data-mode="set">설정</button></div>' +
+        '<div class="adm-row"><input id="admGemAmt" class="adm-in" type="number" min="0" step="10" placeholder="💎 보석">' +
+        '<button class="btn primary sm" type="button" data-adm="gems" data-mode="plus">지급</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="gems" data-mode="minus">차감</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="gems" data-mode="set">설정</button></div>' +
+        '<p class="adm-now">지갑 <b>' + money(HM.wallet()) + '</b> · 통장 <b>' + money(HM.bank()) + '</b> · 보석 <b>💎 ' + money(HM.gems()) + '</b></p>') +
+
+      admCard('🎁 전체 해금', '상점 전 품목',
+        '<div class="adm-row"><button class="btn primary sm" type="button" data-adm="unlockAll">모든 꾸미기 · 칭호 · 사진 이모티콘 해금</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="resetCos">꾸미기 초기화</button></div>' +
+        '<p class="adm-now">아바타·테두리·칭호·배경·사진 이모티콘 20종까지 한 번에 열립니다. 초기화는 재화·전적은 건드리지 않습니다.</p>') +
+
+      admCard('📅 진행 초기화', '출석 · 상자 · 특가 · 퀴즈 · 이벤트 · 업적',
+        '<div class="adm-row"><button class="btn ghost sm" type="button" data-adm="resetProg">진행·업적 초기화</button></div>' +
+        '<p class="adm-now">7일 출석 · 무료 상자 쿨타임 · 오늘의 특가 · 럭키 카드 · 족보 퀴즈 · 라운지 이벤트 · 최근 10핸드 · 업적 기록을 처음 상태로 되돌립니다.</p>') +
+
+      admCard('📢 공지', '모든 화면 위 띠',
+        '<div class="adm-row"><input id="admNoticeIn" class="adm-in grow" maxlength="120" placeholder="예: 오늘 21시 점검 · 잠시 후 다시 열립니다">' +
+        '<button class="btn primary sm" type="button" data-adm="notice">공지 띄우기</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="noticeOff">내리기</button></div>' +
+        '<p class="adm-now">공지는 내 공개 순위표 기록을 통해 다른 화면에도 표시됩니다.</p>') +
+
+      admCard('🎁 전체 뿌리기', '접속 여부와 무관하게 1회',
+        '<div class="adm-row"><input id="admGiftTitle" class="adm-in grow" maxlength="40" placeholder="제목 (예: 주말 보너스!)"></div>' +
+        '<div class="adm-row"><input id="admGiftChips" class="adm-in" type="number" min="0" step="10000" placeholder="칩">' +
+        '<input id="admGiftGems" class="adm-in" type="number" min="0" step="10" placeholder="💎 보석">' +
+        '<button class="btn primary sm" type="button" data-adm="gift">뿌리기</button></div>' +
+        '<p class="adm-now">받는 사람은 다음에 순위표를 읽을 때 한 번만 받습니다(중복 지급 없음).</p>') +
+
+      admCard('👥 유저 관리', '개인 지령',
+        '<div class="adm-row"><select id="admUserSel" class="adm-in grow">' + opts + '</select>' +
+        '<button class="btn ghost sm" type="button" data-adm="userRefresh">목록 새로고침</button></div>' +
+        '<div class="adm-row"><input id="admUserChips" class="adm-in" type="number" step="1000" placeholder="칩">' +
+        '<button class="btn primary sm" type="button" data-adm="uChips" data-mode="plus">칩 지급</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="uChips" data-mode="minus">칩 차감</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="uChips" data-mode="set">칩 설정</button></div>' +
+        '<div class="adm-row"><input id="admUserGems" class="adm-in" type="number" step="10" placeholder="💎">' +
+        '<button class="btn primary sm" type="button" data-adm="uGems" data-mode="plus">보석 지급</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="uGems" data-mode="minus">보석 차감</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="uGems" data-mode="set">보석 설정</button></div>' +
+        '<div class="adm-row"><select id="admUserKind" class="adm-in">' +
+        '<option value="em">이모티콘</option><option value="av">아바타</option>' +
+        '<option value="fr">테두리</option><option value="ti">칭호</option><option value="bd">배경</option></select>' +
+        '<select id="admUserItem" class="adm-in grow"></select>' +
+        '<button class="btn primary sm" type="button" data-adm="uItem">꾸미기 지급</button></div>' +
+        '<div class="adm-row"><input id="admRenameTo" class="adm-in grow" maxlength="12" placeholder="새 닉네임">' +
+        '<button class="btn ghost sm" type="button" data-adm="uRename">닉네임 변경</button></div>' +
+        '<div class="adm-row"><input id="admSuspReason" class="adm-in grow" maxlength="60" placeholder="정지 사유(선택)">' +
+        '<button class="btn danger sm" type="button" data-adm="uSuspend" data-on="1">정지</button>' +
+        '<button class="btn primary sm" type="button" data-adm="uSuspend" data-on="0">해제</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="uLogout">강제 로그아웃</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="uLb">순위표 숨김/해제</button></div>' +
+        '<p class="adm-now">지령은 그 사람이 다음에 접속해 순위표를 읽을 때 한 번 적용됩니다. 순위표에 올라온 유저만 고를 수 있어요.</p>') +
+
+      admCard('🚪 열린 방', '강제 종료',
+        '<ul class="adm-list" id="admRooms">' + (lobby.length
+          ? lobby.map(function (r) {
+            var code = r.code || r.id || '';
+            return '<li><b>' + esc(r.name || '방') + '</b> <span class="adm-dim">' + esc(code) + ' · ' +
+              esc(r.status || '') + ' · ' + (r.seats ? (Array.isArray(r.seats) ? r.seats.length : r.seats) : 0) + '명</span>' +
+              '<button class="btn danger sm" type="button" data-adm="roomClose" data-code="' + esc(code) + '">닫기</button></li>';
+          }).join('')
+          : '<li class="adm-dim">표시할 방이 없습니다 — 아래 새로고침을 눌러 로비를 다시 읽어 보세요.</li>') + '</ul>' +
+        '<div class="adm-row"><button class="btn ghost sm" type="button" data-adm="roomRefresh">방 목록 새로고침</button></div>') +
+
+      admCard('🛠 모드', '관리자 해제',
+        '<div class="adm-row"><button class="btn danger sm" type="button" data-adm="adminOff">관리자 모드 해제</button></div>' +
+        '<p class="adm-now">해제하면 관리자 전용 꾸미기와 관리자 배지가 함께 내려갑니다. 다시 켜려면 관리자 쿠폰을 입력하세요.</p>');
+
+    paintAdminItemOptions();
+    var sel = $('admUserKind');
+    if (sel) sel.addEventListener('change', paintAdminItemOptions);
+  }
+
+  function paintAdminItemOptions() {
+    var kind = ($('admUserKind') || {}).value || 'em';
+    var box = $('admUserItem');
+    if (!box) return;
+    var list = HM.listOf(kind).filter(function (x) { return x && typeof x.id === 'string' && x.id !== ''; });
+    box.innerHTML = list.map(function (x) {
+      return '<option value="' + esc(x.id) + '">' + esc(x.name || x.id) + '</option>';
+    }).join('');
+  }
+
+  function openAdmin() {
+    if (!isAdmin()) { toast('관리자 전용 기능이에요'); return; }
+    buildModals();
+    renderAdmin();
+    openModal('adminModal');
+  }
+  HM.openAdmin = openAdmin;
+
+  function bindAdmin() {
+    var body = $('admBody');
+    if (body) {
+      body.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-adm]');
+        if (!b) return;
+        var act = b.dataset.adm;
+        var num = function (id) { var el = $(id); return el ? Math.max(0, Math.floor(Number(String(el.value || '0').replace(/[^0-9]/g, '')) || 0)) : 0; };
+        var sel = function (id) { var el = $(id); return el ? el.value : ''; };
+        if (act === 'chips') {
+          var r = HM.adminChips(num('admChipAmt'), b.dataset.mode);
+          toast(r.err || ('칩 ' + (r.delta >= 0 ? '+' : '') + money(r.delta) + ' → 지갑 ' + money(r.chips)), !!r.err);
+        } else if (act === 'gems') {
+          var g = HM.adminGems(num('admGemAmt'), b.dataset.mode);
+          toast(g.err || ('보석 ' + (g.delta >= 0 ? '+' : '') + money(g.delta) + ' → 💎 ' + money(g.gems)), !!g.err);
+        } else if (act === 'unlockAll') {
+          var u = HM.adminUnlockAll();
+          toast('🎁 전체 해금 — ' + u.added + '종 추가 (보유 ' + u.owned + '종)');
+        } else if (act === 'resetCos') {
+          HM.adminResetCosmetics(); toast('꾸미기를 처음 상태로 되돌렸어요'); paintTop(); paintHome();
+        } else if (act === 'resetProg') {
+          HM.adminResetProgress(); toast('출석·상자·특가·퀴즈·이벤트·업적을 초기화했어요'); paintHome();
+        } else if (act === 'notice') {
+          var n = HM.adminPostNotice(sel('admNoticeIn'));
+          if (n.err) toast(n.err, true);
+          else { toast('📢 공지를 띄웠어요'); showAdNotice(n.text, '나'); }
+        } else if (act === 'noticeOff') {
+          HM.adminClearNotice(); hideAdNotice(); toast('공지를 내렸어요');
+        } else if (act === 'gift') {
+          var gi = HM.adminGift({
+            title: sel('admGiftTitle'), chips: num('admGiftChips'), gems: num('admGiftGems'), kind: '', id: ''
+          });
+          if (gi.err) toast(gi.err, true);
+          else toast('🎁 전체 뿌리기 완료 — 받는 사람은 다음 접속 때 1회 받습니다');
+        } else if (act === 'uChips' || act === 'uGems') {
+          var to = sel('admUserSel'); if (!to) { toast('대상 닉네임을 골라 주세요', true); return; }
+          var amt = num(act === 'uChips' ? 'admUserChips' : 'admUserGems');
+          var v = b.dataset.mode === 'minus' ? -amt : amt;
+          var rr = HM.adminCommand(to, act === 'uChips' ? 'chips' : 'gems', v, { set: b.dataset.mode === 'set' ? 1 : 0 });
+          toast(rr.err || ('지령 전송 — ' + to + ' · ' + (act === 'uChips' ? '칩' : '보석') + ' ' + money(v)), !!rr.err);
+        } else if (act === 'uItem') {
+          var to2 = sel('admUserSel'); if (!to2) { toast('대상 닉네임을 골라 주세요', true); return; }
+          var rr2 = HM.adminCommand(to2, 'item', 0, { kind: sel('admUserKind'), item: sel('admUserItem') });
+          toast(rr2.err || ('꾸미기 지급 지령 — ' + to2), !!rr2.err);
+        } else if (act === 'uRename') {
+          var to3 = sel('admUserSel'); var nn = sel('admRenameTo');
+          if (!to3 || !nn) { toast('대상과 새 닉네임을 입력해 주세요', true); return; }
+          var rr3 = HM.adminCommand(to3, 'rename', nn);
+          toast(rr3.err || ('닉네임 변경 지령 — ' + to3 + ' → ' + nn), !!rr3.err);
+        } else if (act === 'uSuspend') {
+          var to4 = sel('admUserSel'); if (!to4) { toast('대상 닉네임을 골라 주세요', true); return; }
+          var on = b.dataset.on === '1';
+          var rr4 = HM.adminCommand(to4, 'suspend', on ? 1 : 0, { reason: sel('admSuspReason') });
+          toast(rr4.err || ((on ? '정지' : '정지 해제') + ' 지령 — ' + to4), !!rr4.err);
+        } else if (act === 'uLogout') {
+          var to5 = sel('admUserSel'); if (!to5) { toast('대상 닉네임을 골라 주세요', true); return; }
+          var rr5 = HM.adminCommand(to5, 'logout', 1);
+          toast(rr5.err || ('강제 로그아웃 지령 — ' + to5), !!rr5.err);
+        } else if (act === 'uLb') {
+          var to6 = sel('admUserSel'); if (!to6) { toast('대상 닉네임을 골라 주세요', true); return; }
+          var rr6 = HM.adminCommand(to6, 'lb', 0);
+          toast(rr6.err || ('순위표 숨김/해제 지령 — ' + to6), !!rr6.err);
+        } else if (act === 'roomRefresh') {
+          if (window.Online && window.Online.refreshLobby) window.Online.refreshLobby();
+          setTimeout(renderAdmin, 900);
+          toast('방 목록을 새로 읽는 중이에요');
+        } else if (act === 'roomClose') {
+          var code = b.dataset.code || '';
+          HM.adminCloseRoom(code).then(function (r) {
+            if (r && r.err) toast(r.err, true);
+            else toast('방을 닫았어요 — ' + code);
+          });
+        } else if (act === 'adminOff') {
+          HM.setAdmin(false);
+          closeModal('adminModal');
+          toast('관리자 모드를 해제했어요');
+        }
+        if (act !== 'roomClose') renderAdmin();
+      });
+    }
+    var bar = $('adNoticeBar');
+    if (bar) {
+      var x = $('adNoticeX');
+      if (x) x.addEventListener('click', function () { bar.hidden = true; });
+    }
+  }
+
+  /* 관리자 공지 띠 (모든 화면 위) */
+  function showAdNotice(text, by) {
+    var bar = $('adNoticeBar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'ad-noticebar';
+      bar.id = 'adNoticeBar';
+      bar.innerHTML = '<span class="anb-ic">📢</span><span class="anb-tx" id="adNoticeTx"></span>' +
+        '<button type="button" class="anb-x" id="adNoticeX" aria-label="공지 닫기">✕</button>';
+      document.body.appendChild(bar);
+      bar.querySelector('#adNoticeX').addEventListener('click', function () { bar.hidden = true; });
+    }
+    var tx = $('adNoticeTx');
+    if (tx) tx.textContent = (by && by !== '나' ? '[' + by + '] ' : '') + String(text || '');
+    bar.hidden = false;
+  }
+  function hideAdNotice() { var bar = $('adNoticeBar'); if (bar) bar.hidden = true; }
+
+  /* 다른 화면(관리자 문서)에서 온 공지·뿌리기·지령 */
+  HM.onAdminNotice = function (info) {
+    showAdNotice(info.text, info.by);
+    toast('📢 관리자 공지 — ' + String(info.text || '').slice(0, 60));
+    HM.sfx('open');
+  };
+  HM.onAdminGift = function (g) {
+    var parts = [];
+    if (g.chips) parts.push(money(g.chips) + '칩');
+    if (g.gems) parts.push('💎' + money(g.gems));
+    if (g.kind && g.item) {
+      var it = HM.itemOf(g.kind, g.item);
+      parts.push((it && (it.name || it.e)) || g.item);
+    }
+    toast('🎁 관리자 선물' + (g.title ? ' 「' + g.title + '」' : '') + ' — ' + parts.join(' · '));
+    HM.sfx('gem');
+  };
+  HM.onAdminCmd = function (c) {
+    var map = { chips: '칩', gems: '보석', item: '꾸미기', rename: '닉네임', suspend: '정지', logout: '로그아웃', lb: '순위표' };
+    if (c.t === 'suspend') {
+      toast(c.v ? ('⛔ 관리자가 계정을 정지했습니다' + (c.reason ? ' — ' + c.reason : '')) : '계정 정지가 해제되었어요', !!c.v);
+    } else if (c.t === 'rename') {
+      toast('관리자가 닉네임을 바꿨어요 — ' + c.v);
+      if (window.Online && window.Online.saveProfile) window.Online.saveProfile({ nickname: String(c.v || '') });
+    } else if (c.t === 'logout') {
+      toast('관리자가 로그아웃시켰어요', true);
+    } else {
+      toast('🛠 관리자 지령 — ' + (map[c.t] || c.t) + (c.v != null ? ' ' + money(c.v) : ''));
+    }
+    paintTop(); paintHome();
+  };
+
+  /* 정지 상태면 게임 시작을 막는다 (관리자 지령으로만) */
+  HM.isSuspended = function () {
+    try { return !!(HM.get && HM.get().susp && HM.get().susp.on); } catch (e) { return false; }
+  };
 
   /* 홈에 필요한 골격(모드 카드 등)을 HTML 에서 못 찾았을 때를 대비한 안전장치 */
   function ensureDom() {

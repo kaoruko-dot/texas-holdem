@@ -1,6 +1,6 @@
 /* ==========================================================================
    update.js — 텍사스 홀덤 · 새 버전 알림 + 화면 안 「🔄 업데이트」 + 📋 패치 노트
-   v7.0.0 (2026-12-16) · 섯다 v2.15.0 의 '새 버전 자동 감지 · 업데이트 버튼 · 패치 노트'를 홀덤에 맞게
+   v7.3.0 (2026-12-16) · 관리자 콘솔 · 칭호 상자 · 상단 업데이트 띠 · 빌드 20261216l
 
    · 50초마다 + 탭 복귀(visibilitychange · focus · online) 시 version.json 을 캐시 없이 확인한다.
    · 지금 화면의 빌드와 서버 빌드가 다르면 위쪽에 "새 버전이 나왔어요" 띠를 띄운다.
@@ -14,7 +14,7 @@
 
   var metaV = document.querySelector('meta[name="app-version"]');
   var metaB = document.querySelector('meta[name="app-build"]');
-  var APP_VERSION = ((metaV && metaV.content) || '7.0.0').trim();
+  var APP_VERSION = ((metaV && metaV.content) || '7.3.0').trim();
   var APP_BUILD = ((metaB && metaB.content) || window.HOLDEM_BUILD || '').trim();
 
   var VERSION_URL = 'version.json';
@@ -25,7 +25,30 @@
   /* ---------------- 패치 노트 (최신이 위) ---------------- */
   var NOTES = [
     {
-      v: '7.0.0', date: '2026-12-16', latest: true,
+      v: '7.3.0', date: '2026-12-16', latest: true,
+      items: [
+        '🏷️ 새 칭호 22종 — 🏅 업적 해금 8종 · 🛒 상점 판매 8종(10만~100만칩) · 🥚 상자 전용 이스터에그 6종',
+        '🏅 업적 칭호: 리버의 지배자 · 올인의 신(올인 쇼다운 10회 이상 승률 80%) · 블러프 마스터 · 포커페이스 · 넛츠 헌터 · 칩 리더 · 로열 플러시 · 폴드의 미학(30핸드 이상 · 프리플랍/플랍 폴드율 55% 이상)',
+        '🏷️ 칭호 상자 3종 — 일반(60,000칩) · 희귀(220,000칩) · 고급(550,000칩), 상자마다 확률표 표시 · 중복은 💎 환급',
+        '🥚 이스터에그 칭호(오늘도 기부천사·손이 운다·쫄보의 정석·콜만 하는 사람·이번 판은 진짜다·패는 좋았다)는 상점에 없고 상자에서만 낮은 확률로 나오며, 당첨되면 전용 빛·광선 연출이 뜹니다',
+        '🔘 화면 구석 📋 버전·패치 노트 버튼과 빌드 표시를 크게 키웠습니다 — 40px 터치 영역(휴대폰에서도 누르기 쉽게)',
+        '🃏 카드 스킨 기능은 넣지 않았습니다 (요청으로 제외)'
+      ]
+    },
+    {
+      v: '7.2.0', date: '2026-12-16',
+      items: [
+        '🛠 관리자 권한 쿠폰 — 쿠폰함에 관리자 코드를 넣으면 그 계정에 관리자 권한이 붙습니다(계정에 저장 · 새로고침·재접속에도 유지)',
+        '🛠 관리자 콘솔 — 홈 위 「🛠 관리자」 버튼: 칩·보석 지급/차감/설정 · 모든 꾸미기·칭호·사진 이모티콘 전체 해금 · 진행 초기화 · 꾸미기 초기화',
+        '📢 공지 띠 · 🎁 전체 뿌리기 · 👥 유저 지령(칩·보석·꾸미기·닉네임·정지·강제 로그아웃·순위표 숨김) — 공개 순위표 기록을 통해 다른 화면에도 전달됩니다',
+        '🚪 열린 방 관리 — 진행 중인 방을 관리자가 닫을 수 있습니다',
+        '👑 관리자 전용 꾸미기 — 🛡️ 운영자 · 👑 GM 아바타, 관리자 테두리, 「관리자」·「총괄 운영자」 칭호와 닉네임 옆 「관리자」 배지',
+        '🔄 새 버전 알림 — 새 빌드가 올라오면 화면 맨 위에 「업데이트」 띠가 뜨고, 버튼 한 번으로 캐시를 비켜 새 버전으로 바뀝니다',
+        '🖼️ 사진 이모티콘 20종은 해금 전에는 상점 목록에 아예 보이지 않습니다(쿠폰 입력 후 20종 표시)'
+      ]
+    },
+    {
+      v: '7.0.0', date: '2026-12-16',
       items: [
         '🎉 라운지 이벤트 — 매일 한국 시간으로 정해지는 3장의 홀덤 이벤트(오늘의 족보·리버 대역전·블러프의 순간·빅 팟 사냥·연승 피버·올인 더블업·포켓 페어·숏스택의 기적 …)',
         '🌙 미드나잇 라운지 — 매일 21:00~24:00 에만 열리는 시간대 이벤트 (2승 → 60,000칩 + 💎30)',
@@ -84,7 +107,15 @@
       '.updbar .ub-x{flex:0 0 auto;width:26px;height:26px;border-radius:50%;border:1px solid rgba(255,255,255,.16);',
       'background:rgba(255,255,255,.06);color:#cfe1d6;font-size:12px}',
       '@keyframes updIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}',
-      '.ver-pill b{font-weight:800;color:#f3d79b}',
+      /* v7.3 — 🔘 버전·패치 노트 버튼 확대 (섯다 v2.18.0 처럼 40px 터치 · 글자·아이콘 확대) */
+      '.ver-pill{min-height:40px; height:40px; padding:0 16px; font-size:13.5px; gap:7px; cursor:pointer;',
+      'border-color:rgba(239,203,131,.38); background:rgba(239,203,131,.10); color:#f4e4c0; transition:background .15s, border-color .15s, transform .1s}',
+      '.ver-pill:hover,.ver-pill:focus-visible{background:rgba(239,203,131,.2); border-color:rgba(239,203,131,.6); color:#fff6e2}',
+      '.ver-pill:active{transform:translateY(1px)}',
+      '.ver-pill b{font-weight:900;color:#ffe9b8;font-size:13.5px}',
+      '#buildChip.build-chip{display:inline-block; margin-left:8px; font-size:11.5px; font-weight:800; color:#cfe0d5;',
+      'padding:6px 10px; border-radius:999px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.06); cursor:pointer}',
+      '@media (max-width:420px){ .ver-pill{min-height:40px; height:40px; padding:0 13px; font-size:12.5px} .ver-pill b{font-size:12.5px} }',
       '.ev-dot{font-style:normal;min-width:14px;height:14px;padding:0 4px;border-radius:999px;display:inline-grid;place-items:center;',
       'font-size:9px;font-weight:900;color:#20160a;background:linear-gradient(180deg,#f7dfa4,#e2b45f);margin-left:3px}',
       '.ev-dot[hidden]{display:none}',
@@ -103,14 +134,16 @@
   }
 
   /* ---------------- 새 버전 띠 ---------------- */
-  var barEl = null;
+  var barEl = null, pendingBuild = '', pendingVer = '', pendingNote = '';
   function ensureBar() {
     if (barEl && document.body.contains(barEl)) return barEl;
     barEl = document.createElement('div');
     barEl.className = 'updbar';
     barEl.id = 'updBar';
     barEl.hidden = true;
-    barEl.innerHTML = '<span class="ub-ic">✨</span><span class="ub-txt"><b>새 버전이 나왔어요</b>' +
+    barEl.setAttribute('role', 'status');
+    barEl.setAttribute('aria-live', 'polite');
+    barEl.innerHTML = '<span class="ub-ic" aria-hidden="true">✨</span><span class="ub-txt"><b id="updBarTitle">새 버전이 나왔어요</b>' +
       '<small id="updBarSub">지금 화면은 구버전 — 눌러서 바로 바꿀 수 있어요</small></span>' +
       '<button class="ub-go" type="button" id="updGo">🔄 업데이트</button>' +
       '<button class="ub-x" type="button" id="updX" aria-label="닫기">✕</button>';
@@ -122,13 +155,29 @@
     });
     return barEl;
   }
-  var pendingBuild = '';
-  function showBar(build) {
+  /* 새 버전/새 빌드 → 화면 맨 위 띠. 문구는 섯다와 같은 결로(버전이 올라갔으면 v표기) */
+  function showBar(info) {
+    var build = (info && info.build) || '';
+    if (!build) return;
     pendingBuild = build;
+    pendingVer = (info && info.version) || '';
+    pendingNote = (info && info.notes) || '';
     try { if (sessionStorage.getItem(DISMISS_KEY) === build) return; } catch (e) { /* ignore */ }
     var el = ensureBar();
+    var title = el.querySelector('#updBarTitle');
     var sub = el.querySelector('#updBarSub');
-    if (sub) sub.textContent = '지금 v' + APP_VERSION + ' · 새 빌드 ' + build + ' — 눌러서 바로 바꿀 수 있어요';
+    var go = el.querySelector('#updGo');
+    if (title) {
+      title.textContent = (pendingVer && pendingVer !== APP_VERSION)
+        ? '새 버전(v' + pendingVer + ')이 업데이트되었어요!'
+        : '새 빌드가 올라왔어요!';
+    }
+    if (sub) {
+      sub.textContent = pendingNote
+        ? String(pendingNote).slice(0, 110)
+        : ('지금 화면 v' + APP_VERSION + ' → 새 빌드 ' + build + ' · 눌러서 바로 바꿀 수 있어요');
+    }
+    if (go) { go.disabled = false; go.textContent = '🔄 업데이트'; }
     el.hidden = false;
   }
 
@@ -147,13 +196,18 @@
     } catch (e) { /* ignore */ }
   }
   function hardUpdate(build) {
+    var go = barEl && barEl.querySelector('#updGo');
+    if (go) { go.disabled = true; go.textContent = '⏳ 업데이트 중…'; }
     clearCaches();
     var u;
     try { u = new URL(location.href); } catch (e) { location.reload(); return; }
     if (build) u.searchParams.set('v', build);
     else u.searchParams.set('v', String(Date.now()));
     u.searchParams.set('_r', String(Date.now()));
-    location.replace(u.toString());
+    var next = u.toString();
+    try { history.replaceState(null, '', next); } catch (e) { /* ignore */ }
+    /* 캐시 삭제가 끝날 틈을 아주 짧게 준 뒤 새 주소로 연다 (localStorage 기록은 건드리지 않는다) */
+    setTimeout(function () { location.replace(next); }, 60);
   }
   window.HMUpdateNow = hardUpdate;
 
@@ -171,7 +225,7 @@
         if (!srv || !APP_BUILD || srv === APP_BUILD) return;
         /* 게임 중이든 아니든 판을 끊지 않는다 — 띠만 띄우고, 누를 때 바뀐다.
            (첫 로드 때는 index.html 의 캐시 버스팅이 이미 새 주소로 한 번 열어 준다) */
-        showBar(srv);
+        showBar({ build: srv, version: j.version || '', notes: j.notes || '' });
       })
       .catch(function () { /* 오프라인 등 → 그냥 진행 */ });
   }

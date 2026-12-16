@@ -853,6 +853,64 @@
     });
     return st;
   }
+  /* 꾸미기를 방 좌석에 다시 실어 보낸다.
+     · 꾸미기를 바꾸면 내 자리 아바타·테두리·칭호(+관리자 배지)가 상대 화면에도 바로 바뀐다
+     · 방 문서 쓰기는 commitRoom(writeChain)으로 직렬화 — 게임 상태 쓰기와 겹치지 않는다
+     · 마지막으로 보낸 값과 같으면 쓰지 않는다 */
+  function publishDecor() {
+    var d = myDecor();
+    if (!d) return Promise.resolve(null);
+    /* 내 엔진 좌석에도 바로 반영 (방장·참가자 모두) */
+    try {
+      var st = O.engine;
+      if (st && Array.isArray(st.seats)) {
+        var at = (typeof O.mySeat === 'number' && O.mySeat >= 0)
+          ? O.mySeat : st.seats.map(function (s) { return s.uid; }).indexOf(O.uid);
+        if (at >= 0 && st.seats[at]) st.seats[at].decor = d;
+      }
+    } catch (e) { /* ignore */ }
+    var sig = JSON.stringify(d);
+    if (O.decorSig === sig) return Promise.resolve(null);
+    if (!O.roomId || !O.backend || !O.user) return Promise.resolve(null);
+    var rid = O.roomId;
+    return commitRoom(function (data) {
+      if (!data || !Array.isArray(data.seats)) return null;
+      var changed = false;
+      var list = data.seats.map(function (s) {
+        if (!s || s.isBot || !s.uid || s.uid !== O.uid) return s;
+        var out = Object.assign({}, s);
+        var prev = JSON.stringify(out.decor || null);
+        if (prev === sig) return s;
+        out.decor = d; changed = true;
+        return out;
+      });
+      return changed ? { seats: list, updatedAt: Date.now() } : null;
+    }, '꾸미기 저장').then(function (res) {
+      if (O.roomId === rid) O.decorSig = sig;
+      return res;
+    }, function () { return null; });
+  }
+
+  /* 방 스냅샷이 올 때마다 엔진 좌석의 꾸미기를 방 문서 값으로 맞춘다 (상대가 스킨을 바꾼 즉시 반영) */
+  function syncSeatDecor(room) {
+    var st = O.engine;
+    if (!st || !room || !Array.isArray(room.seats) || !Array.isArray(st.seats)) return;
+    var by = {};
+    room.seats.forEach(function (s) { if (s && s.uid) by[s.uid] = s; });
+    var changed = false;
+    st.seats.forEach(function (s) {
+      if (!s || !s.uid) return;
+      var rs = by[s.uid];
+      if (!rs) return;
+      var next = rs.decor || null;
+      if (JSON.stringify(s.decor || null) !== JSON.stringify(next)) { s.decor = next; changed = true; }
+    });
+    /* 꾸미기가 실제로 바뀌었을 때만 다시 그린다 (좌석 꾸미기 즉시 반영) */
+    if (changed && window.HoldemApp && typeof window.HoldemApp.render === 'function') {
+      try { window.HoldemApp.render(); } catch (e) { /* ignore */ }
+    }
+  }
+
   function roomSeatOf(room, seat) {
     if (!room || !room.seats) return null;
     var byUid = null, byName = null;
@@ -894,7 +952,14 @@
     return true;
   }
 
+  /* ⛔ 관리자 지령으로 정지된 계정은 방을 만들거나 들어갈 수 없다 */
+  function amISuspended() {
+    try { return (window.HM && window.HM.suspended) ? window.HM.suspended() : { on: false }; }
+    catch (e) { return { on: false }; }
+  }
   function createRoom() {
+    var sp = amISuspended();
+    if (sp.on) { toast('⛔ 관리자가 계정을 정지했습니다' + (sp.reason ? ' — ' + sp.reason : '')); return; }
     if (O.busy) return;
     if (!((MOCK || O.db) && O.authResolved) && O.sdk !== 'failed' && !FB.failed) {
       O.busy = true; O.error = ''; paintOnline();
@@ -968,6 +1033,8 @@
   }
 
   function joinRoom(codeArg) {
+    var spj = amISuspended();
+    if (spj.on) { toast('⛔ 관리자가 계정을 정지했습니다' + (spj.reason ? ' — ' + spj.reason : '')); return; }
     if (O.busy) return;
     if (!((MOCK || O.db) && O.authResolved) && O.sdk !== 'failed' && !FB.failed) {
       O.busy = true; O.error = ''; paintOnline();
@@ -1113,6 +1180,7 @@
     }
     rememberRoomFaces(room);
     O.roomFreshAt = Date.now();
+    try { syncSeatDecor(room); } catch (e) { /* ignore */ }
     var wasHost = O.isHost;
     var prevHostUid = O.room ? O.room.hostUid : null;
     O.room = room;
@@ -2819,6 +2887,16 @@
       isMock: MOCK,
       findNearby: findNearby, hideNearby: hideNearby, nearbyList: nearbyList, nearbyRowsHtml: nearbyRowsHtml,
       nearbyRadiusKm: NEARBY_RADIUS_KM, requestPosition: requestPosition,
+      publishDecor: publishDecor,
+      refreshLobby: function () { try { startLobbyWatch(true); } catch (e) { /* ignore */ } },
+      signOutNow: function () {
+        try {
+          if (O.auth) O.auth.signOut();
+          else if (MOCK) { sessionStorage.removeItem('holdem_mock_user'); location.reload(); return; }
+        } catch (e) { /* ignore */ }
+        leaveRoom(true);
+        if (App && App.closeModal) App.closeModal('authModal');
+      },
       qrSvg: inviteQrSvg, inviteUrl: function () { return location.origin + location.pathname + (O.room ? '?room=' + roomCode() : ''); },
       resync: resync, netState: function () { return O.net; }, resyncCount: function () { return O.resyncCount || 0; },
       freshLobbyRooms: freshLobbyRooms, resetBusy: function () { O.busy = false; },

@@ -57,7 +57,9 @@
       bossWins: 0, bossMax: 0, boxes: 0,
       /* v7 — 이벤트·성향·최근 핸드용 카운터 */
       folds: 0, sdSeen: 0, riverWins: 0, bluffWins: 0, bigPots: 0, pocketWins: 0,
-      evClaims: 0, quizRight: 0, luckyPicks: 0, quizDone: 0
+      evClaims: 0, quizRight: 0, luckyPicks: 0, quizDone: 0,
+      /* v7.3 — 🏅 칭호 업적용 세부 카운터 */
+      allinSeen: 0, allinSdWins: 0, nutsWins: 0, chipLead: 0, pfFolds: 0, flopFolds: 0
     },
     claimed: {},        // 업적 id → 받은 시각
     chapClaimed: {},    // 챕터 n → 받은 시각
@@ -73,6 +75,12 @@
     newItems: {},
     /* v7.x — 쿠폰으로 영구 해금한 상점 상품팩 (예: meme20 = 사진 이모티콘 20종) */
     unlockedPacks: {},
+    /* v7.2 — 🛠 관리자 권한(쿠폰으로 부여) · 관리자 채널 수신 기록 · 관리자 정지(지령) */
+    isAdmin: false,
+    adminAt: 0,
+    adChannel: { notice: null, gift: null, cmds: [] },
+    adSeen: { notice: '', gift: [], cmd: [] },
+    susp: { on: false, reason: '', at: 0 },
     sound: true,
     lbOn: true,
     hideLb: false,
@@ -126,7 +134,9 @@
       folds: floor(a.folds), sdSeen: floor(a.sdSeen), riverWins: floor(a.riverWins),
       bluffWins: floor(a.bluffWins), bigPots: floor(a.bigPots), pocketWins: floor(a.pocketWins),
       evClaims: floor(a.evClaims), quizRight: floor(a.quizRight), luckyPicks: floor(a.luckyPicks),
-      quizDone: floor(a.quizDone)
+      quizDone: floor(a.quizDone),
+      allinSeen: floor(a.allinSeen), allinSdWins: floor(a.allinSdWins), nutsWins: floor(a.nutsWins), chipLead: floor(a.chipLead),
+      pfFolds: floor(a.pfFolds), flopFolds: floor(a.flopFolds)
     };
     s.claimed = (raw.claimed && typeof raw.claimed === 'object') ? raw.claimed : {};
     s.chapClaimed = (raw.chapClaimed && typeof raw.chapClaimed === 'object') ? raw.chapClaimed : {};
@@ -188,6 +198,36 @@
         reason: String((x && x.reason) || '').slice(0, 10)
       };
     });
+    /* v7.2 — 🛠 관리자 권한 · 관리자 채널 수신 기록 · 정지 상태 */
+    s.isAdmin = raw.isAdmin === true;
+    s.adminAt = num(raw.adminAt);
+    var ach = (raw.adChannel && typeof raw.adChannel === 'object') ? raw.adChannel : {};
+    s.adChannel = {
+      notice: (ach.notice && ach.notice.id) ? {
+        id: String(ach.notice.id).slice(0, 40), text: String(ach.notice.text || '').slice(0, 160), at: num(ach.notice.at)
+      } : null,
+      gift: (ach.gift && ach.gift.id) ? {
+        id: String(ach.gift.id).slice(0, 40), title: String(ach.gift.title || '').slice(0, 40),
+        chips: floor(ach.gift.chips), gems: floor(ach.gift.gems),
+        kind: String(ach.gift.kind || '').slice(0, 4), item: String(ach.gift.item || '').slice(0, 8), at: num(ach.gift.at)
+      } : null,
+      cmds: (Array.isArray(ach.cmds) ? ach.cmds : []).slice(-12).map(function (c) {
+        if (!c || !c.id) return null;
+        return {
+          id: String(c.id).slice(0, 40), to: String(c.to || '').slice(0, 16), t: String(c.t || '').slice(0, 10),
+          v: num(c.v), set: c.set ? 1 : 0, kind: String(c.kind || '').slice(0, 4),
+          item: String(c.item || '').slice(0, 8), reason: String(c.reason || '').slice(0, 60), at: num(c.at)
+        };
+      }).filter(Boolean)
+    };
+    var ads = raw.adSeen || {};
+    s.adSeen = {
+      notice: String(ads.notice || '').slice(0, 40),
+      gift: (Array.isArray(ads.gift) ? ads.gift : []).slice(-40).map(function (x) { return String(x || '').slice(0, 40); }),
+      cmd: (Array.isArray(ads.cmd) ? ads.cmd : []).slice(-80).map(function (x) { return String(x || '').slice(0, 40); })
+    };
+    var sp = raw.susp || {};
+    s.susp = { on: sp.on === true, reason: String(sp.reason || '').slice(0, 60), at: num(sp.at) };
     s.sound = raw.sound !== false;
     s.hideLb = raw.hideLb === true;
     s.at = num(raw.at);
@@ -505,7 +545,7 @@
     var out = [];
     ['av', 'fr', 'ti', 'bd', 'em'].forEach(function (k) {
       listOf(k).forEach(function (it) {
-        if (!it || !it.id || it.gacha || it.attend) return;
+        if (!it || !it.id || it.gacha || it.attend || it.egg || it.achOnly || it.admin) return;
         /* 쿠폰 전용(사진 이모티콘 20종)은 오늘의 특가 풀에서도 뺀다 — 해금 전/후 모두 무작위 할인으로 풀리지 않게 */
         if (it.couponOnly || it.unlockPack) return;
         if (!(it.price || it.gem)) return;
@@ -615,7 +655,7 @@
     M.owned[kind] = (M.owned[kind] || []).filter(function (x) { return x !== id; });
     var un = false;
     if (kind !== 'em' && M.equip[kind] === id) {
-      M.equip[kind] = { av: 'a0', fr: 'f0', ti: '', bd: 'b0' }[kind] || '';
+      M.equip[kind] = baseOf(kind);
       un = true;
     }
     if (v.chips) {
@@ -659,6 +699,10 @@
      꾸미기 소유/장착
      ========================================================= */
   var LISTS = { av: 'AVATARS', fr: 'FRAMES', ti: 'TITLES', bd: 'BACKDROPS', em: 'EMOTES' };
+  /* 종류별 기본(장착 해제) 값 */
+  var BASE = { av: 'a0', fr: 'f0', ti: '', bd: 'b0' };
+  function baseOf(kind) { return BASE[kind] || ''; }
+  HM.baseOf = baseOf;
   function listOf(kind) { return CAT[LISTS[kind]] || []; }
   HM.listOf = listOf;
   function itemOf(kind, id) {
@@ -722,6 +766,15 @@
       case 'boss6': return M.boss.indexOf(6) >= 0;
       case 'rich1m': return assets() >= 1000000;
       case 'box20': return M.ach.boxes >= 20;
+      /* v7.3 — 🏅 칭호 업적 */
+      case 'river10': return floor(a.riverWins) >= 10;
+      case 'allinGod': return floor(a.allinSeen) >= 10 && (floor(a.allinSdWins) / Math.max(1, floor(a.allinSeen))) >= 0.8;
+      case 'bluff20': return floor(a.bluffWins) >= 20;
+      case 'fold10': return floor(a.foldWins) >= 10;
+      case 'nuts15': return floor(a.nutsWins) >= 15;
+      case 'chiplead20': return floor(a.chipLead) >= 20;
+      case 'royal1': return floor((a.cats && a.cats['9']) || 0) >= 1;
+      case 'tight': return floor(a.hands) >= 30 && ((floor(a.pfFolds) + floor(a.flopFolds)) / Math.max(1, floor(a.hands))) >= 0.55;
       default: return false;
     }
   }
@@ -730,6 +783,7 @@
   /* 잠금 해제 여부 (구매/상자 전용은 잠금 아님) */
   function unlocked(it) {
     if (!it) return false;
+    if (it.admin) return adminActive();      /* v7.2 — 관리자 전용(관리자 코드 인증 계정만) */
     if (it.free) return true;
     if (it.attend) return false;            /* 출석 완주 보상 — 상점·상자에서는 열리지 않는다 */
     if (it.couponOnly) return packUnlocked(it.unlockPack);   /* 쿠폰 해금 전용 상품 */
@@ -756,9 +810,324 @@
   }
   HM.unlockPack = unlockPack;
 
+  /* =========================================================
+     🛠️ 관리자 (v7.2) — 쿠폰으로 권한 부여 · 전용 꾸미기 ·
+     공지/전체 뿌리기/개인 지령 (내 공개 순위표 문서의 「ad」 칸으로 전달)
+     ---------------------------------------------------------
+     · Firestore 규칙상 남의 계정 문서는 고칠 수 없다(holdem_users 는 본인만 쓰기).
+       그래서 섯다의 MQTT 지령처럼 **관리자 자신의 공개 순위표 문서**에 지령을 남기고,
+       각 클라이언트가 읽어서 자기 계정에 적용한다(칩·보석·꾸미기는 원래 기기에서 계산·저장).
+     · 순위표는 누구나 읽을 수 있는 공개 컬렉션이라 규칙을 바꾸지 않아도 동작한다.
+     ========================================================= */
+  function adminActive() { return !!M.isAdmin; }
+  HM.adminActive = adminActive;
+
+  function adminBadge(cls) {
+    return adminActive() ? '<span class="ad-badge' + (cls ? ' ' + cls : '') + '">관리자</span>' : '';
+  }
+  HM.adminBadge = adminBadge;
+
+  /* 관리자 권한 켜기/끄기 — 전용 꾸미기를 함께 열고 닫는다 */
+  function setAdmin(on) {
+    on = !!on;
+    var was = !!M.isAdmin;
+    M.isAdmin = on;
+    M.adminAt = on ? Date.now() : 0;
+    (CAT.ADMIN_ITEMS || []).forEach(function (it) {
+      if (!it || !it.kind || !it.id) return;
+      if (!Array.isArray(M.owned[it.kind])) M.owned[it.kind] = [];
+      if (on) {
+        if (M.owned[it.kind].indexOf(it.id) < 0) M.owned[it.kind].push(it.id);
+      } else {
+        M.owned[it.kind] = M.owned[it.kind].filter(function (x) { return x !== it.id; });
+        if (M.equip[it.kind] === it.id) M.equip[it.kind] = baseOf(it.kind);
+      }
+    });
+    save(true);
+    if (HM.onChange) HM.onChange();
+    if (HM.onAdmin) HM.onAdmin(on, was);
+    return { ok: true, admin: on, was: was };
+  }
+  HM.setAdmin = setAdmin;
+
+  /* 재화 — 지급(+) · 차감(−) · 설정(set) */
+  function adminChips(n, mode) {
+    var v = Math.max(0, Math.floor(num(n)));
+    var A = App();
+    if (!A) return { err: '잠시 뒤에 다시 시도해 주세요' };
+    if (mode === 'set') {
+      var cur = wallet();
+      var d = v - cur;
+      if (d > 0) A.walletAdd(d);
+      else if (d < 0 && A.walletSet) A.walletSet(Math.max(0, v));
+      else if (d < 0) A.walletAdd(0);
+      if (A.paintHome) A.paintHome();
+      return { ok: true, chips: wallet(), delta: d };
+    }
+    var amt = mode === 'minus' ? -v : v;
+    if (amt < 0 && wallet() + amt < 0) return { err: '지갑 칩이 모자라요' };
+    var next = A.walletSet ? A.walletSet(Math.max(0, wallet() + amt)) : wallet();
+    if (A.paintHome) A.paintHome();
+    return { ok: true, chips: next, delta: amt };
+  }
+  HM.adminChips = adminChips;
+
+  function adminGems(n, mode) {
+    var v = Math.max(0, Math.floor(num(n)));
+    if (mode === 'set') {
+      var d = v - gems();
+      if (d) addGems(d);
+      return { ok: true, gems: gems(), delta: d };
+    }
+    var amt = mode === 'minus' ? -v : v;
+    if (amt < 0 && gems() + amt < 0) return { err: '보석이 모자라요' };
+    addGems(amt);
+    return { ok: true, gems: gems(), delta: amt };
+  }
+  HM.adminGems = adminGems;
+
+  /* 전체 해금 — 상점에 있는 모든 꾸미기(사진 이모티콘 20종 포함)를 지급 */
+  function adminUnlockAll() {
+    var added = 0;
+    ['av', 'fr', 'ti', 'bd', 'em'].forEach(function (k) {
+      listOf(k).forEach(function (it) {
+        if (!it || !it.id) return;
+        if (it.admin && !adminActive()) return;
+        if (M.owned[k] && M.owned[k].indexOf(it.id) >= 0) return;
+        grant(k, it.id); added++;
+      });
+    });
+    /* 사진 이모티콘 상점 해금 팩도 함께 */
+    M.unlockedPacks = M.unlockedPacks || {};
+    Object.keys(CAT.UNLOCK_PACKS || {}).forEach(function (key) { M.unlockedPacks[key] = M.unlockedPacks[key] || Date.now(); });
+    save(true);
+    if (HM.onChange) HM.onChange();
+    return { ok: true, added: added, owned: ['av', 'fr', 'ti', 'bd', 'em'].reduce(function (n, k) { return n + (M.owned[k] || []).length; }, 0) };
+  }
+  HM.adminUnlockAll = adminUnlockAll;
+
+  /* 꾸미기 초기화 — 기본값만 남긴다 (재화·전적은 건드리지 않는다) */
+  function adminResetCosmetics() {
+    M.owned = { av: ['a0'], fr: ['f0'], ti: [''], bd: ['b0'], em: ['e0'] };
+    CAT.EMOTES.forEach(function (e) { if (e.free && M.owned.em.indexOf(e.id) < 0) M.owned.em.push(e.id); });
+    (CAT.ADMIN_ITEMS || []).forEach(function (it) {
+      if (adminActive() && M.owned[it.kind].indexOf(it.id) < 0) M.owned[it.kind].push(it.id);
+    });
+    M.equip = { av: 'a0', fr: 'f0', ti: '', bd: 'b0' };
+    M.unlockedPacks = {};
+    save(true);
+    if (HM.onChange) HM.onChange();
+    if (HM.onEquip) HM.onEquip('bd', 'b0');
+    return { ok: true };
+  }
+  HM.adminResetCosmetics = adminResetCosmetics;
+
+  /* 진행 초기화 — 출석 · 무료 상자 쿨타임 · 오늘의 특가 · 럭키 카드 · 족보 퀴즈 · 이벤트 · 최근 핸드 · 업적 */
+  function adminResetProgress() {
+    M.att = { day: 0, last: '', cyc: 0, total: 0 };
+    M.bx = {};
+    M.deal = { d: '', items: [] };
+    M.lucky = { d: '', pick: 0, rew: '' };
+    M.quiz = { d: '', done: 0, right: 0, q: null, answered: null, claimed: 0 };
+    M.ev = { d: '', prog: {}, claimed: {}, night: 0 };
+    M.hist = [];
+    M.claimed = {}; M.chapClaimed = {};
+    M.ach = {
+      hands: 0, wins: 0, sdWins: 0, streak: 0, bestStreak: 0, allinWins: 0, maxWin: 0, foldWins: 0, cats: {},
+      bossWins: 0, bossMax: 0, boxes: 0, folds: 0, sdSeen: 0, riverWins: 0, bluffWins: 0, bigPots: 0,
+      pocketWins: 0, evClaims: 0, quizRight: 0, luckyPicks: 0, quizDone: 0,
+      allinSeen: 0, allinSdWins: 0, nutsWins: 0, chipLead: 0, pfFolds: 0, flopFolds: 0
+    };
+    M.boss = [];
+    M.today = { date: '', base: 0, spent: 0 };
+    M.adSeen = { notice: '', gift: [], cmd: [] };
+    M.susp = { on: false, reason: '', at: 0 };
+    M.newItems = {};
+    save(true);
+    rollDay();
+    if (HM.onChange) HM.onChange();
+    return { ok: true };
+  }
+  HM.adminResetProgress = adminResetProgress;
+
+  /* ---- 관리자 채널 (내 공개 순위표 문서의 「ad」) ---- */
+  function adminChannelDoc() {
+    if (!adminActive()) return null;
+    var ch = M.adChannel || {};
+    return {
+      v: 1,
+      notice: ch.notice || null,
+      gift: ch.gift || null,
+      cmds: Array.isArray(ch.cmds) ? ch.cmds.slice(-12) : []
+    };
+  }
+  HM.adminChannelDoc = adminChannelDoc;
+
+  function adminPushChannel(patch) {
+    if (!M.adChannel || typeof M.adChannel !== 'object') M.adChannel = { notice: null, gift: null, cmds: [] };
+    var ch = M.adChannel;
+    if (patch.notice !== undefined) ch.notice = patch.notice;
+    if (patch.gift !== undefined) ch.gift = patch.gift;
+    if (patch.cmd) {
+      if (!Array.isArray(ch.cmds)) ch.cmds = [];
+      ch.cmds = ch.cmds.concat([patch.cmd]).slice(-12);
+    }
+    save(true);
+    publishLb();
+    return ch;
+  }
+
+  /* 공지 — 모든 화면 위에 띄운다 */
+  function adminPostNotice(text) {
+    var t = String(text == null ? '' : text).trim().slice(0, 160);
+    if (!t) return { err: '공지 내용을 입력해 주세요' };
+    adminPushChannel({ notice: { id: 'n' + Date.now(), text: t, at: Date.now() } });
+    return { ok: true, text: t };
+  }
+  HM.adminPostNotice = adminPostNotice;
+  function adminClearNotice() { adminPushChannel({ notice: null }); return { ok: true }; }
+  HM.adminClearNotice = adminClearNotice;
+
+  /* 전체 뿌리기 — 접속 중이든 아니든 다음에 열 때 1회 받는다 */
+  function adminGift(opts) {
+    opts = opts || {};
+    var chips = Math.max(0, Math.floor(num(opts.chips)));
+    var gemsN = Math.max(0, Math.floor(num(opts.gems)));
+    var kind = String(opts.kind || ''), id = String(opts.id || '');
+    if (!chips && !gemsN && !(kind && id)) return { err: '지급할 칩·보석·꾸미기를 하나 이상 정해 주세요' };
+    if (kind && id && !itemOf(kind, id)) return { err: '없는 꾸미기예요' };
+    var gift = {
+      id: 'g' + Date.now(), title: String(opts.title || '').slice(0, 40),
+      chips: chips, gems: gemsN, kind: kind, item: id, at: Date.now()
+    };
+    /* 내 계정에도 바로 받는다 */
+    adminPushChannel({ gift: gift });
+    return { ok: true, gift: gift };
+  }
+  HM.adminGift = adminGift;
+
+  /* 개인 지령 — 특정 닉네임에게만 (칩·보석·꾸미기·닉네임·정지·로그아웃·순위표) */
+  function adminCommand(to, t, v, extra) {
+    to = String(to == null ? '' : to).trim().slice(0, 16);
+    if (!to) return { err: '대상 닉네임을 입력해 주세요' };
+    var cmd = { id: 'c' + Date.now() + Math.floor(Math.random() * 1000), to: to, t: String(t || ''), v: v, at: Date.now() };
+    if (extra && typeof extra === 'object') {
+      if (extra.kind) cmd.kind = String(extra.kind);
+      if (extra.item) cmd.item = String(extra.item);
+      if (extra.set) cmd.set = 1;
+      if (extra.reason) cmd.reason = String(extra.reason).slice(0, 60);
+    }
+    adminPushChannel({ cmd: cmd });
+    return { ok: true, cmd: cmd };
+  }
+  HM.adminCommand = adminCommand;
+
+  /* 내가 남의(관리자) 지령·공지·뿌리기를 읽어 내 계정에 적용한다 */
+  function applyGift(g, fromName) {
+    var chips = Math.max(0, Math.floor(num(g && g.chips)));
+    var gemsN = Math.max(0, Math.floor(num(g && g.gems)));
+    var A = App();
+    if (chips && A) { A.walletAdd(chips); if (A.paintHome) A.paintHome(); }
+    if (gemsN) addGems(gemsN);
+    if (g && g.kind && g.item) grant(String(g.kind), String(g.item));
+    save(true);
+    if (HM.onAdminGift) HM.onAdminGift({ title: String((g && g.title) || ''), chips: chips, gems: gemsN, kind: g && g.kind, item: g && g.item, by: fromName || '' });
+  }
+
+  function applyCommand(c, fromName) {
+    var t = String(c.t || '');
+    var v = c.v;
+    var A = App();
+    if (t === 'chips') {
+      var n = Math.round(num(v));
+      if (A) {
+        if (c.set) { A.walletSet(Math.max(0, n)); }
+        else { A.walletSet(Math.max(0, wallet() + n)); }
+        if (A.paintHome) A.paintHome();
+      }
+    } else if (t === 'gems') {
+      var gn = Math.round(num(v));
+      if (c.set) addGems(Math.max(0, gn) - gems());
+      else addGems(gn);
+    } else if (t === 'item') {
+      if (c.kind && c.item) grant(String(c.kind), String(c.item));
+    } else if (t === 'rename') {
+      var nn = String(v || '').trim().slice(0, 12);
+      var O = Onl();
+      if (nn && O && O.saveProfile) O.saveProfile({ nickname: nn });
+    } else if (t === 'suspend') {
+      M.susp = { on: !!num(v), reason: String(c.reason || '').slice(0, 60), at: Date.now() };
+    } else if (t === 'logout') {
+      var O2 = Onl();
+      if (O2 && O2.signOutNow) O2.signOutNow();
+    } else if (t === 'lb') {
+      M.hideLb = !num(v);
+      M.lbOn = !M.hideLb;
+    }
+    save(true);
+    if (HM.onAdminCmd) HM.onAdminCmd({ t: t, v: v, kind: c.kind, item: c.item, reason: c.reason, by: fromName || '' });
+  }
+
+  /* 순위표를 읽을 때마다 관리자 문서(ad)를 확인 — 공지·뿌리기·내 지령을 1회씩 적용 */
+  function processAdminChannel() {
+    var me = ((profile() || {}).nickname || '');
+    var changed = false;
+    (LB.rows || []).forEach(function (r) {
+      if (!r || !r.ad) return;
+      if (LB.myUid && r.uid === LB.myUid) return;      // 내 문서(내가 관리자면 내가 쓴 지령)는 건너뛴다
+      var ad = r.ad || {};
+      var by = String(r.name || '관리자');
+      if (ad.notice && ad.notice.id && String(ad.notice.id) !== M.adSeen.notice) {
+        M.adSeen.notice = String(ad.notice.id).slice(0, 40);
+        changed = true;
+        if (HM.onAdminNotice) HM.onAdminNotice({ text: String(ad.notice.text || '').slice(0, 160), by: by });
+      }
+      if (ad.gift && ad.gift.id && M.adSeen.gift.indexOf(String(ad.gift.id)) < 0) {
+        M.adSeen.gift.push(String(ad.gift.id));
+        changed = true;
+        applyGift(ad.gift, by);
+      }
+      (Array.isArray(ad.cmds) ? ad.cmds : []).forEach(function (c) {
+        if (!c || !c.id) return;
+        var id = String(c.id);
+        if (M.adSeen.cmd.indexOf(id) >= 0) return;
+        var myUid = LB.myUid || '';
+        if (!c.to || (c.to !== me && c.to !== (profile() || {}).nickname && c.to !== myUid)) return;
+        M.adSeen.cmd.push(id);
+        changed = true;
+        applyCommand(c, by);
+      });
+    });
+    if (changed) save(true);
+    return changed;
+  }
+  HM.processAdminChannel = processAdminChannel;
+  /* 순위표를 즉시 다시 읽는다 (관리자 지령·공지를 바로 확인) */
+  HM.refreshLb = function () { try { lbSubscribe(true); } catch (e) { /* ignore */ } };
+
+  /* 정지 상태 (관리자 지령으로만 켜진다) */
+  function suspended() { return { on: !!(M.susp && M.susp.on), reason: (M.susp && M.susp.reason) || '' }; }
+  HM.suspended = suspended;
+
+  /* 방 강제 종료 — Firestore 규칙상 로그인 사용자는 방 문서를 고칠 수 있다(allow update) */
+  function adminCloseRoom(code) {
+    var O = Onl();
+    var S = O && O.O;
+    code = String(code || '').trim().toUpperCase();
+    if (!code) return Promise.resolve({ err: '방 코드가 없어요' });
+    if (!S || !S.backend || !S.backend.merge) return Promise.resolve({ err: '서버에 연결되어 있지 않아요' });
+    if (!loggedIn()) return Promise.resolve({ err: '로그인해야 방을 닫을 수 있어요' });
+    return Promise.resolve(S.backend.merge('holdem_rooms/' + code, { status: 'ended', closedBy: 'admin', closedAt: Date.now() }))
+      .then(function () { return { ok: true, code: code }; })
+      .catch(function () { return { err: '방을 닫지 못했어요 (권한 또는 연결 확인)' }; });
+  }
+  HM.adminCloseRoom = adminCloseRoom;
+
   function reqText(it) {
     if (!it) return '';
+    if (it.req && it.desc) return it.desc;      /* v7.3 — 업적 칭호는 조건 문장을 그대로 */
     if (it.free) return '기본';
+    if (it.admin) return adminActive() ? '관리자 전용' : '🔒 관리자 전용';
     if (it.attend) return '출석 7일 완주';
     if (it.couponOnly && !packUnlocked(it.unlockPack)) return '🔒 쿠폰 해금 필요';
     if (it.gacha) return '상자 한정 · ' + (CAT.RARITY[it.rarity] || {}).name;
@@ -824,6 +1193,86 @@
   /* =========================================================
      상자 뽑기
      ========================================================= */
+  /* =========================================================
+     🏷️ 칭호 (v7.3) — 업적 8종 · 상점 8종 · 칭호 상자 전용 이스터에그 6종
+     ========================================================= */
+  /* 칭호 등급 — 상자 풀·확률표·환급이 모두 이 값을 쓴다 */
+  function titleTier(it) {
+    if (!it) return '';
+    if (it.egg) return 'egg';
+    if (it.admin) return 'admin';
+    if (it.achOnly) return 'ach';
+    if (!it.id) return '';                       // '없음' 칭호
+    if (it.price >= 1000000) return 'high';
+    if (it.price >= 350000) return 'mid';
+    if (it.price > 0) return 'low';
+    return 'free';
+  }
+  HM.titleTier = titleTier;
+  function titleTierList(tier) {
+    return listOf('ti').filter(function (it) {
+      if (!it || typeof it.id !== 'string' || !it.id) return false;
+      return titleTier(it) === tier;
+    });
+  }
+  HM.titleTierList = titleTierList;
+  function titleBoxOf(id) {
+    var list = CAT.TITLE_BOXES || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  HM.titleBoxOf = titleBoxOf;
+  /* 칭호 상자 확률표(등급별 %) — 상점·상자 안내에 그대로 쓴다 */
+  function titleBoxOdds(box) {
+    if (!box) return [];
+    var w = box.weights || {};
+    var sum = 0;
+    Object.keys(w).forEach(function (k) { sum += Math.max(0, num(w[k])); });
+    var names = { free: '기본 칭호', low: '10만칩 칭호', mid: '35만칩 칭호', high: '100만칩 칭호', egg: '🥚 이스터에그' };
+    return ['free', 'low', 'mid', 'high', 'egg'].map(function (k) {
+      return { tier: k, name: names[k], pct: sum ? Math.round((Math.max(0, num(w[k])) / sum) * 1000) / 10 : 0, n: titleTierList(k).length };
+    });
+  }
+  HM.titleBoxOdds = titleBoxOdds;
+
+  /* 칭호 상자 열기 — 1회 · 중복이면 등급별 💎 환급 */
+  function openTitleBox(boxId) {
+    var box = titleBoxOf(boxId);
+    if (!box) return { err: '없는 상자예요' };
+    var pay = payChips(box.price);
+    if (pay.err) return pay;
+    spend(box.price);
+    var pool = [];
+    ['free', 'low', 'mid', 'high', 'egg'].forEach(function (tier) {
+      var w = Math.max(0, num((box.weights || {})[tier]));
+      if (!w) return;
+      titleTierList(tier).forEach(function (it) { pool.push({ it: it, w: w, tier: tier }); });
+    });
+    if (!pool.length) return { err: '상자에 든 칭호가 없어요' };
+    var total = pool.reduce(function (n, x) { return n + x.w; }, 0);
+    var roll = Math.random() * total, pick = pool[pool.length - 1];
+    for (var i = 0; i < pool.length; i++) { roll -= pool[i].w; if (roll <= 0) { pick = pool[i]; break; } }
+    var it = pick.it;
+    var dup = owns('ti', it.id);
+    var refund = 0;
+    if (dup) {
+      refund = Math.max(1, Math.round(num(((box.refund || {})[pick.tier]) || 10)));
+      addGems(refund);
+    } else {
+      grant('ti', it.id);
+    }
+    M.ach.boxes = floor(M.ach.boxes + 1);
+    save(true);
+    HM.sfx(pick.tier === 'egg' ? 'rare' : 'box');
+    if (HM.onChange) HM.onChange();
+    checkAchievements(true);
+    return {
+      ok: true, box: box, price: box.price,
+      item: { id: it.id, name: it.name, tier: pick.tier, egg: pick.tier === 'egg', dup: dup, refund: refund, note: it.note || '' }
+    };
+  }
+  HM.openTitleBox = openTitleBox;
+
   function boxOf(id) {
     for (var i = 0; i < CAT.BOXES.length; i++) if (CAT.BOXES[i].id === id) return CAT.BOXES[i];
     return null;
@@ -1462,14 +1911,25 @@
     var a = M.ach;
     var me = sum.me;
     a.hands += 1;
-    if (me.folded) a.folds = floor(a.folds + 1);
+    if (me.folded) {
+      a.folds = floor(a.folds + 1);
+      /* v7.3 — 폴드의 미학: 프리플랍/플랍에서 접은 판 */
+      if (me.foldPhase === 'preflop') a.pfFolds = floor(a.pfFolds + 1);
+      else if (me.foldPhase === 'flop') a.flopFolds = floor(a.flopFolds + 1);
+    }
     if (sum.reason === 'showdown' && !me.folded) a.sdSeen = floor(a.sdSeen + 1);
+    /* 올인의 신: 올인한 판이 쇼다운까지 간 횟수(표본) */
+    if (me.allin && sum.reason === 'showdown') a.allinSeen = floor(a.allinSeen + 1);
+    /* 칩 리더: 이 핸드를 테이블 최다 칩으로 시작 */
+    if (me.chipLead) a.chipLead = floor(a.chipLead + 1);
+    if (me.won && me.nuts) a.nutsWins = floor(a.nutsWins + 1);
     if (me.won) {
       a.wins += 1;
       a.streak += 1;
       a.bestStreak = Math.max(a.bestStreak, a.streak);
       if (me.sd) a.sdWins += 1;
       if (me.allin) a.allinWins += 1;
+      if (me.allin && me.sd) a.allinSdWins = floor(a.allinSdWins + 1);
       if (sum.reason === 'fold') a.foldWins += 1;
       if (me.comeback) a.riverWins = floor(a.riverWins + 1);
       if (me.bluff) a.bluffWins = floor(a.bluffWins + 1);
@@ -1607,6 +2067,7 @@
       gems: gems(),
       av: M.equip.av, fr: M.equip.fr, ti: M.equip.ti, bd: M.equip.bd,
       st: streakNow(),
+      admin: adminActive(),
       tg: styleTag().key,
       todayNet: t.net, todayRate: t.rate,
       at: Date.now()
@@ -1642,6 +2103,8 @@
         todayNet: dayOk ? num(r.todayNet) : 0,
         todayRate: dayOk ? num(r.todayRate) : 0,
         at: at, dayOk: dayOk,
+        admin: !!r.admin,
+        ad: (r.ad && typeof r.ad === 'object') ? r.ad : null,
         live: !!at && (now - at) <= LB_LIVE_MS
       });
     });
@@ -1678,6 +2141,12 @@
       day: dayKeyKST(),
       hidden: !!M.hideLb, at: Date.now(), updatedAt: Date.now()
     };
+    /* v7.2 — 🛠 관리자 표시 + 공지/뿌리기/지령 채널 (규칙 변경 없이 공개 순위표 문서로 전달) */
+    if (adminActive()) {
+      doc.admin = true;
+      var ch = adminChannelDoc();
+      if (ch) doc.ad = ch;
+    }
     try {
       Promise.resolve(S.backend.merge(LB_COLL + '/' + S.uid, doc)).catch(function () {
         LB.state = 'denied';
@@ -1703,6 +2172,7 @@
         LB.rows = Array.isArray(rows) ? rows : [];
         LB.max = Math.max(LB.max, LB.rows.length);
         LB.state = 'ok'; LB.err = ''; LB.at = Date.now();
+        try { processAdminChannel(); } catch (e) { /* ignore */ }
         if (HM.onLb) HM.onLb();
       }, function (e) {
         var code = String((e && (e.code || e.message)) || e || '');

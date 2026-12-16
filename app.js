@@ -365,6 +365,36 @@
     });
     var avg = others.length ? others.reduce(function (a, b) { return a + b; }, 0) / others.length : 0;
 
+    /* 🎯 넛츠 판정 — 보드 기준 최강 패(그 보드에서 나올 수 있는 가장 센 5장)와 같은가 */
+    var nuts = false;
+    if (won && showdown && me.cards && me.cards.length === 2 && board.length >= 5 && hand) {
+      try {
+        var used = {};
+        me.cards.concat(board).forEach(function (c) { used[H.cardId(c)] = 1; });
+        var rest = [];
+        var SUITS = ['s', 'h', 'd', 'c'], RANKS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+        SUITS.forEach(function (su) {
+          RANKS.forEach(function (rk) {
+            var c = { r: rk, s: su };
+            if (!used[H.cardId(c)]) rest.push(c);
+          });
+        });
+        nuts = true;
+        for (var x = 0; x < rest.length && nuts; x++) {
+          for (var y = x + 1; y < rest.length; y++) {
+            if (H.compare(H.evaluate7([rest[x], rest[y]].concat(board)), hand) > 0) { nuts = false; break; }
+          }
+        }
+      } catch (e) { nuts = false; }
+    }
+    /* 👑 칩 리더 — 이 핸드를 시작할 때 내가 테이블에서 가장 많은 칩을 들고 있었는가 */
+    var chipLead = false;
+    try {
+      var bases = st.seats.map(function (s, j) { return (S.handBase && S.handBase[j] != null) ? S.handBase[j] : (s.chips || 0); });
+      var myStartChips = bases[i] || 0;
+      chipLead = bases.every(function (v, j) { return j === i || myStartChips > v; });
+    } catch (e) { chipLead = false; }
+
     metaCall('onHand', {
       handNo: st.handNo,
       reason: res.reason || '',
@@ -381,7 +411,11 @@
         comeback: comeback,
         bluff: !!(won && showdown && cat != null && cat <= 1),
         pocket: !!(me.cards && me.cards.length === 2 && me.cards[0].r === me.cards[1].r),
-        short: !!(avg > 0 && myStart < avg * 0.85)
+        short: !!(avg > 0 && myStart < avg * 0.85),
+        /* v7.3 — 칭호 업적용 */
+        nuts: nuts,
+        chipLead: chipLead,
+        foldPhase: me.folded ? (S.myFoldPhase || '') : ''
       }
     });
   }
@@ -2156,6 +2190,20 @@
   function useCoupon(raw) {
     var code = normalizeCoupon(raw);
     if (!code) return { ok: false, msg: '쿠폰 코드를 입력해 주세요.' };
+    /* 🛠 관리자 권한 쿠폰 (v7.2) — 코드가 맞으면 이 계정에 관리자 권한이 붙는다 */
+    var adminCode = String((window.HMCat && window.HMCat.ADMIN_COUPON) || '').toUpperCase();
+    if (adminCode && code === adminCode) {
+      var AM = window.HM;
+      if (!AM || !AM.setAdmin) return { ok: false, msg: '잠시 뒤에 다시 시도해 주세요.' };
+      if (AM.adminActive && AM.adminActive()) {
+        return { ok: true, already: true, admin: true, code: code, msg: '🛠 이미 관리자 권한이 있어요 — 홈 위 🛠 관리자 버튼에서 콘솔을 열 수 있어요' };
+      }
+      if (usedCoupons().indexOf(code) < 0) addUsedCoupon(code);
+      AM.setAdmin(true);
+      if (AM.sfx) AM.sfx('gem');
+      paintHome();
+      return { ok: true, admin: true, code: code, msg: '🛠 관리자 권한이 부여되었어요! 홈 위 🛠 관리자 버튼에서 콘솔을 열 수 있어요' };
+    }
     var isChip = Object.prototype.hasOwnProperty.call(COUPONS, code);
     var packKey = isChip ? '' : couponUnlockPack(code);
     var em = (isChip || packKey) ? null : couponEmoteByCode(code);
@@ -2815,6 +2863,12 @@
   // opts.quick = true 이면 ⚡ 빠른 8인 대전 (2,000칩 고정 시작 · 수익만 적립)
   function startGame(opts) {
     opts = opts || {};
+    /* ⛔ 관리자 지령으로 정지된 계정은 새 게임을 시작할 수 없다 */
+    var sp = metaCall('suspended');
+    if (sp && sp.on) {
+      toast('⛔ 관리자가 계정을 정지했습니다' + (sp.reason ? ' — ' + sp.reason : ''));
+      return;
+    }
     var quick = !!opts.quick;
     S.boss = null;
     // 이전 판에서 베팅한 칩까지 자산에 정산하고 새 판을 연다
@@ -2874,6 +2928,7 @@
   }
 
   function newHand() {
+    S.myFoldPhase = '';                      // v7.3 — 핸드마다 폴드 단계 초기화
     var st = S.table;
     if (!st) return;
     if (S.matchDone) return;
@@ -3486,6 +3541,8 @@
   async function humanAct(action) {
     var st = S.table;
     if (!st || st.toAct !== mySeatIdx()) return;
+    /* v7.3 — 폴드한 단계(프리플랍/플랍)를 기억한다 (칭호 「폴드의 미학」) */
+    if (action && action.type === 'fold') S.myFoldPhase = st.phase;
     if (S.actionHandler) { S.actionHandler(action); S.raiseValue = 0; return; }
     var events = [];
     try { events = H.applyAction(st, mySeatIdx(), action); }

@@ -36,7 +36,10 @@
     { id: 'a16', e: '🏆', name: '챔피언', gacha: true, rarity: 'legend' },
     { id: 'a17', e: '🐲', name: '용', req: 'boss6' },
     /* v7 — 🎉 이벤트 챕터 완주 보상 (상점·상자에서는 나오지 않는다) */
-    { id: 'a18', e: '🎉', name: '이벤트 마스터', ch: 5 }
+    { id: 'a18', e: '🎉', name: '이벤트 마스터', ch: 5 },
+    /* v7.2 — 🛠 관리자 전용 (관리자 코드로만 열린다 · 상점·상자·특가에 나오지 않는다) */
+    { id: 'a20', e: '🛡️', name: '운영자', admin: true },
+    { id: 'a21', e: '👑', name: 'GM', admin: true }
   ];
 
   /* ---------------- 프로필 테두리 ---------------- */
@@ -60,7 +63,9 @@
     { id: 'bf4', name: '보랏빛 유성', gacha: true, rarity: 'rare' },
     { id: 'bf5', name: '무지개 보석 왕관', gacha: true, rarity: 'legend' },
     /* v7 — 이벤트 챕터 완주 보상 */
-    { id: 'f11', name: '라운지 골드', ch: 5 }
+    { id: 'f11', name: '라운지 골드', ch: 5 },
+    /* v7.2 — 🛠 관리자 전용 테두리 */
+    { id: 'fa', name: '관리자', admin: true }
   ];
 
   /* ---------------- 칭호 ---------------- */
@@ -86,6 +91,35 @@
     { id: 'bt4', name: '전설의 뽑기왕', gacha: true, rarity: 'legend' }
     /* v6 — 📅 7일 출석 완주 보상 (상점·상자에서는 나오지 않는다) */
     ,{ id: 'ta1', name: '라운지 출석왕', attend: true }
+    /* v7.2 — 🛠 관리자 전용 칭호 */
+    ,{ id: 'tad', name: '관리자', admin: true }
+    ,{ id: 'tad2', name: '총괄 운영자', admin: true, shine: true }
+    /* v7.3 — 🏅 업적 해금 전용 칭호 8종 (상점·칭호 상자에는 절대 나오지 않는다 · achOnly)
+     *  req 는 meta-core 의 reqMet 조건과 연결된다. desc 는 해금 조건 안내(꾸미기·상점 잠금 표시) */
+    ,{ id: 'tr1', name: '리버의 지배자', achOnly: true, req: 'river10', desc: '🌊 리버 카드로 역전승 10회' }
+    ,{ id: 'tr2', name: '올인의 신', achOnly: true, req: 'allinGod', desc: '⚡ 올인 쇼다운 10회 이상 · 승률 80% 이상' }
+    ,{ id: 'tr3', name: '블러프 마스터', achOnly: true, req: 'bluff20', desc: '🎭 원·투 페어 이하로 쇼다운 승리 20회' }
+    ,{ id: 'tr4', name: '포커페이스', achOnly: true, req: 'fold10', desc: '🧊 쇼다운 없이(폴드로) 승리 10회' }
+    ,{ id: 'tr5', name: '넛츠 헌터', achOnly: true, req: 'nuts15', desc: '🎯 넛츠(보드 기준 최강 패)로 승리 15회' }
+    ,{ id: 'tr6', name: '칩 리더', achOnly: true, req: 'chiplead20', desc: '👑 테이블에서 가장 많은 칩으로 20핸드 시작' }
+    ,{ id: 'tr7', name: '로열 플러시', achOnly: true, req: 'royal1', desc: '♠ 로열 스트레이트 플러시 완성' }
+    ,{ id: 'tr8', name: '폴드의 미학', achOnly: true, req: 'tight', desc: '🧘 30핸드 이상 · 프리플랍/플랍 폴드율 55% 이상 (타이트 운영)' }
+    /* v7.3 — 🏷️ 상점 판매 칭호 8종 (칭호 상자에서도 나온다) */
+    ,{ id: 'ts1', name: '운명을 거스르는 자', price: 1000000, note: '역전의 손끝' }
+    ,{ id: 'ts2', name: '패를 읽는 자', price: 100000, note: '상대의 손을 읽는 눈' }
+    ,{ id: 'ts3', name: '피도 눈물도 없는', price: 350000, note: '테이블의 냉혈한' }
+    ,{ id: 'ts4', name: '테이블의 포식자', price: 100000, note: '칩을 삼키는 자' }
+    ,{ id: 'ts5', name: '무표정의 사신', price: 350000, note: '표정 없는 승부사' }
+    ,{ id: 'ts6', name: '마지막 한 장의 기적', price: 350000, note: '리버의 기적을 부르는 자' }
+    ,{ id: 'ts7', name: '심리전의 제왕', price: 100000, note: '베팅으로 사람을 흔든다' }
+    ,{ id: 'ts8', name: '판을 뒤집는 자', price: 1000000, note: '한 판으로 모든 것을 바꾼다' }
+    /* v7.3 — 🥚 칭호 상자 전용 이스터에그 6종 (상점 미판매 · 상자에서만) */
+    ,{ id: 'te1', name: '오늘도 기부천사', egg: true, note: '오늘도 정성껏 기부했습니다' }
+    ,{ id: 'te2', name: '손이 운다', egg: true, note: '패가 안 풀려 손이 저절로 운다' }
+    ,{ id: 'te3', name: '쫄보의 정석', egg: true, note: '레이즈는 무서워요' }
+    ,{ id: 'te4', name: '콜만 하는 사람', egg: true, note: '콜! 그다음도 콜!' }
+    ,{ id: 'te5', name: '이번 판은 진짜다', egg: true, note: '이번엔 진짜 갑니다' }
+    ,{ id: 'te6', name: '패는 좋았다', egg: true, note: '패는 좋았는데… 결과는…' }
   ];
 
   /* ---------------- 배경 테마 ---------------- */
@@ -159,6 +193,47 @@
   CAT.UNLOCK_PACKS = {
     'meme20': { name: '사진 이모티콘 20종', n: 20 }
   };
+
+  /* ---------------- 🛠 관리자 코드 쿠폰 (v7.2) ----------------
+     쿠폰함에 이 코드를 넣으면 그 계정에 관리자 권한(meta.isAdmin)이 붙는다.
+     · 코드는 평문 비교만 하고 화면 어디에도 표시하지 않는다
+     · 관리자 권한은 계정 meta(Firestore holdem_users/{uid}.meta)로 함께 저장되어
+       새로고침·다른 기기에서도 유지된다
+     · 관리자 전용 꾸미기(🛡️ 운영자 · 관리자 테두리 · 관리자 칭호)가 함께 열린다 */
+  CAT.ADMIN_COUPON = 'HOLDEM-GM-7QK3-9XT4';
+  CAT.ADMIN_ITEMS = [
+    { kind: 'av', id: 'a20' }, { kind: 'av', id: 'a21' },
+    { kind: 'fr', id: 'fa' },
+    { kind: 'ti', id: 'tad' }, { kind: 'ti', id: 'tad2' }
+  ];
+
+  /* ---------------- 🏷️ 칭호 상자 3종 (v7.3) ----------------
+     · 일반/희귀/고급 — 등급표(tier) 가중치로 칭호를 뽑는다
+     · 이스터에그(egg) 칭호는 세 상자 모두에 낮은 확률로 들어 있고, 당첨되면 전용 연출이 뜬다
+     · achOnly(업적 해금) 칭호는 어떤 상자에도 넣지 않는다 (CAT.TITLE_BOXES 에 등장하지 않음) */
+  CAT.TITLE_BOXES = [
+    {
+      id: 'tb1', name: '일반 칭호상자', ic: '🏷️', price: 60000, tone: 'common',
+      note: '기본·10만칩 칭호 위주 · 이스터에그 아주 낮음',
+      weights: { free: 30, low: 52, mid: 15, high: 2, egg: 1 },
+      refund: { free: 5, low: 15, mid: 40, high: 120, egg: 200 },
+      table: '기본 칭호 30% · 10만칩 칭호 52% · 35만칩 칭호 15% · 100만칩 칭호 2% · 🥚 이스터에그 1%'
+    },
+    {
+      id: 'tb2', name: '희귀 칭호상자', ic: '🎖️', price: 220000, tone: 'advanced',
+      note: '기본~100만칩 (100만칩은 극히 낮음) · 이스터에그 낮음',
+      weights: { free: 12, low: 48, mid: 33, high: 4, egg: 3 },
+      refund: { free: 8, low: 25, mid: 60, high: 180, egg: 260 },
+      table: '기본 칭호 12% · 10만칩 칭호 48% · 35만칩 칭호 33% · 100만칩 칭호 4% · 🥚 이스터에그 3%'
+    },
+    {
+      id: 'tb3', name: '고급 칭호상자', ic: '👑', price: 550000, tone: 'legend',
+      note: '35만칩 ~ 100만칩 · 이스터에그 조금 높음',
+      weights: { free: 0, low: 0, mid: 55, high: 39, egg: 6 },
+      refund: { free: 0, low: 0, mid: 90, high: 260, egg: 320 },
+      table: '35만칩 칭호 55% · 100만칩 칭호 39% · 🥚 이스터에그 6%'
+    }
+  ];
 
   /* ---------------- 상자 ---------------- */
   /* 확률표는 등급별 가중치(0~100). 같은 등급 안에서 아이템은 균등 추첨. */
