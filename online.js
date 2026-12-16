@@ -11,14 +11,14 @@
   function money(n) { return (App || window.HoldemApp).money(n); }
   function sleep(ms) { return (App || window.HoldemApp).sleep(ms); }
 
-  /* ---- 기존 앱(용돈 플래너·공부 플래너)과 같은 Firebase 프로젝트 ---- */
+  /* ---- 홀덤 전용 Firebase 프로젝트 (용돈 통장과 분리된 holdem-server-a9429) ---- */
   var CONFIG = {
-    apiKey: 'AIzaSyDBDWeDGqlFmGuOkOkpeRsq7orHPSMKeaE',
-    authDomain: 'allowance-planner.firebaseapp.com',
-    projectId: 'allowance-planner',
-    storageBucket: 'allowance-planner.firebasestorage.app',
-    messagingSenderId: '366450620967',
-    appId: '1:366450620967:web:176aa3f39e0227af626c02'
+    apiKey: 'AIzaSyA_Or-fhxGkkLVs41sL8zjDrG8A0m99mT0',
+    authDomain: 'holdem-server-a9429.firebaseapp.com',
+    projectId: 'holdem-server-a9429',
+    storageBucket: 'holdem-server-a9429.firebasestorage.app',
+    messagingSenderId: '777551312544',
+    appId: '1:777551312544:web:b115cddb8e3e211d1b3bc5'
   };
   var ID_DOMAIN = 'allowance.app';
   var MOCK = /[?&]mock=1/.test(location.search);
