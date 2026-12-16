@@ -33,6 +33,9 @@
   var ACTION_CONFIRM_MS = 4000;     // 반영 확인 대기
   var NEARBY_RADIUS_KM = 5;         // 근처 방 반경
   var LOBBY_TTL_MS = 90 * 1000;     // 로비에서 방 신호가 이만큼 없으면 유령 방으로 숨긴다
+  var IDLE_END_MS = 3 * 60 * 60 * 1000;   // v7.4 — 3시간 넘게 아무 신호도 없는 방은 버려진 방으로 보고 닫는다
+  var IDLE_END_GAP_MS = 10 * 60 * 1000;   // 한 번 정리한 뒤 다시 살피기까지의 간격
+  var IDLE_END_MAX = 3;                   // 한 번에 닫는 방 수
   var TX_RETRY_BACKOFF = [120, 250, 500, 900, 1500];   // 입장·방 생성 충돌 재시도 간격 (최대 5회)
   var PRESENCE_MIN_GAP_MS = 2500;   // 같은 presence 를 이 간격 안에 또 쓰지 않는다
 
@@ -75,6 +78,9 @@
     sentHand: -1,
     autoNext: null,
     lobby: null,              // 대시보드: 대기 중인 공개 방 목록
+    autoEndAt: 0,             // 마지막으로 버려진 방을 살핀 시각
+    autoEnding: false,        // 정리 중(중복 방지)
+    autoEnded: 0,             // 이번 세션에서 닫은 방 수
     lobbyState: 'idle',       // idle | loading | ready | error
     lobbyUnsub: null,
     resultTimer: null,
@@ -272,6 +278,8 @@
       O.error = 'Firestore 권한이 없어요. 콘솔에서 규칙을 게시하면 ' + (what || '온라인 기능') + '이(가) 동작해요.';
     } else if (/unavailable|network|failed/i.test(code)) {
       O.error = '서버에 연결하지 못했어요. 인터넷을 확인해 주세요.';
+    } else if (/ENDED/.test(code)) {
+      O.error = '이미 끝난 방이에요. 새 방을 만들어 친구를 초대해 주세요.';
     } else if (/NOT_FOUND/.test(code)) {
       O.error = '그 방을 찾을 수 없어요. 코드를 확인해 주세요.';
     } else if (/FULL/.test(code)) {
@@ -612,6 +620,56 @@
       return last > 0 && (now - last) < LOBBY_TTL_MS;
     });
   }
+
+  /* ================= v7.4 — 버려진 방 자동 정리 =================
+   * 섯다 v2.19.0 은 실시간 서버(Firebase RTDB)의 onDisconnect 로 방장이 사라진 방을
+   * 서버가 스스로 지운다. 홀덤은 Firestore 라 그런 자동 삭제가 없어서, 브라우저를 그냥
+   * 닫고 나간 방이 'waiting'/'playing' 인 채로 계속 쌓인다(로비는 90초 뒤 숨기지만 문서는 남는다).
+   *   → 로비를 보는 로그인 사용자가, 3시간 넘게 아무 신호(updatedAt·createdAt·presence)도
+   *     없는 방을 'ended' 로 닫는다. 살아 있는 방은 presence 하트비트(8초)가 계속 남으므로
+   *     건드리지 않고, 내가 들어가 있는 방도 건드리지 않는다.
+   *   · 쓰기 전에 방 문서를 다시 읽어 그 사이 누가 들어왔는지 한 번 더 확인한다.
+   *   · 한 번에 3개까지, 10분에 한 번만 살핀다(로비 스냅샷이 presence 마다 오기 때문).
+   * ========================================================= */
+  function roomLastSignal(r) {
+    var last = Math.max(stampAny(r && r.updatedAt), stampAny(r && r.createdAt));
+    var pres = (r && r.presence) || {};
+    Object.keys(pres).forEach(function (k) { last = Math.max(last, stampAny(pres[k])); });
+    return last;
+  }
+  function idleRoomsOf(rooms, now) {
+    now = now || Date.now();
+    return (rooms || []).filter(function (r) {
+      if (!r || !r.id) return false;
+      if (r.status !== 'waiting' && r.status !== 'playing') return false;
+      if (O.roomId && (r.id === O.roomId || r.code === O.roomId)) return false;
+      var last = roomLastSignal(r);
+      return last > 0 && (now - last) >= IDLE_END_MS;
+    }).slice(0, IDLE_END_MAX);
+  }
+  function autoEndIdleRooms(rooms) {
+    if (!O.user || !O.backend || !O.backend.merge) return 0;
+    if (O.autoEnding) return 0;
+    var now = Date.now();
+    if (O.autoEndAt && (now - O.autoEndAt) < IDLE_END_GAP_MS) return 0;
+    var idle = idleRoomsOf(rooms, now);
+    O.autoEndAt = now;
+    if (!idle.length) return 0;
+    O.autoEnding = true;
+    var jobs = idle.map(function (r) {
+      var path = 'holdem_rooms/' + r.id;
+      return Promise.resolve(O.backend.get(path)).then(function (fresh) {
+        if (!fresh) return null;
+        if (fresh.status !== 'waiting' && fresh.status !== 'playing') return null;
+        var last = roomLastSignal(fresh);
+        if (!(last > 0 && (Date.now() - last) >= IDLE_END_MS)) return null;   // 그 사이 누가 들어왔다
+        return Promise.resolve(O.backend.merge(path, { status: 'ended', closedBy: 'auto', closedAt: Date.now() }))
+          .then(function () { O.autoEnded = (O.autoEnded || 0) + 1; return r.id; });
+      }).catch(function () { return null; });
+    });
+    Promise.all(jobs).then(function () { O.autoEnding = false; }, function () { O.autoEnding = false; });
+    return idle.length;
+  }
   function refreshLobbyOnResume() {
     if (!O.user || !O.backend) return;
     var stale = !O.lobbyUnsub || O.lobbyState === 'error' || !O.lobbyAt || (Date.now() - O.lobbyAt) > 8000;
@@ -777,6 +835,7 @@
         O.lobby = rooms || [];
         O.lobbyState = 'ready';
         O.lobbyAt = Date.now();
+        autoEndIdleRooms(O.lobby);            // v7.4 — 오래 버려진 방은 이때 정리된다
         if (App && App.paintHome) App.paintHome();
       }, function (e) {
         if (permDenied(e)) O.rulesNeeded = true;
@@ -1056,6 +1115,11 @@
     O.roomId = code;
     (async function () {
       try {
+        /* v7.4 — 이미 끝난 방(방장이 닫았거나 오래 접속이 없어 정리된 방)에는 앉지 않는다.
+           예전에는 끝난 방에도 좌석을 만들고, 감시가 첫 상태를 받은 뒤에야 쫓겨났다. */
+        var before = await O.backend.get(roomPath());
+        if (!before) { var e404 = new Error('NOT_FOUND'); e404.code = 'NOT_FOUND'; throw e404; }
+        if (before.status === 'ended') { var eEnd = new Error('ENDED'); eEnd.code = 'ENDED'; throw eEnd; }
         var room = await O.backend.join(roomPath(), { uid: O.uid, name: nick(), chips: myChips, isBot: false, decor: myDecor() });
         O.room = room; O.phase = room && room.status === 'playing' ? 'playing' : 'waiting';
         O.isHost = !!(room && room.hostUid === O.uid);
@@ -1189,7 +1253,10 @@
     if (room.status === 'playing' && window.HoldemApp) window.HoldemApp.closeHome();
     var mine = (room.seats || []).filter(function (s) { return s.uid === O.uid; })[0];
     if (mine) O.myRoomSeat = mine.seat;
-    if (room.status === 'ended') { toast('방장이 방을 닫았어요'); leaveRoom(true); return; }
+    if (room.status === 'ended') {
+      toast(room.closedBy === 'auto' ? '오래 접속이 없던 방이라 정리했어요' : '방장이 방을 닫았어요');
+      leaveRoom(true); return;
+    }
 
     // 방장이 바뀌었다
     if (wasHost && !O.isHost) {
@@ -2900,6 +2967,8 @@
       qrSvg: inviteQrSvg, inviteUrl: function () { return location.origin + location.pathname + (O.room ? '?room=' + roomCode() : ''); },
       resync: resync, netState: function () { return O.net; }, resyncCount: function () { return O.resyncCount || 0; },
       freshLobbyRooms: freshLobbyRooms, resetBusy: function () { O.busy = false; },
+      autoEndIdleRooms: autoEndIdleRooms, idleRoomsOf: idleRoomsOf, roomLastSignal: roomLastSignal,
+      IDLE_END_MS: IDLE_END_MS, IDLE_END_GAP_MS: IDLE_END_GAP_MS,
       saveProfile: saveProfile, queueChips: queueChips, flushChips: flushChips,
       queueBank: queueBank, flushBank: flushBank,
       chatMessages: chatMessages, sendChat: sendChat,

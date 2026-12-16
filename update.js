@@ -14,7 +14,7 @@
 
   var metaV = document.querySelector('meta[name="app-version"]');
   var metaB = document.querySelector('meta[name="app-build"]');
-  var APP_VERSION = ((metaV && metaV.content) || '7.3.1').trim();
+  var APP_VERSION = ((metaV && metaV.content) || '7.4.0').trim();
   var APP_BUILD = ((metaB && metaB.content) || window.HOLDEM_BUILD || '').trim();
 
   var VERSION_URL = 'version.json';
@@ -25,7 +25,16 @@
   /* ---------------- 패치 노트 (최신이 위) ---------------- */
   var NOTES = [
     {
-      v: '7.3.1', date: '2026-12-17', latest: true,
+      v: '7.4.0', date: '2026-12-17', latest: true,
+      items: [
+        '🧹 버려진 방 자동 정리 — 브라우저를 그냥 닫거나 연결이 끊긴 채로 남은 방은 3시간 뒤 로비를 보는 계정이 알아서 「끝난 방」으로 닫습니다. 섯다 v2.19.0 이 서버에서 자동으로 지우는 방 정리를, 서버가 스스로 지워 주지 않는 홀덤 방식(Firestore)에 맞춰 옮겼습니다',
+        '🙅 정리된 방에 코드로 들어가면 「오래 접속이 없던 방이라 정리했어요」라고 알려 줍니다 (그 전에는 방장이 닫은 방과 구분이 없었습니다)',
+        '🛡️ 살아 있는 방은 건드리지 않습니다 — 접속 중인 사람은 8초마다 신호를 남기고, 방을 닫기 전에 한 번 더 확인한 뒤 닫습니다(한 번에 3개 · 10분에 한 번)',
+        '🔎 덕분에 오래된 방이 쌓여도 로비 목록(최대 30개)이 새로 열린 친구 방을 가리지 않습니다'
+      ]
+    },
+    {
+      v: '7.3.1', date: '2026-12-17',
       items: [
         '🏷️ 상점 › 칭호 카드에서 업적 해금 조건(예: 「🌊 리버 카드로 역전승 10회」)이 잘리지 않고 두 줄로 보이도록 고쳤습니다'
       ]
