@@ -1525,3 +1525,33 @@ body.on-home .emote-fab{display:none}
   .ev-list .ev-card:nth-child(3){grid-column:1 / -1}
   .ev-foot-note{max-width:560px}
 }
+
+/* ============================================================
+   v7.x — 🖼️ 사진 이모티콘 20종 (256px webp · 쿠폰 해금/지급)
+   ============================================================ */
+.ci-art{height:52px}
+.ci-em-pic{display:block; width:50px; height:50px; border-radius:11px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.ci-em-pic .em-pic-img{width:100%; height:100%; object-fit:cover; display:block; border-radius:11px; background:#0d1a13}
+.em-item.pic{height:auto; aspect-ratio:1/1; padding:2px; overflow:hidden}
+.em-item.pic .em-pic-img{width:100%; height:100%; object-fit:cover; display:block; border-radius:10px; background:#0d1a13}
+#metaScroll .em-grid{grid-template-columns:repeat(auto-fill,minmax(60px,1fr))}
+.ep-item.pic{padding:6px 4px 5px}
+.ep-emo.pic{display:block; line-height:0}
+.ep-emo.pic .ep-pic-img{width:58px; height:58px; object-fit:cover; border-radius:12px; display:block; background:#0d1a13; box-shadow:0 2px 8px rgba(0,0,0,.35)}
+#emoteBody .ep-grid{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))}
+.cos-item.locked{opacity:.82}
+.cos-item.locked .ci-state{color:#ffd479; background:rgba(239,203,131,.12); border-color:rgba(239,203,131,.34)}
+#shopScroll .cos-item.locked .ci-state{font-size:8.5px; letter-spacing:-.2px}
+.em-lock-hint{color:#d9c491}
+.em-lock-hint b{color:#f3d79b}
+
+/* 말풍선 — 사진 이모티콘 */
+.seat-bubble.pic{padding:4px 4px 5px; border-radius:14px}
+.seat-bubble.slot.pic{max-width:132px; padding:4px 5px 5px}
+.seat-bubble .sb-tx.em-pic{display:block; line-height:0; white-space:normal}
+.seat-bubble .sb-tx.em-pic .sb-img{display:block; width:104px; height:104px; border-radius:10px; object-fit:cover; background:#0d1a13}
+@media (max-width:760px){
+  .seat-bubble.slot.pic{max-width:96px; padding:3px 4px 4px}
+  .seat-bubble .sb-tx.em-pic .sb-img{width:84px; height:84px; border-radius:8px}
+  .ep-emo.pic .ep-pic-img{width:52px; height:52px}
+}

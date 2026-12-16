@@ -71,6 +71,8 @@
     bx: {},
     deal: { d: '', items: [] },
     newItems: {},
+    /* v7.x — 쿠폰으로 영구 해금한 상점 상품팩 (예: meme20 = 사진 이모티콘 20종) */
+    unlockedPacks: {},
     sound: true,
     lbOn: true,
     hideLb: false,
@@ -157,6 +159,12 @@
     s.newItems = {};
     var ni = (raw.newItems && typeof raw.newItems === 'object') ? raw.newItems : {};
     Object.keys(ni).forEach(function (k) { if (k.indexOf(':') > 0) s.newItems[k] = num(ni[k]); });
+    /* v7.x — 쿠폰 해금 상품팩 (영구) */
+    s.unlockedPacks = {};
+    var upk = (raw.unlockedPacks && typeof raw.unlockedPacks === 'object') ? raw.unlockedPacks : {};
+    Object.keys(upk).forEach(function (k) {
+      if (upk[k] && typeof k === 'string') s.unlockedPacks[k.slice(0, 32)] = num(upk[k]) || 1;
+    });
     /* v7 — 이벤트 진행/수령 · 퀴즈 · 럭키 카드 · 최근 핸드 */
     var ev = raw.ev || {};
     s.ev = { d: String(ev.d || '').slice(0, 10), prog: {}, claimed: {}, night: floor(ev.night) };
@@ -498,6 +506,8 @@
     ['av', 'fr', 'ti', 'bd', 'em'].forEach(function (k) {
       listOf(k).forEach(function (it) {
         if (!it || !it.id || it.gacha || it.attend) return;
+        /* 쿠폰 전용(사진 이모티콘 20종)은 오늘의 특가 풀에서도 뺀다 — 해금 전/후 모두 무작위 할인으로 풀리지 않게 */
+        if (it.couponOnly || it.unlockPack) return;
         if (!(it.price || it.gem)) return;
         if (owns(k, it.id)) return;
         out.push({ kind: k, id: it.id });
@@ -667,6 +677,32 @@
   }
   HM.grant = grant;
 
+  /* ---- 🖼️ 사진 이모티콘 — 채팅·말풍선·말풍선 밖 렌더 도우미 ----
+   *  사진 이모티콘은 채팅에 [em:m01] 같은 토큰으로 실려 상대방 화면에서도 같은 그림이 뜬다.
+   *  텍스트 이모지는 예전처럼 이모지 글자 그대로를 쓴다. */
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function emoteToken(it) {
+    if (!it) return '';
+    return it.img ? '[em:' + it.id + ']' : String(it.e == null ? '' : it.e);
+  }
+  HM.emoteToken = emoteToken;
+  function emoteFromText(txt) {
+    var m = /^\[em:([a-zA-Z0-9_]+)\]$/.exec(String(txt == null ? '' : txt).trim());
+    if (!m) return null;
+    var it = itemOf('em', m[1]);
+    return (it && it.img) ? it : null;
+  }
+  HM.emoteFromText = emoteFromText;
+  function emoteImgTag(it, cls) {
+    if (!it || !it.img) return '';
+    return '<img class="' + (cls || 'em-pic') + '" src="' + escHtml(it.img) + '" alt="' + escHtml(it.name || '') + '" draggable="false">';
+  }
+  HM.emoteImgTag = emoteImgTag;
+
   /* 조건(req/ch/보스) 충족 여부 */
   function reqMet(req) {
     if (!req) return false;
@@ -696,6 +732,7 @@
     if (!it) return false;
     if (it.free) return true;
     if (it.attend) return false;            /* 출석 완주 보상 — 상점·상자에서는 열리지 않는다 */
+    if (it.couponOnly) return packUnlocked(it.unlockPack);   /* 쿠폰 해금 전용 상품 */
     if (it.req) return reqMet(it.req);
     if (it.ch) return !!M.chapClaimed[it.ch];
     if (it.price || it.gem || it.gacha) return true;
@@ -703,10 +740,27 @@
   }
   HM.unlocked = unlocked;
 
+  /* ---- 🔓 쿠폰 해금 상품팩 (meta.unlockedPacks 에 영구 저장 · 계정 meta 로 동기화) ---- */
+  function packUnlocked(key) {
+    return !!(key && M.unlockedPacks && M.unlockedPacks[key]);
+  }
+  HM.packUnlocked = packUnlocked;
+  function unlockPack(key) {
+    if (!key) return false;
+    if (!M.unlockedPacks || typeof M.unlockedPacks !== 'object') M.unlockedPacks = {};
+    var fresh = !M.unlockedPacks[key];
+    M.unlockedPacks[key] = Date.now();
+    save(true);
+    if (fresh && HM.onChange) HM.onChange();
+    return fresh;
+  }
+  HM.unlockPack = unlockPack;
+
   function reqText(it) {
     if (!it) return '';
     if (it.free) return '기본';
     if (it.attend) return '출석 7일 완주';
+    if (it.couponOnly && !packUnlocked(it.unlockPack)) return '🔒 쿠폰 해금 필요';
     if (it.gacha) return '상자 한정 · ' + (CAT.RARITY[it.rarity] || {}).name;
     if (it.price) return money(it.price) + '칩';
     if (it.gem) return '💎 ' + money(it.gem);
@@ -741,6 +795,9 @@
     if (owns(kind, id)) return { err: '이미 보유한 아이템이에요', already: true };
     if (it.gacha) return { err: '상자에서만 나오는 한정 아이템이에요 — 🎁 상자 뽑기에서 도전해 보세요' };
     if (it.attend) return { err: '출석 7일을 완주하면 받는 칭호예요' };
+    if (it.couponOnly && !packUnlocked(it.unlockPack)) {
+      return { err: '🔒 쿠폰 해금이 필요해요 — 🎟 쿠폰함에서 상점 해금 쿠폰을 입력해 주세요', locked: true };
+    }
     if (it.req || it.ch) {
       if (!unlocked(it)) return { err: '아직 잠겨 있어요 — ' + reqText(it) + ' 조건을 달성하면 열려요' };
     }

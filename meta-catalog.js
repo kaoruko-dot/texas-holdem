@@ -123,8 +123,42 @@
     { id: 'ep3', e: '🍾', name: '샴페인', gem: 50 },
     { id: 'eb1', e: '🍀', name: '네잎클로버', gacha: true, rarity: 'common' },
     { id: 'eb2', e: '🦈', name: '샤크', gacha: true, rarity: 'advanced' },
-    { id: 'eb3', e: '🃏', name: '조커', gacha: true, rarity: 'rare' }
+    { id: 'eb3', e: '🃏', name: '조커', gacha: true, rarity: 'rare' },
+    /* v7.x — 🖼️ 사진 이모티콘 20종 (쿠폰 해금 전용 · 오늘의 특가·상자 풀에는 나오지 않는다)
+     *  · couponOnly: 상점 해금 쿠폰(UNLOCK_COUPONS[meme20])을 입력해야 구매 가능
+     *  · coupon: 이모티콘 1종을 즉시 지급하는 고유 쿠폰 코드
+     *  · 흰 글씨 9종 1,500,000칩 / 노란 글씨 11종 2,500,000칩 */
+    { id: 'm01', e: '🖼️', name: '우마이', img: 'assets/emotes/m01.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UMAI-73' },
+    { id: 'm02', e: '🖼️', name: '묻고 더블로 가!', img: 'assets/emotes/m02.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DOUBLE-48' },
+    { id: 'm03', e: '🖼️', name: '나이쨔', img: 'assets/emotes/m03.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-NAICHA-64' },
+    { id: 'm04', e: '🖼️', name: '고민되네', img: 'assets/emotes/m04.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-GOMIN-19' },
+    { id: 'm05', e: '🖼️', name: '다이', img: 'assets/emotes/m05.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DAI-52' },
+    { id: 'm06', e: '🖼️', name: '우우~', img: 'assets/emotes/m06.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UUU-37' },
+    { id: 'm07', e: '🖼️', name: '안해', img: 'assets/emotes/m07.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-ANHAE-85' },
+    { id: 'm08', e: '🖼️', name: '이거지', img: 'assets/emotes/m08.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-IGEOJI-41' },
+    { id: 'm09', e: '🖼️', name: '콜', img: 'assets/emotes/m09.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-CALL-67' },
+    { id: 'm10', e: '🖼️', name: '(불구경)', img: 'assets/emotes/m10.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-BUL-93' },
+    { id: 'm11', e: '🖼️', name: '(화남)', img: 'assets/emotes/m11.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-HWANAM-58' },
+    { id: 'm12', e: '🖼️', name: '(꿀잠)', img: 'assets/emotes/m12.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-KKULJAM-20' },
+    { id: 'm13', e: '🖼️', name: '(멘붕)', img: 'assets/emotes/m13.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-MENBUNG-14' },
+    { id: 'm14', e: '🖼️', name: '(동공지진)', img: 'assets/emotes/m14.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DONGGONG-79' },
+    { id: 'm15', e: '🖼️', name: '(기억삭제)', img: 'assets/emotes/m15.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DELETE-31' },
+    { id: 'm16', e: '🖼️', name: '(언짢)', img: 'assets/emotes/m16.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UNJJAM-46' },
+    { id: 'm17', e: '🖼️', name: '(두두등장)', img: 'assets/emotes/m17.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DUDU-82' },
+    { id: 'm18', e: '🖼️', name: '(표정관리)', img: 'assets/emotes/m18.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-POKJUNG-55' },
+    { id: 'm19', e: '🖼️', name: '(의심)', img: 'assets/emotes/m19.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UISIM-28' },
+    { id: 'm20', e: '🖼️', name: '(쪼는 중)', img: 'assets/emotes/m20.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-JJOLE-70' }
   ];
+
+  /* ---------------- 상점 해금 쿠폰 (v7.x) ----------------
+     코드를 쿠폰함에 입력하면 meta.unlockedPacks[key] 에 영구 저장된다.
+     photoPack(20종) 은 couponOnly 아이템이라 이 해금 전에는 살 수 없다. */
+  CAT.UNLOCK_COUPONS = {
+    'MEMESTICKER20': 'meme20'
+  };
+  CAT.UNLOCK_PACKS = {
+    'meme20': { name: '사진 이모티콘 20종', n: 20 }
+  };
 
   /* ---------------- 상자 ---------------- */
   /* 확률표는 등급별 가중치(0~100). 같은 등급 안에서 아이템은 균등 추첨. */

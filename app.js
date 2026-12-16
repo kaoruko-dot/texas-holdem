@@ -1753,8 +1753,19 @@
     }
     return '<div class="chat-msg' + (me ? ' me' : '') + '">' +
       (me ? '' : '<span class="cm-who">' + esc(m.name || '?') + '</span>') +
-      '<span class="cm-body">' + esc(m.text || '') + '</span>' +
+      chatBodyHtml(m) +
       '<span class="cm-time">' + hhmm + '</span></div>';
+  }
+
+  /* 채팅 본문 — 사진 이모티콘 토큰([em:m01])은 그림으로, 일반 텍스트는 글자 그대로 */
+  function chatBodyHtml(m) {
+    var txt = String(m && m.text != null ? m.text : '');
+    var em = (window.HM && window.HM.emoteFromText) ? window.HM.emoteFromText(txt) : null;
+    if (em && em.img) {
+      return '<span class="cm-body cm-emote" title="' + esc(em.name || '') + '">' +
+        '<img class="cm-pic" src="' + esc(em.img) + '" alt="' + esc(em.name || '') + '" draggable="false"></span>';
+    }
+    return '<span class="cm-body">' + esc(txt) + '</span>';
   }
 
   function renderChat(force) {
@@ -2129,14 +2140,61 @@
     return String(v == null ? '' : v).replace(/\s+/g, '').toUpperCase();
   }
 
+  /* 쿠폰 카탈로그 찾기 — 상점 해금 쿠폰(UNLOCK_COUPONS) · 사진 이모티콘 즉시 지급 쿠폰(EMOTES[].coupon) */
+  function couponUnlockPack(code) {
+    var cat = window.HMCat;
+    return (cat && cat.UNLOCK_COUPONS && cat.UNLOCK_COUPONS[code]) || '';
+  }
+  function couponEmoteByCode(code) {
+    var cat = window.HMCat;
+    var list = (cat && cat.EMOTES) || [];
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].coupon === code) return list[i];
+    return null;
+  }
+
   // 쿠폰 사용 — { ok, msg, amount, balance }
   function useCoupon(raw) {
     var code = normalizeCoupon(raw);
     if (!code) return { ok: false, msg: '쿠폰 코드를 입력해 주세요.' };
-    if (!Object.prototype.hasOwnProperty.call(COUPONS, code)) {
+    var isChip = Object.prototype.hasOwnProperty.call(COUPONS, code);
+    var packKey = isChip ? '' : couponUnlockPack(code);
+    var em = (isChip || packKey) ? null : couponEmoteByCode(code);
+    if (!isChip && !packKey && !em) {
       return { ok: false, msg: '사용할 수 없는 쿠폰이에요. 코드를 다시 확인해 주세요.' };
     }
     if (usedCoupons().indexOf(code) >= 0) return { ok: false, msg: '이미 사용한 쿠폰이에요. 한 쿠폰은 한 번만 쓸 수 있어요.' };
+    /* ---- 🔓 상점 해금 쿠폰 — 사진 이모티콘 20종을 상점에서 살 수 있게 영구 해금 ---- */
+    if (packKey) {
+      var UM = window.HM;
+      if (!UM || !UM.unlockPack) return { ok: false, msg: '잠시 뒤에 다시 시도해 주세요.' };
+      if (UM.packUnlocked(packKey)) {
+        addUsedCoupon(code);
+        paintHome();
+        return { ok: true, unlockPack: packKey, code: code, msg: '🔓 사진 이모티콘 20종 상점은 이미 해금되어 있어요!' };
+      }
+      addUsedCoupon(code);
+      UM.unlockPack(packKey);
+      UM.save(true);
+      if (UM.sfx) UM.sfx('gem');
+      paintHome();
+      return { ok: true, unlockPack: packKey, code: code, msg: '🔓 사진 이모티콘 20종 상점 해금! 이제 🛒 상점 › 😀 이모티콘에서 살 수 있어요' };
+    }
+    /* ---- 🖼️ 사진 이모티콘 즉시 지급 쿠폰 — 칩 소모·상점 해금과 무관하게 바로 지급 ---- */
+    if (em) {
+      var EM = window.HM;
+      if (!EM || !EM.grant) return { ok: false, msg: '잠시 뒤에 다시 시도해 주세요.' };
+      if (EM.owns('em', em.id)) {
+        addUsedCoupon(code);
+        paintHome();
+        return { ok: false, already: true, emoteId: em.id, code: code, msg: '🖼️ 이미 보유 중인 이모티콘이에요 「' + em.name + '」 — 중복 지급되지 않았어요' };
+      }
+      addUsedCoupon(code);
+      EM.grant('em', em.id);
+      EM.save(true);
+      if (EM.sfx) EM.sfx('gem');
+      paintHome();
+      return { ok: true, emoteId: em.id, code: code, msg: '🖼️ 사진 이모티콘 「' + em.name + '」 지급 완료! 게임 중 😀 버튼에서 보낼 수 있어요' };
+    }
     var amount = COUPONS[code];
     addUsedCoupon(code);
     var next;
@@ -3860,10 +3918,12 @@
           msg.textContent = res.msg;
           msg.className = 'coupon-msg ' + (res.ok ? 'ok' : 'bad');
         }
-        if (res.ok) {
+        if (res.ok || res.already) {
           if ($('couponCode')) $('couponCode').value = '';
           paintCouponBox();
           toast(res.msg);
+        }
+        if (res.ok) {
           var balEl = $('couponBalance');
           if (balEl) balEl.classList.remove('bump');
           if (balEl) { void balEl.offsetWidth; balEl.classList.add('bump'); }

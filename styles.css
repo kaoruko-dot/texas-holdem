@@ -1967,3 +1967,8 @@ body.spectating .helper{display:none}
   color:#101a26; background:linear-gradient(160deg,#cdd9e8,#93a6c0);
   border-color:#5f7590; box-shadow:0 2px 9px rgba(0,0,0,.45);
 }
+
+/* v7.x — 채팅 속 사진 이모티콘 ([em:m01] 토큰 → 그림) */
+.chat-msg .cm-body.cm-emote{padding:3px; line-height:0; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); border-radius:14px}
+.chat-msg.me .cm-body.cm-emote{background:rgba(239,203,131,.16); border-color:rgba(239,203,131,.36); border-radius:14px 14px 4px 14px}
+.chat-msg .cm-body.cm-emote .cm-pic{display:block; width:64px; height:64px; border-radius:11px; object-fit:cover; background:#0d1a13}

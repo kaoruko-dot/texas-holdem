@@ -500,6 +500,7 @@
       return eq ? { key: 'on', label: '장착 중' } : { key: 'own', label: kind === 'em' ? '보유' : '장착' };
     }
     if (it.attend) return { key: 'attend', label: '출석 7일' };
+    if (it.couponOnly && !HM.packUnlocked(it.unlockPack)) return { key: 'locked', label: '🔒 쿠폰 해금 필요' };
     if (it.gacha) return { key: 'gacha', label: (CAT.RARITY[it.rarity] || {}).name + ' 상자' };
     var pr = HM.priceNow(kind, it.id);
     if (it.gem) return { key: 'gem', label: '💎 ' + money(pr.gems), off: pr.off, base: pr.base };
@@ -513,6 +514,7 @@
     if (kind === 'fr') return '<span class="ci-fr ' + frameClass(it.id) + '"><i></i></span>';
     if (kind === 'ti') return '<span class="ci-ti">' + esc(it.id ? it.name : '없음') + '</span>';
     if (kind === 'bd') return '<span class="ci-bd ' + bdClass(it.id) + '"></span>';
+    if (it.img) return '<span class="ci-em ci-em-pic">' + HM.emoteImgTag(it, 'em-pic-img') + '</span>';
     return '<span class="ci-em">' + esc(it.e) + '</span>';
   }
 
@@ -553,7 +555,7 @@
       var owned = list.filter(function (e) { return HM.owns('em', e.id); });
       box.innerHTML =
         '<div class="em-grid">' + owned.map(function (e) {
-          return '<button class="em-item' + (HM.isNew('em', e.id) ? ' fresh' : '') + '" type="button" data-em="' + e.id + '" title="' + esc(e.name) + '">' + esc(e.e) + newBadge('em', e.id) + '</button>';
+          return '<button class="em-item' + (e.img ? ' pic' : '') + (HM.isNew('em', e.id) ? ' fresh' : '') + '" type="button" data-em="' + e.id + '" title="' + esc(e.name) + '">' + (e.img ? HM.emoteImgTag(e, 'em-pic-img') : esc(e.e)) + newBadge('em', e.id) + '</button>';
         }).join('') + '</div>' +
         '<p class="cos-hint">지금 쓸 수 있는 이모티콘 <b>' + owned.length + '</b>종(기본 포함) · 게임 중 테이블 아래 <b>😀</b> 버튼을 누르면 말풍선으로 뜨고 채팅에도 남아요.</p>' +
         '<div class="rowbtns narrow"><button class="btn ghost" type="button" data-goshop="em">🛒 상점 › 이모티콘</button></div>';
@@ -598,6 +600,8 @@
     var priceLine = '';
     if (owned) {
       priceLine = '<span class="ci-state">' + (st.key === 'on' ? '장착 중' : '보유') + '</span>';
+    } else if (st.key === 'locked') {
+      priceLine = '<span class="ci-state">' + esc(st.label) + '</span>';
     } else if (it.gacha) {
       priceLine = '<span class="ci-state">' + esc(st.label) + '</span>';
     } else if (it.price) {
@@ -629,7 +633,7 @@
       if (it.attend) return HM.owns(kind, it.id);
       return true;
     });
-    var order = { price: 0, gem: 1, gacha: 2, free: 3, lock: 4, own: 5, on: 6 };
+    var order = { price: 0, gem: 1, gacha: 2, locked: 3, free: 4, lock: 4, own: 5, on: 6 };
     return list.sort(function (a, b) {
       var sa = itemState(a, kind).key, sb = itemState(b, kind).key;
       return (order[sa] == null ? 9 : order[sa]) - (order[sb] == null ? 9 : order[sb]);
@@ -702,10 +706,13 @@
     else if (shopTab === 'box') content = shopBoxHtml();
     else if (shopTab === 'em') {
       var owned = HM.listOf('em').filter(function (e) { return HM.owns('em', e.id); });
-      var forSale = HM.listOf('em').filter(function (e) { return !HM.owns('em', e.id) && (e.gem || e.price || e.gacha); });
+      var forSale = HM.listOf('em').filter(function (e) { return !HM.owns('em', e.id) && (e.gem || e.price || e.gacha); })
+        .sort(function (a, b) { return (a.couponOnly ? 1 : 0) - (b.couponOnly ? 1 : 0); });
+      var picLocked = HM.listOf('em').some(function (e) { return e.couponOnly && !HM.owns('em', e.id) && !HM.packUnlocked(e.unlockPack); });
       content = '<div class="cos-sec"><h3>😀 이모티콘 <span>보유 ' + owned.length + '종 · 게임 중 😀 버튼</span></h3>' +
         '<div class="cos-grid">' + forSale.map(function (e) { return shopCell('em', e); }).join('') + '</div>' +
         (forSale.length ? '' : '<p class="cos-hint">살 수 있는 이모티콘을 모두 모았어요.</p>') +
+        (picLocked ? '<p class="cos-hint em-lock-hint">🔒 <b>사진 이모티콘 20종</b>은 🎟 <b>쿠폰함</b>에 상점 해금 쿠폰을 입력하면 열려요. (흰 글씨 9종 1,500,000칩 · 노란 글씨 11종 2,500,000칩)</p>' : '') +
         '<p class="cos-hint">이모티콘은 장착하지 않고, 게임 중 테이블 아래 <b>😀</b> 버튼에서 골라 보냅니다. 상자 한정 이모티콘은 되팔 수 없어요.</p></div>';
     } else {
       var items = shopKindList(shopTab);
@@ -871,6 +878,11 @@
         if (!it) return;
         if (isShop) {
           if (HM.owns(ikind, id)) { toast('이미 가진 상품이에요 — 🎨 꾸미기에서 장착하세요'); return; }
+          if (it.couponOnly && !HM.packUnlocked(it.unlockPack)) {
+            toast('🔒 쿠폰 해금이 필요해요 — 🎟 쿠폰함에서 상점 해금 쿠폰을 입력해 주세요');
+            HM.sfx('error');
+            return;
+          }
           if (it.gacha) { toast('상자에서만 나오는 한정 아이템이에요 — 🎁 상자 뽑기에서 도전!'); return; }
           if (it.attend) { toast('출석 7일을 완주하면 받는 칭호예요'); return; }
           if (it.price || it.gem) { showBuyConfirm(ikind, id); HM.sfx('click'); return; }
@@ -1543,13 +1555,14 @@
     if (!it) return;
     if (!HM.owns('em', id)) { toast('아직 보유하지 않은 이모티콘이에요'); return; }
     HM.clearNew('em', id);
+    var tok = HM.emoteToken(it);      /* 사진 이모티콘은 [em:m01] 토큰으로 실어 상대 화면에도 같은 그림이 뜬다 */
     if (App() && App().sendChat) {
-      App().sendChat(it.e);
+      App().sendChat(tok);
       selfEmoteAt = Date.now();
-      selfEmoteText = it.e;
+      selfEmoteText = tok;
       HM.sfx('click');
     }
-    bubbleMySeat(it.e, myNick());
+    bubbleMySeat(tok, myNick());
     closeModal('emoteModal');
   }
   HM.sendEmote = sendEmote;
@@ -1560,8 +1573,8 @@
     if (!body) return;
     var owned = HM.listOf('em').filter(function (e) { return HM.owns('em', e.id); });
     body.innerHTML = '<div class="ep-grid">' + owned.map(function (e) {
-      return '<button class="ep-item" type="button" data-ep="' + e.id + '" title="' + esc(e.name) + '">' +
-        '<span class="ep-emo">' + esc(e.e) + '</span><span class="ep-nm">' + esc(e.name) + '</span>' +
+      return '<button class="ep-item' + (e.img ? ' pic' : '') + '" type="button" data-ep="' + e.id + '" title="' + esc(e.name) + '">' +
+        '<span class="ep-emo' + (e.img ? ' pic' : '') + '">' + (e.img ? HM.emoteImgTag(e, 'ep-pic-img') : esc(e.e)) + '</span><span class="ep-nm">' + esc(e.name) + '</span>' +
       '</button>';
     }).join('') + '</div>' +
       '<p class="cos-hint">고르면 테이블에 말풍선으로 뜨고 채팅에도 남아요 · 이모티콘은 🛒 상점 › 이모티콘에서 더 살 수 있어요.</p>';
@@ -1653,8 +1666,15 @@
     var b = document.createElement('div');
     b.className = 'seat-bubble' + (layer ? ' slot' : '');
     b.dataset.for = el.dataset.i != null ? el.dataset.i : '';
-    b.innerHTML = (sender ? '<span class="sb-nm">' + esc(String(sender).slice(0, 10)) + '</span>' : '') +
-      '<b class="sb-tx">' + esc(text) + '</b>';
+    var em = HM.emoteFromText(text);
+    if (em) {
+      b.classList.add('pic');
+      b.innerHTML = (sender ? '<span class="sb-nm">' + esc(String(sender).slice(0, 10)) + '</span>' : '') +
+        '<b class="sb-tx em-pic" title="' + esc(em.name || '') + '">' + HM.emoteImgTag(em, 'sb-img') + '</b>';
+    } else {
+      b.innerHTML = (sender ? '<span class="sb-nm">' + esc(String(sender).slice(0, 10)) + '</span>' : '') +
+        '<b class="sb-tx">' + esc(text) + '</b>';
+    }
     host.appendChild(b);
     if (layer && wrap) {
       var place = function () {
@@ -1675,6 +1695,8 @@
       };
       place();
       b.__place = place;
+      var bim = b.querySelector('img');
+      if (bim) { bim.addEventListener('load', function () { try { place(); } catch (e) { /* ignore */ } }); }
       setTimeout(place, 220);
     }
     setTimeout(function () { b.classList.add('out'); }, 2400);
@@ -1708,8 +1730,9 @@
       shownIds[m.id] = 1;
       var txt = String(m.text || '').trim();
       if (!txt) return;
-      // 이모티콘(짧은 이모지)만 말풍선으로
-      if (Array.from(txt).length > 3) return;
+      // 사진 이모티콘 토큰([em:m01]) 또는 짧은 이모지만 말풍선으로
+      var em = HM.emoteFromText(txt);
+      if (!em && Array.from(txt).length > 3) return;
       /* 내가 방금 😀 버튼으로 보낸 것은 이미 띄웠다 — 두 번 뜨지 않게 */
       if (myUid && String(m.uid || '') === myUid && Date.now() - selfEmoteAt < 3000 && txt === selfEmoteText) return;
       var seats = document.querySelectorAll('#seats .seat');
