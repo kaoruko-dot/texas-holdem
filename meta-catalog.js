@@ -210,24 +210,25 @@
   /* ---------------- 🏷️ 칭호 상자 3종 (v7.3) ----------------
      · 일반/희귀/고급 — 등급표(tier) 가중치로 칭호를 뽑는다
      · 이스터에그(egg) 칭호는 세 상자 모두에 낮은 확률로 들어 있고, 당첨되면 전용 연출이 뜬다
-     · achOnly(업적 해금) 칭호는 어떤 상자에도 넣지 않는다 (CAT.TITLE_BOXES 에 등장하지 않음) */
+     · achOnly(업적 해금) 칭호는 어떤 상자에도 넣지 않는다 (CAT.TITLE_BOXES 에 등장하지 않음)
+     · v7.4.1 (2026-12-17) 가격 조정 — 일반 50,000 · 희귀 100,000 · 고급 500,000칩 */
   CAT.TITLE_BOXES = [
     {
-      id: 'tb1', name: '일반 칭호상자', ic: '🏷️', price: 60000, tone: 'common',
+      id: 'tb1', name: '일반 칭호상자', ic: '🏷️', price: 50000, tone: 'common',
       note: '기본·10만칩 칭호 위주 · 이스터에그 아주 낮음',
       weights: { free: 30, low: 52, mid: 15, high: 2, egg: 1 },
       refund: { free: 5, low: 15, mid: 40, high: 120, egg: 200 },
       table: '기본 칭호 30% · 10만칩 칭호 52% · 35만칩 칭호 15% · 100만칩 칭호 2% · 🥚 이스터에그 1%'
     },
     {
-      id: 'tb2', name: '희귀 칭호상자', ic: '🎖️', price: 220000, tone: 'advanced',
+      id: 'tb2', name: '희귀 칭호상자', ic: '🎖️', price: 100000, tone: 'advanced',
       note: '기본~100만칩 (100만칩은 극히 낮음) · 이스터에그 낮음',
       weights: { free: 12, low: 48, mid: 33, high: 4, egg: 3 },
       refund: { free: 8, low: 25, mid: 60, high: 180, egg: 260 },
       table: '기본 칭호 12% · 10만칩 칭호 48% · 35만칩 칭호 33% · 100만칩 칭호 4% · 🥚 이스터에그 3%'
     },
     {
-      id: 'tb3', name: '고급 칭호상자', ic: '👑', price: 550000, tone: 'legend',
+      id: 'tb3', name: '고급 칭호상자', ic: '👑', price: 500000, tone: 'legend',
       note: '35만칩 ~ 100만칩 · 이스터에그 조금 높음',
       weights: { free: 0, low: 0, mid: 55, high: 39, egg: 6 },
       refund: { free: 0, low: 0, mid: 90, high: 260, egg: 320 },
