@@ -878,6 +878,7 @@
     App.setActionHandler(null);
     App.setNextHandHandler(null);
     App.setOnlineRefill(null);
+    if (App.setExtraSeats) App.setExtraSeats([]);   // 방에서 기다리던 좌석은 지운다
     if (!silent) {
       App.setModeUI('single');
       if (!App.S.table || App.S.table.phase === 'idle') App.openSettings('게임 설정');
@@ -952,6 +953,8 @@
         O.engine.seats.forEach(function (x) {
           if (x.uid && alive.indexOf(x.uid) < 0 && !x.left) { x.left = true; gone.push(x.i); }
         });
+        // 진행 중에 새로 들어온 사람은 '참가 대기' 좌석으로 바로 보여 준다
+        showPendingSeats();
         if (gone.length) { handleLeftSeats(gone); return; }
       }
       var pa = room.game && room.game.pendingAction;
@@ -1118,6 +1121,22 @@
   }
   syncRoomSeatsIntoEngine.rejoined = [];
 
+  /* 방 문서에만 있고 엔진 좌석에는 아직 없는 사람 = 진행 중에 들어와 다음 핸드를 기다리는 사람 */
+  function pendingRoomSeats() {
+    var st = O.engine, room = O.room;
+    if (!st || !room || !Array.isArray(room.seats)) return [];
+    var have = {};
+    st.seats.forEach(function (s) { if (s.uid) have[s.uid] = true; });
+    return room.seats.filter(function (s) {
+      return s && s.uid && !s.isBot && !s.left && !have[s.uid];
+    }).map(function (s) { return { name: s.name, chips: s.chips }; });
+  }
+  /* 기다리는 사람을 테이블에 '참가 대기' 좌석으로 보여 준다 (방장 화면) */
+  function showPendingSeats() {
+    if (!App || typeof App.setExtraSeats !== 'function') return;
+    App.setExtraSeats(pendingRoomSeats());
+  }
+
   // 방 문서의 좌석 칩을 엔진과 맞춘다 (로비 표시·재입장 시 정확한 잔고)
   function publishSeatChips() {
     var st = O.engine;
@@ -1170,6 +1189,7 @@
     });
     H.newHand(st);
     O.sentHand = -1;
+    showPendingSeats();          // 다음 핸드에 못 들어온 사람이 남아 있으면 계속 '참가 대기'로
     renderHost();
     writeHands();
     writePublic();
@@ -1629,13 +1649,10 @@
       mySeat = order.indexOf(myRoom.seat);
     }
     var waiting = false;
-    if (mySeat < 0 && myRoom) {
-      // 진행 중인 판에 늦게 들어옴: 이번 판은 관전, 다음 핸드부터 참가
-      mySeat = (g.seats || []).length;
-      waiting = true;
-    } else if (mySeat < 0 && !anyUid && O.mySeat >= 0 && O.mySeat < (g.seats || []).length) {
+    if (mySeat < 0 && !anyUid && O.mySeat >= 0 && O.mySeat < (g.seats || []).length) {
       mySeat = O.mySeat;
     }
+    if (mySeat < 0 && myRoom) waiting = true;      // 내 자리는 아래 '참가 대기' 좌석으로 붙인다
     var seats = (g.seats || []).map(function (s, k) {
       var cards = [];
       if (k === mySeat) cards = (O.myCards || []).map(parseCard);
@@ -1650,7 +1667,24 @@
         decor: rs ? (rs.decor || null) : null
       };
     });
-    if (waiting) {
+    // 나 말고도 진행 중에 들어와 다음 핸드를 기다리는 사람 — 모두에게 '참가 대기'로 보인다
+    var inGame = {};
+    (g.seats || []).forEach(function (x) { if (x && x.uid) inGame[x.uid] = true; });
+    (room.seats || []).forEach(function (rs) {
+      if (!rs || !rs.uid || rs.isBot || rs.left || inGame[rs.uid]) return;
+      var k = seats.length;
+      seats.push({
+        i: k, name: rs.name || '플레이어', chips: Number(rs.chips || 0),
+        bet: 0, totalBet: 0, folded: false, allIn: false, lastAction: null, mayRaise: false,
+        revealed: false, winAmount: 0, handName: null, isHuman: true, cards: [], hand: null,
+        left: false, sittingOut: true, foldAt: null, decor: rs.decor || null
+      });
+      inGame[rs.uid] = true;
+      if (rs.uid === O.uid) { mySeat = k; waiting = true; }
+    });
+    if (waiting && mySeat < 0) {
+      // 방 문서에 내 좌석이 아직 안 실린 순간 — 맨 끝 '참가 대기' 좌석으로 붙인다
+      mySeat = seats.length;
       seats.push({
         i: mySeat, name: (myRoom && myRoom.name) || nick(), chips: Number((myRoom && myRoom.chips) || 0),
         bet: 0, totalBet: 0, folded: false, allIn: false, lastAction: null, mayRaise: false,
@@ -1695,7 +1729,7 @@
     if (meSeat && meSeat.sittingOut) {
       if (!O.waitNotified) { O.waitNotified = true; toast('이번 판이 끝나면 다음 핸드부터 참가해요'); }
       var st2 = $('roomStatus');
-      if (st2) st2.textContent = '참가 대기 · 다음 핸드부터';
+      if (st2) st2.textContent = '참가 대기';
     } else if (O.waitNotified && meSeat) {
       O.waitNotified = false;
       toast('이번 핸드부터 참가해요');

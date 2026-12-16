@@ -469,11 +469,11 @@
       var it = itemOf(x.kind, x.id) || {};
       return Math.max(floor(it.price), floor(it.gem) * 10000);
     };
-    /* 새 가격대(칩 5,000~100,000)에 맞춘 3단 티어 — 저가 워·중가·고가/보석 */
+    /* 새 가격대(칩 50,000~1,000,000)에 맞춘 3단 티어 — 저가 · 중가 · 고가/보석 */
     var tiers = [
-      pool.filter(function (x) { return val(x) <= 25000; }),
-      pool.filter(function (x) { return val(x) > 25000 && val(x) <= 60000; }),
-      pool.filter(function (x) { return val(x) > 60000; })
+      pool.filter(function (x) { return val(x) <= 100000; }),
+      pool.filter(function (x) { return val(x) > 100000 && val(x) <= 400000; }),
+      pool.filter(function (x) { return val(x) > 400000; })
     ];
     var items = [];
     var offOne = function () { return 20 + 5 * Math.floor(rnd() * 7); };   /* 20~50% */

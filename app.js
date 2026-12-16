@@ -28,6 +28,8 @@
     guideStep: 0,
     raiseValue: 0,
     seatEls: [],
+    extraSeats: [],       // 중도 입장해 '다음 핸드부터' 기다리는 사람 (엔진 좌석에는 아직 없다)
+    extraSig: '',
     eqCache: { sig: '', eq: null, best: null },
     anCache: { sig: '', data: null },
     lastBoardSig: '',
@@ -173,36 +175,57 @@
     return ch.toUpperCase();
   }
 
+  /* 지금 테이블 DOM 이 가져야 하는 좌석 수 = 엔진 좌석 + 기다리는 사람 */
+  function seatDomCount(st) {
+    return (st && st.seats ? st.seats.length : 0) + (S.extraSeats ? S.extraSeats.length : 0);
+  }
+
+  function makeSeatEl(name, chips) {
+    var el = document.createElement('div');
+    var badge = document.createElement('div'); badge.className = 'badge';
+    var dealer = document.createElement('div'); dealer.className = 'dealer'; dealer.textContent = 'D';
+    var hole = document.createElement('div'); hole.className = 'hole';
+    var plate = document.createElement('div'); plate.className = 'plate';
+    var turn = document.createElement('i'); turn.className = 'turnbar';
+    var wait = document.createElement('span'); wait.className = 'waittime';
+    var av = document.createElement('div'); av.className = 'avatar'; av.textContent = avatarChar(name);
+    var meta = document.createElement('div'); meta.className = 'meta';
+    var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = name;
+    var ch = document.createElement('div'); ch.className = 'ch'; ch.textContent = money(chips);
+    meta.appendChild(nm); meta.appendChild(ch);
+    plate.appendChild(av); plate.appendChild(meta); plate.appendChild(turn); plate.appendChild(wait);
+    var bet = document.createElement('div'); bet.className = 'bet';
+    var win = document.createElement('div'); win.className = 'win';
+    var handtag = document.createElement('div'); handtag.className = 'handtag';
+    el.appendChild(badge); el.appendChild(dealer); el.appendChild(hole);
+    el.appendChild(plate); el.appendChild(bet); el.appendChild(win); el.appendChild(handtag);
+    return { el: el, hole: hole, ch: ch, badge: badge, bet: bet, win: win, plate: plate, turn: turn, wait: wait, nm: nm, handtag: handtag };
+  }
+
   function buildSeats() {
     var wrap = $('seats');
     wrap.innerHTML = '';
     S.seatEls = [];
     var st = S.table;
     st.seats.forEach(function (seat, i) {
-      var el = document.createElement('div');
-      el.className = 'seat' + (i === mySeatIdx() ? ' me' : '');
-      el.dataset.i = i;
-
-      var badge = document.createElement('div'); badge.className = 'badge';
-      var dealer = document.createElement('div'); dealer.className = 'dealer'; dealer.textContent = 'D';
-      var hole = document.createElement('div'); hole.className = 'hole';
-      var plate = document.createElement('div'); plate.className = 'plate';
-      var turn = document.createElement('i'); turn.className = 'turnbar';
-      var wait = document.createElement('span'); wait.className = 'waittime';
-      var av = document.createElement('div'); av.className = 'avatar'; av.textContent = avatarChar(seat.name);
-      var meta = document.createElement('div'); meta.className = 'meta';
-      var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = seat.name;
-      var ch = document.createElement('div'); ch.className = 'ch'; ch.textContent = money(seat.chips);
-      meta.appendChild(nm); meta.appendChild(ch);
-      plate.appendChild(av); plate.appendChild(meta); plate.appendChild(turn); plate.appendChild(wait);
-      var bet = document.createElement('div'); bet.className = 'bet';
-      var win = document.createElement('div'); win.className = 'win';
-      var handtag = document.createElement('div'); handtag.className = 'handtag';
-
-      el.appendChild(badge); el.appendChild(dealer); el.appendChild(hole);
-      el.appendChild(plate); el.appendChild(bet); el.appendChild(win); el.appendChild(handtag);
-      wrap.appendChild(el);
-      S.seatEls.push({ el: el, hole: hole, ch: ch, badge: badge, bet: bet, win: win, plate: plate, turn: turn, wait: wait, nm: nm, handtag: handtag });
+      var ref = makeSeatEl(seat.name, seat.chips);
+      ref.el.className = 'seat' + (i === mySeatIdx() ? ' me' : '');
+      ref.el.dataset.i = i;
+      wrap.appendChild(ref.el);
+      S.seatEls.push(ref);
+    });
+    // 엔진에 아직 없는 사람(중도 입장 · 다음 핸드부터)도 테이블에 보이게 앉힌다
+    (S.extraSeats || []).forEach(function (ex, k) {
+      var ref = makeSeatEl(ex.name, ex.chips);
+      ref.el.className = 'seat extra waiting';
+      ref.el.dataset.extra = String(k);
+      ref.badge.textContent = '참가 대기';
+      ref.badge.classList.add('show');
+      ref.handtag.textContent = '다음 핸드부터';
+      ref.handtag.classList.add('show', 'waiting-tag');
+      wrap.appendChild(ref.el);
+      ref.extra = true;
+      S.seatEls.push(ref);
     });
     positionSeats();
   }
@@ -500,7 +523,12 @@
     return out;
   }
 
-  function seqKeyOf(st) { return (st.handNo || 0) + '#' + st.seats.length; }
+  /* 쇼다운 공개 기준 키 — 중도 입장 대기석(extra)은 세지 않는다 */
+  function seqKeyOf(st) {
+    if (!st || !st.seats) return '0#0';
+    var n = st.seats.filter(function (s) { return !s.sittingOut; }).length;
+    return (st.handNo || 0) + '#' + n;
+  }
 
   function seqStop() {
     if (seq.timer) { clearTimeout(seq.timer); seq.timer = null; }
@@ -891,11 +919,17 @@
   function render() {
     var st = S.table;
     if (!st) return;
+    // 좌석 수가 바뀌었으면 좌석 DOM 을 다시 만든다 —
+    //  방장 엔진에 중도 입장 좌석이 늘어도 화면에는 안 생기던 문제(새 사람이 테이블에 안 보임)를 막는다.
+    if (S.seatEls.length !== seatDomCount(st)) {
+      buildSeats();
+      S.posCount = -1;
+    }
     seqEnsure(st);                             // 쇼다운이면 한 사람씩 공개 시작
     if (S.runoutHand && S.runoutHand !== st.handNo) endRunout();   // 새 핸드 → 런아웃 표시 해제
-    if (S.posMySeat !== mySeatIdx() || S.posCount !== st.seats.length) {
+    if (S.posMySeat !== mySeatIdx() || S.posCount !== seatDomCount(st)) {
       S.posMySeat = mySeatIdx();
-      S.posCount = st.seats.length;
+      S.posCount = seatDomCount(st);
       positionSeats();
     }
     var best = bestFive();
@@ -2682,6 +2716,7 @@
     S.prevCount = 0;
     S.raiseValue = 0;
     S.inHand = false;
+    S.extraSeats = []; S.extraSig = '';      // 혼자 하기: 방에서 기다리던 좌석은 지운다
     closeAnalysis();
     closeHome();
     buildSeats();
@@ -2766,6 +2801,7 @@
     S.inHand = false;
     S.spectate = false;
     S.rejoinChips = 0;
+    S.extraSeats = []; S.extraSig = '';
     closeAnalysis();
     closeHome();
     closeModal('settingsModal');
@@ -4212,12 +4248,27 @@
         return out;
       },
       setTable: function (view) {
-        var sameCount = S.seatEls.length === (view.seats || []).length;
+        var sameCount = S.seatEls.length === ((view.seats || []).length + (S.extraSeats || []).length);
         S.table = view;
         S.prevCount = (view.community || []).length;
         S.eqCache = { sig: '', eq: null, best: null };
         if (sameCount) render();
         else { S.lastBoardSig = ''; buildSeats(); render(); }
+      },
+      /* 중도 입장해 다음 핸드부터 앉는 사람들 — 엔진 좌석 밖에서 테이블에 보여 준다 */
+      setExtraSeats: function (list) {
+        var arr = (list || []).filter(Boolean).map(function (x) {
+          return { name: String(x.name || '플레이어'), chips: Math.max(0, Math.floor(Number(x.chips) || 0)) };
+        });
+        var sig = arr.map(function (x) { return x.name + '|' + x.chips; }).join(',');
+        if (sig === (S.extraSig || '')) return;
+        S.extraSig = sig;
+        S.extraSeats = arr;
+        if (!S.table) return;
+        S.lastBoardSig = '';
+        buildSeats();
+        S.posCount = -1;
+        render();
       },
       setMySeat: function (i) {
         // 좌석이 실제로 바뀔 때만 선택 금액을 비운다 (같은 턴의 재렌더는 유지)
