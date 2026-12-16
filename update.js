@@ -14,7 +14,7 @@
 
   var metaV = document.querySelector('meta[name="app-version"]');
   var metaB = document.querySelector('meta[name="app-build"]');
-  var APP_VERSION = ((metaV && metaV.content) || '7.3.0').trim();
+  var APP_VERSION = ((metaV && metaV.content) || '7.3.1').trim();
   var APP_BUILD = ((metaB && metaB.content) || window.HOLDEM_BUILD || '').trim();
 
   var VERSION_URL = 'version.json';
@@ -25,7 +25,13 @@
   /* ---------------- 패치 노트 (최신이 위) ---------------- */
   var NOTES = [
     {
-      v: '7.3.0', date: '2026-12-16', latest: true,
+      v: '7.3.1', date: '2026-12-17', latest: true,
+      items: [
+        '🏷️ 상점 › 칭호 카드에서 업적 해금 조건(예: 「🌊 리버 카드로 역전승 10회」)이 잘리지 않고 두 줄로 보이도록 고쳤습니다'
+      ]
+    },
+    {
+      v: '7.3.0', date: '2026-12-16',
       items: [
         '🏷️ 새 칭호 22종 — 🏅 업적 해금 8종 · 🛒 상점 판매 8종(10만~100만칩) · 🥚 상자 전용 이스터에그 6종',
         '🏅 업적 칭호: 리버의 지배자 · 올인의 신(올인 쇼다운 10회 이상 승률 80%) · 블러프 마스터 · 포커페이스 · 넛츠 헌터 · 칩 리더 · 로열 플러시 · 폴드의 미학(30핸드 이상 · 프리플랍/플랍 폴드율 55% 이상)',

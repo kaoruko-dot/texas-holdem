@@ -1732,3 +1732,7 @@ body.on-home .emote-fab{display:none}
   .tb-plate,.tb-plate.egg,.egg-rays,.egg-stars,.egg-spark{animation:none !important}
 }
 body.no-anim .tb-plate,body.no-anim .egg-rays,body.no-anim .egg-stars,body.no-anim .egg-spark{animation:none !important}
+
+/* 칭호 조건 문장이 잘리지 않게 — 상점 카드의 상태 줄은 두 줄까지 (가격표는 한 줄 그대로) */
+#shopScroll .cos-item .ci-state{white-space:normal; overflow:visible; text-overflow:clip; line-height:1.3; text-align:center; word-break:keep-all; padding:2px 7px}
+#shopScroll .cos-item .ci-name{min-height:0}
