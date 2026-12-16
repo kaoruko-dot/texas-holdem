@@ -290,6 +290,7 @@
   function txErrCode(err) {
     return String((err && (err.code || err.message)) || err || '');
   }
+  function delay(ms) { return new Promise(function (resolve) { setTimeout(resolve, Math.max(0, ms)); }); }
   /* 트랜잭션 경합·일시 장애로 다시 해 보면 풀리는 오류인지 */
   function isTransientTxError(err) {
     var code = txErrCode(err);
@@ -305,7 +306,7 @@
         if (tries < waits.length && isTransientTxError(err)) {
           var wait = waits[Math.min(tries, waits.length - 1)];
           tries++;
-          return sleep(wait).then(attempt);
+          return delay(wait).then(attempt);
         }
         throw err;
       });
@@ -1720,7 +1721,7 @@
     if (!st || !O.isHost) return;
     var now = Date.now();
     if (st.phase === 'showdown' || st.phase === 'handover') {
-      if (O.handEndedHand !== st.handNo) hostWatchdog();
+      if (O.handEndedHand !== st.handNo) hostHandEnd();
       return;
     }
     if (st.toAct === null) {

@@ -1,5 +1,5 @@
 {
-  "build": "20261216c",
+  "build": "20261216d",
   "at": "2026-12-16",
   "notes": "온라인 방 입장·연결 안정화 — join 트랜잭션 충돌 지수 백오프 재시도(최대 5회) · SDK 준비 대기 후 방 만들기/입장 이어서 실행 · O.busy 항상 해제 · 방 쓰기 writeChain 직렬화와 presence 하트비트 중복 억제 · 로비 유령 방 90초 정리 · 화면 복귀(visibilitychange/online/pageshow) 즉시 resync 및 방장 턴 데드라인 재개"
 }
