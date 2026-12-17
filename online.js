@@ -2162,7 +2162,7 @@
     if (st.phase === 'showdown' || st.phase === 'handover') {
       if (O.handEndedHand === st.handNo) return;
       if (!O.resultPendingAt) { O.resultPendingAt = now; return; }
-      if (now - O.resultPendingAt > 8000) {
+      if (now - O.resultPendingAt > 6000) {
         O.resultPendingAt = 0;
         hostHandEnd();
       }
@@ -2271,6 +2271,11 @@
     hostLoop();
   }
 
+  /* v8.1.1 — 진행 루프가 서버 쓰기·연출 대기에서 영원히 멈추지 않게 상한을 둔다 */
+  function safeWritePublic() {
+    return withTimeout(writePublic(), 8000, 'PUB_TIMEOUT').catch(function () { return false; });
+  }
+
   async function hostLoop() {
     var token = ++O.loopToken;
     var st = O.engine;
@@ -2287,7 +2292,7 @@
         if (st.phase === 'showdown' || st.phase === 'handover') { await hostHandEnd(); return; }
         continue;
       }
-      await writePublic();
+      await safeWritePublic();                 // v8.1.1 — 쓰기가 멈춰도 판이 멈추지 않게 상한
       if (token !== O.loopToken) return;
       if (st.toAct === null || !st.seats[st.toAct]) continue;
       var seat = st.seats[st.toAct];
@@ -2300,10 +2305,10 @@
         await sleep(280);
         continue;
       }
-      if (st.toAct === O.mySeat) { armTurnTimeout(true); renderHost(); await writePublic(); return; }
+      if (st.toAct === O.mySeat) { armTurnTimeout(true); renderHost(); await safeWritePublic(); return; }
       O.waitingSeat = st.toAct;
       armTurnTimeout(true);          // 데드라인만 정하고,
-      await writePublic();           // 턴·데드라인을 한 번의 쓰기로 알린다
+      await safeWritePublic();       // 턴·데드라인을 한 번의 쓰기로 알린다
       return;
     }
   }
@@ -2325,8 +2330,9 @@
     O.resultPendingAt = 0;
     clearTurnDeadline();
     renderHost();
-    await writePublic();
-    var hadSeq = await waitShowdownReveal();   // 한 사람씩 카드를 까고 조합을 보여줄 때까지
+    await safeWritePublic();
+    /* 한 사람씩 카드를 까고 조합을 보여줄 때까지 — 연출이 멈춰도 결과 창은 반드시 뜬다 */
+    var hadSeq = await withTimeout(waitShowdownReveal(), 8000, 'REVEAL_TIMEOUT').catch(function () { return false; });
     await sleep(hadSeq ? 380 : 1050);          // 팟 이동을 테이블에서 먼저 보여준다
     if (!O.engine || O.engine !== st) return;
     App.showResult(st.results || { reason: 'fold', pots: [], winners: [] });
@@ -2491,7 +2497,7 @@
 
   // 참가자 화면: 순차 공개가 끝난 뒤 결과 창을 띄우고, 도중에 판이 바뀌면 취소한다
   async function showGuestResultSoon(handNo, res) {
-    var had = await waitShowdownReveal();
+    var had = await withTimeout(waitShowdownReveal(), 8000, 'REVEAL_TIMEOUT').catch(function () { return false; });
     if (O.resultTimer) { clearTimeout(O.resultTimer); O.resultTimer = null; }
     O.resultTimer = setTimeout(function () {
       O.resultTimer = null;
