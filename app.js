@@ -1201,21 +1201,25 @@
         : ((seat.revealed && seqShowFace(i)) || S.spectate);
       var seenKey = i + '|' + st.handNo;
       var myStrong = (i === mySeatIdx() && strong) ? strong : null;
-      var holeSig = st.handNo + '|' + seat.cards.map(function (c) { return showFace ? H.cardId(c) : 'x'; }).join('') + '|' + (showFace ? 'f' : 'b') + '|' + (best && i === mySeatIdx() ? best.hand.cat : '') + '|' + (myStrong ? myStrong.tier + (strongOnBoard ? 'b' : 'h') : 0);
+      /* v7.4.2 — 카드 값이 없는 좌석(참가자 화면의 상대)도 이번 판에 살아 있으면 뒷면 2장을 그린다 */
+      var holeCards = seat.cards || [];
+      var backs = holeCards.length ? 0 : Math.max(0, Number(seat.backs) || 0);
+      var holeCount = holeCards.length + backs;
+      var holeSig = st.handNo + '|' + holeCards.map(function (c) { return showFace ? H.cardId(c) : 'x'; }).join('') + '|' + backs + '|' + (showFace ? 'f' : 'b') + '|' + (best && i === mySeatIdx() ? best.hand.cat : '') + '|' + (myStrong ? myStrong.tier + (strongOnBoard ? 'b' : 'h') : 0);
       if (ref.hole.dataset.sig !== holeSig) {
         ref.hole.innerHTML = '';
         var sdPhase = st.phase === 'showdown' || st.phase === 'handover';
-        var firstDeal = !sdPhase && S.dealtSeats[i] !== st.handNo && seat.cards.length > 0;
+        var firstDeal = !sdPhase && S.dealtSeats[i] !== st.handNo && holeCount > 0;
         var dv = S.anim ? dealVec(ref.el) : { dx: 0, dy: 0 };
         var order = dealOrder(st, i);
-        seat.cards.forEach(function (c, k) {
+        var tp = (S.tempo || 1);
+        holeCards.forEach(function (c, k) {
           var hl = i === mySeatIdx() && best && best.set[H.cardId(c)];
           var o = { hl: hl };
           // 좋은 패 강조: 내 홀카드(베스트 5장에 쓰인 장)에 금빛 발광
           if (myStrong && !strongOnBoard && (!best || best.hand.cat < 1 || best.set[H.cardId(c)])) {
             o.strong = true; o.tier = myStrong.tier;
           }
-          var tp = (S.tempo || 1);
           if (S.anim && firstDeal) {
             var delay = Math.round((order * 85 + k * 40) * tp);
             o.deal = { dx: dv.dx, dy: dv.dy, rot: (i % 2 ? 9 : -9), delay: delay };
@@ -1228,9 +1232,16 @@
           }
           ref.hole.appendChild(cardEl(c, o));
         });
-        ref.hole.style.visibility = seat.cards.length ? 'visible' : 'hidden';
+        for (var bk = 0; bk < backs; bk++) {
+          var bo = { faceDown: true };
+          if (S.anim && firstDeal) {
+            bo.deal = { dx: dv.dx, dy: dv.dy, rot: (i % 2 ? 9 : -9), delay: Math.round((order * 85 + (holeCards.length + bk) * 40) * tp) };
+          }
+          ref.hole.appendChild(cardEl(null, bo));
+        }
+        ref.hole.style.visibility = holeCount ? 'visible' : 'hidden';
         ref.hole.dataset.sig = holeSig;
-        if (seat.cards.length) S.dealtSeats[i] = st.handNo;
+        if (holeCount) S.dealtSeats[i] = st.handNo;
         if (showFace) S.seenFace[seenKey] = 1;
       }
       var badgeMap = { fold: '폴드', check: '체크', call: '콜', bet: '벳', raise: '레이즈', allin: '올인' };

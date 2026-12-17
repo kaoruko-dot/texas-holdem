@@ -2189,12 +2189,19 @@
       if (k === mySeat) cards = (O.myCards || []).map(parseCard);
       else if (s.cards) cards = s.cards.map(parseCard);
       else if (O.spectateCards && O.spectateCards[k]) cards = O.spectateCards[k].map(parseCard);
+      /* v7.4.2 — 상대 좌석 카드 뒷면 (섯다 v2.19.1 「상대 좌석 카드 뒷면 복원」을 홀덤 방식으로)
+         방장 화면은 엔진 좌석에 실제 카드가 있어 공개 전에도 뒷면 2장이 보이는데,
+         참가자 화면은 공개 문서에 카드가 null 로 오기 때문에 그 자리가 비어 보였다.
+         이번 판에 아직 살아 있는 좌석(폴드·나감·관전·참가 대기 아님)에만 2장 뒷면을 그린다.
+         카드 값은 여기에도, 공개 문서에도 담지 않는다(뒷면 표시용 개수일 뿐). */
+      var backs = 0;
+      if (!cards.length && g.handNo && !s.folded && !s.out && !s.left && !s.sittingOut) backs = 2;
       var rs = roomSeatOf(room, s);
       return {
         i: k, name: s.name, chips: s.chips, bet: s.bet, totalBet: s.totalBet,
         folded: s.folded, allIn: s.allIn, lastAction: s.lastAction, mayRaise: s.mayRaise !== false,
         revealed: s.revealed, winAmount: s.winAmount || 0, handName: s.handName || null,
-        isHuman: true, cards: cards, hand: null, left: !!s.left, out: !!s.out, foldAt: s.foldAt || null,
+        isHuman: true, cards: cards, backs: backs, hand: null, left: !!s.left, out: !!s.out, foldAt: s.foldAt || null,
         decor: rs ? (rs.decor || null) : null
       };
     });

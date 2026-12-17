@@ -14,7 +14,7 @@
 
   var metaV = document.querySelector('meta[name="app-version"]');
   var metaB = document.querySelector('meta[name="app-build"]');
-  var APP_VERSION = ((metaV && metaV.content) || '7.4.1').trim();
+  var APP_VERSION = ((metaV && metaV.content) || '7.4.2').trim();
   var APP_BUILD = ((metaB && metaB.content) || window.HOLDEM_BUILD || '').trim();
 
   var VERSION_URL = 'version.json';
@@ -25,7 +25,15 @@
   /* ---------------- 패치 노트 (최신이 위) ---------------- */
   var NOTES = [
     {
-      v: '7.4.1', date: '2026-12-17', latest: true,
+      v: '7.4.2', date: '2026-12-17', latest: true,
+      items: [
+        '🂠 참가자(친구) 화면에서도 상대 좌석 카드 뒷면이 보입니다 — 방장 화면에만 보이던 상대 카드 2장이 이제 모든 화면에서 같게 보입니다. 섯다 v2.19.1 이 되살린 「상대 좌석 카드 뒷면」을 홀덤 방식(Firestore 공개 문서)에 맞춰 옮겼습니다',
+        '🙈 뒷면은 표시용일 뿐입니다 — 폴드·나감·관전·참가 대기 좌석에는 카드가 남지 않고, 상대 카드 값은 여전히 공개 문서에도 다른 사람 화면에도 담기지 않습니다',
+        '🎬 카드를 처음 나눠 줄 때 뒷면이 딜링 애니메이션으로 도착하고, 쇼다운에서 공개될 때 앞면으로 뒤집히는 연출도 방장 화면과 같아졌습니다'
+      ]
+    },
+    {
+      v: '7.4.1', date: '2026-12-17', latest: false,
       items: [
         '🏷️ 칭호 상자 3종 가격을 내렸습니다 — 🏷️ 일반 50,000칩(기존 60,000) · 🎖️ 희귀 100,000칩(기존 220,000) · 👑 고급 500,000칩(기존 550,000)',
         '🎁 상자에서 나오는 칭호와 확률표, 이미 가진 칭호의 💎 환급은 그대로입니다'
