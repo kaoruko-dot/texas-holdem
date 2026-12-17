@@ -265,11 +265,13 @@
           (r.todayNet > 0 ? '+' : r.todayNet < 0 ? '−' : '') + money(Math.abs(r.todayNet)) + '</b>' +
           '<span class="rk-rate ' + (r.todayNet > 0 ? 'up' : r.todayNet < 0 ? 'down' : '') + '">' + rateText(r.todayNet, r.todayRate) + '</span>')
       : '<b class="rk-net">' + money(r.total) + '</b><span class="rk-rate">지갑 ' + money(r.chips) + '</span>';
-    return '<button class="rk-row' + (r.isMe ? ' me' : '') + '" type="button" data-rk-user="' + esc(r.uid) + '" title="프로필 보기">' +
+    /* v8.4.0 — 순위표에서는 「○ 오프라인 · N시간 전」 칩을 빼고, 접속 중이면 아주 작은 초록 점만
+       (섯다 v2.25.0) — 닉네임·칭호·자본이 넓고 선명하게 보인다. 친구 목록의 접속 표시는 그대로. */
+    return '<button class="rk-row' + (r.isMe ? ' me' : '') + '" type="button" data-rk-user="' + esc(r.uid) + '" title="' + esc('프로필 보기' + (!r.live && r.seenText ? ' · 마지막 접속 ' + r.seenText : '')) + '">' +
       '<span class="rk-rank' + (rank <= 3 ? ' top' : '') + '">' + medal + '</span>' +
       avaHtml(d, 'xs') +
-      '<span class="rk-id"><b>' + esc(r.name || '이름 없음') + '</b>' +
-        '<span>' + liveChip(!!r.live, r.seenText, 'rk') + (t ? esc(t) : '칭호 없음') + streakBadge(r.st, 'rk') + styleChip(r.tg, 'rk') + (r.isMe ? '<i class="rk-tag me">나</i>' : '') + '</span>' +
+      '<span class="rk-id"><b>' + (r.live ? '<i class="rk-live" title="지금 접속 중" aria-label="접속 중"></i>' : '') + esc(r.name || '이름 없음') + '</b>' +
+        '<span>' + (t ? esc(t) : '칭호 없음') + streakBadge(r.st, 'rk') + styleChip(r.tg, 'rk') + (r.isMe ? '<i class="rk-tag me">나</i>' : '') + '</span>' +
       '</span>' +
       '<span class="rk-val">' + val + '</span>' +
     '</button>';
@@ -353,6 +355,12 @@
       '<div class="meta-confirm sell" id="metaSell" hidden></div>',
       '<div class="meta-scroll" id="shopScroll"></div>',
       '</div></div>',
+      '</div></div>',
+      /* v8.4.0 — 🔍 상품 상세보기 (꾸미기·상점 공통) */
+      '<div class="modal meta-modal itemview-modal" id="itemModal" hidden><div class="sheet itemview">',
+      '<div class="sheet-head"><h2 id="ivTitle">🔍 상품 상세보기</h2><span class="mh-gems" id="ivSub"></span>',
+      '<button class="icon-x" type="button" data-mclose="itemModal" aria-label="닫기">✕</button></div>',
+      '<div class="iv-body" id="ivBody"></div>',
       '</div></div>',
       /* 📅 7일 출석 */
       '<div class="modal meta-modal" id="attendModal" hidden><div class="sheet attend">',
@@ -559,7 +567,7 @@
     var box = $('metaFilters');
     if (!box) return;
     if (mTab === 'em') { box.innerHTML = '<span class="mf-note">게임 중 아래 😀 버튼으로 바로 띄울 수 있어요</span>'; return; }
-    box.innerHTML = '<span class="mf-note">가진 것만 나옵니다 · 카드를 누르면 바로 장착/해제</span>';
+    box.innerHTML = '<span class="mf-note">가진 것만 나옵니다 · 카드를 누르면 🔍 상세보기, 아래 칩으로 바로 장착</span>';
   }
 
   function paintCos() {
@@ -605,19 +613,23 @@
       return '<button type="button" data-mkind="' + k[0] + '"' + (mKind === k[0] ? ' class="on"' : '') + '>' + k[1] +
         (n ? '<em class="tab-new">' + n + '</em>' : '') + '</button>';
     }).join('') + '</div>';
+    /* v8.4.0 — 카드를 누르면 🔍 상세보기(실물 크기 미리보기), 아래 「⚡ 바로 장착」 칩으로 예전처럼 한 번에 */
     body += '<div class="cos-grid">' + items.map(function (it) {
       var st = itemState(it, mKind);
-      return '<button class="cos-item owned ' + st.key + '" type="button" data-mitem="' + esc(it.id) + '">' +
-        '<span class="ci-art">' + itemArt(mKind, it) + '</span>' + newBadge(mKind, it.id) +
-        '<b class="ci-name">' + esc(it.name) + '</b>' +
-        (it.note ? '<span class="ci-note">' + esc(it.note) + '</span>' : '') +
-        '<span class="ci-state">' + esc(st.key === 'free' ? '받기' : st.label) + '</span>' +
-      '</button>';
+      return '<div class="cos-cell">' +
+        '<button class="cos-item owned ' + st.key + '" type="button" data-idetail="' + esc(it.id) + '" data-mitem="' + esc(it.id) + '" data-ikind="' + mKind + '" data-ifrom="cos" title="상세보기 · 실제 모습 크게">' +
+          '<span class="ci-art">' + itemArt(mKind, it) + '</span>' + newBadge(mKind, it.id) +
+          '<b class="ci-name">' + esc(it.name) + '</b>' +
+          (it.note ? '<span class="ci-note">' + esc(it.note) + '</span>' : '') +
+          '<span class="ci-state">' + esc(st.key === 'free' ? '받기' : st.label) + '</span>' +
+        '</button>' + quickChipHtml('cos', mKind, it) +
+      '</div>';
     }).join('') + '</div>';
     if (!items.length) body += '<p class="cos-hint">이 종류로 가진 것이 아직 없어요 — 🛒 상점에서 사거나 업적을 깨면 여기에 열립니다.</p>';
     if (mKind === 'bd') body += '<p class="cos-hint">배경은 <b>홈 전체 · 프로필 카드 · 테이블 펠트</b>에 함께 적용돼요.</p>';
     if (mKind === 'ti') body += '<p class="cos-hint">칭호는 닉네임 옆에 표시되고 순위표·좌석에도 보여요.</p>';
     body += '<p class="cos-hint">🔒 업적·챕터 보상으로 열리는 장식도 여기 함께 나옵니다. 안 산 유료 상품은 <b>🛒 상점</b>에 있어요.</p>';
+    body += '<p class="cos-hint">카드를 누르면 <b>🔍 상세보기</b>로 실제 모습을 크게 보고, 아래 <b>⚡ 바로 장착</b> 칩으로 한 번에 장착/해제할 수 있어요.</p>';
     body += '<div class="rowbtns narrow"><button class="btn primary" type="button" data-goshop="' + mKind + '">🛒 상점에서 더 사기</button></div>';
     box.innerHTML = body;
   }
@@ -656,13 +668,36 @@
       sell = '<span class="sellchip off">' + (HM.isGift && HM.isGift(kind, it.id) ? '🎁 지급템 (되팔기 불가)' : '상자 한정 · 되팔기 불가') + '</span>';
     }
     return '<div class="cos-cell">' +
-      '<button class="cos-item shop ' + st.key + '" type="button" data-mitem="' + esc(it.id) + '" data-kind="' + kind + '">' +
+      '<button class="cos-item shop ' + st.key + '" type="button" data-idetail="' + esc(it.id) + '" data-mitem="' + esc(it.id) + '" data-kind="' + kind + '" data-ikind="' + kind + '" data-ifrom="shop" title="상세보기 · 실제 모습 크게">' +
         '<span class="ci-art">' + itemArt(kind, it) + '</span>' + newBadge(kind, it.id) +
         '<b class="ci-name">' + esc(it.name || it.e || '') + '</b>' +
         (it.note ? '<span class="ci-note">' + esc(it.note) + '</span>' : '') +
         priceLine + offTag +
-      '</button>' + sell +
+      '</button>' + quickChipHtml('shop', kind, it) + sell +
     '</div>';
+  }
+
+  /* v8.4.0 — 카드 아래 한 번에 처리하는 칩 (섯다 v2.25.0 「바로 장착·바로 구매」)
+     상세보기를 열지 않고도 예전처럼 바로 장착/해제·구매한다. */
+  function quickChipHtml(from, kind, it) {
+    if (!it || kind === 'em') return '';
+    var owned = HM.owns(kind, it.id);
+    var on = HM.decor()[kind] === it.id;
+    var q = ' data-qkind="' + kind + '" data-qid="' + esc(it.id) + '"';
+    if (from === 'cos') {
+      if (on) return '<button class="quickchip on" type="button" data-quick="unequip"' + q + '>✔ 장착 중</button>';
+      if (owned) return '<button class="quickchip" type="button" data-quick="equip"' + q + '>⚡ 바로 장착</button>';
+      if ((it.req || it.ch) && HM.unlocked(it)) return '<button class="quickchip" type="button" data-quick="grant"' + q + '>받기</button>';
+      return '';
+    }
+    if (owned) return '<button class="quickchip" type="button" data-quick="godeco"' + q + '>🎨 꾸미기</button>';
+    if (it.price || it.gem) {
+      var pr = HM.priceNow(kind, it.id);
+      return '<button class="quickchip buy" type="button" data-quick="buy"' + q + '>⚡ ' +
+        (it.gem ? '💎' + money(pr.gems) : money(pr.chips) + '원') + ' 바로 구매</button>';
+    }
+    if ((it.req || it.ch) && HM.unlocked(it)) return '<button class="quickchip" type="button" data-quick="grant"' + q + '>받기</button>';
+    return '';
   }
 
   function shopKindList(kind) {
@@ -671,6 +706,8 @@
       if (it.attend) return HM.owns(kind, it.id);
       if (it.admin && !(HM.adminActive && HM.adminActive())) return false;   /* 🛠 관리자 전용은 관리자에게만 */
       if (it.egg) return false;                                              /* 🥚 이스터에그 칭호는 상점 미판매(상자 전용) */
+      /* v8.4.0 — 업적으로만 열리는 칭호(🏷️ 누적 상점 소비 「소비의 제왕」)는 상점 목록에 내보내지 않는다 */
+      if (it.achOnly && !it.req && !it.ch && !HM.owns(kind, it.id)) return false;
       /* 🖼️ 사진 이모티콘 — 해금 전에는 상점 목록에 아예 나오지 않는다 (보유한 것만 보인다) */
       if (it.couponOnly && it.unlockPack && HM.packUnlocked && !HM.packUnlocked(it.unlockPack)) {
         return HM.owns(kind, it.id);
@@ -842,6 +879,152 @@
   }
   function hideSell() { var b = $('metaSell'); if (b) { b.hidden = true; b.innerHTML = ''; } pendingSell = null; }
 
+  /* =========================================================
+     v8.4.0 — 🔍 상품 상세보기 (섯다 v2.25.0 방식)
+     ---------------------------------------------------------
+     · 꾸미기·상점 카드를 누르면 작은 칸이 아니라 실제 장착 모습을 크게 보여 준다.
+       아바타·테두리·칭호·배경은 내 프로필 카드에 그대로 얹어서, 이모티콘은 말풍선으로.
+     · 창 안에서 장착/해제·구매·되팔기가 바로 된다. 구매·되팔기는 기존 확인 줄
+       (지갑→통장 · 기준가 50%)을 그대로 거친다 — 결제 전 확인은 남는다.
+     · 한 번에 처리하던 길도 남긴다: 카드 아래 「⚡ 바로 장착」·「⚡ 바로 구매」 칩.
+     ========================================================= */
+  var IV = null;   /* { kind, id, from } */
+
+  function ivNick() {
+    var O = window.Online && window.Online.O;
+    return (O && O.profile && O.profile.nickname) || '나';
+  }
+
+  function ivStageLab(kind) {
+    if (kind === 'av') return '내 테두리 위에 얹은 모습 그대로';
+    if (kind === 'fr') return '내 아바타에 두른 모습 그대로';
+    if (kind === 'ti') return '닉네임 아래에 이렇게 붙습니다';
+    if (kind === 'bd') return '홈 · 프로필 카드 · 테이블 펠트에 함께 깔립니다';
+    return '';
+  }
+
+  /* 실제 모습 미리보기 — 내 장착값에 이 상품만 바꿔 얹는다 */
+  function ivPreviewHtml(kind, it) {
+    var d = HM.decor();
+    var cand = { av: d.av, fr: d.fr, ti: d.ti, bd: d.bd };
+    if (kind === 'em') {
+      return '<div class="iv-stage em">' +
+        '<span class="iv-bubble"><b class="iv-bubble-nm">' + esc(ivNick()) + '</b>' +
+          '<span class="iv-bubble-tx">' + (it.img ? HM.emoteImgTag(it, 'iv-em-img') : esc(it.e || '')) + '</span></span>' +
+        '<span class="iv-stage-lab">게임 중 내 자리 위에 이렇게 뜹니다</span></div>';
+    }
+    cand[kind] = it.id;
+    return '<div class="iv-stage">' +
+      profileCardHtml(cand, {
+        name: ivNick(),
+        sub: '<i>' + esc(dex(cand.bd).name) + '</i>',
+        foot: '<div class="pfcard-stats"><span>지갑 <b>' + money(HM.wallet()) + '</b></span>' +
+          '<span>통장 <b>' + money(HM.bank()) + '</b></span><span>💎 <b>' + money(HM.gems()) + '</b></span></div>'
+      }) +
+      '<span class="iv-stage-lab">' + esc(ivStageLab(kind)) + '</span></div>';
+  }
+
+  function ivStateLine(kind, it) {
+    var owned = HM.owns(kind, it.id);
+    var on = kind !== 'em' && HM.decor()[kind] === it.id;
+    if (on) return { cls: 'on', txt: '장착 중' };
+    if (owned) return { cls: 'own', txt: kind === 'em' ? '보유' : '보유 · 아직 장착 안 함' };
+    if (it.attend) return { cls: 'lock', txt: '📅 출석 7일 완주 보상' };
+    if (it.gacha) return { cls: 'gacha', txt: (CAT.RARITY[it.rarity] || {}).name + ' 상자 한정' };
+    if (it.req || it.ch) return { cls: HM.unlocked(it) ? 'own' : 'lock', txt: HM.unlocked(it) ? '조건 달성 · 받을 수 있어요' : HM.reqText(it) };
+    if (it.price || it.gem) return { cls: 'price', txt: '🛒 상점 판매 중' };
+    return { cls: 'lock', txt: '잠김' };
+  }
+
+  function ivPriceHtml(kind, it) {
+    var owned = HM.owns(kind, it.id);
+    if (owned) {
+      var tail = HM.sellable(kind, it.id)
+        ? ' · 되팔면 ' + sellLabel(kind, it) + ' (기준가 50%)'
+        : it.free ? ' · 기본 제공'
+          : (it.req || it.ch) ? ' · 업적·챕터 보상(되팔기 불가)'
+            : (HM.isGift && HM.isGift(kind, it.id)) ? ' · 🎁 지급템(되팔기 불가)'
+              : ' · 상자 한정(되팔기 불가)';
+      return '<p class="iv-price own">✔ 보유 중' + tail + '</p>';
+    }
+    if (it.free) return '<p class="iv-price own">무료 · 기본 제공</p>';
+    if (it.attend) return '<p class="iv-price">📅 7일 출석을 완주하면 받는 칭호입니다</p>';
+    if (it.gacha) return '<p class="iv-price">🎁 상자 뽑기에서만 나오는 꾸미기입니다 · 중복은 등급별 💎 환급</p>';
+    if (it.couponOnly && HM.packUnlocked && !HM.packUnlocked(it.unlockPack)) {
+      return '<p class="iv-price">🔒 쿠폰 해금이 필요해요 — 🎟 쿠폰함에서 상점 해금 쿠폰을 입력해 주세요</p>';
+    }
+    if (it.req || it.ch) return '<p class="iv-price">🔒 ' + esc(HM.reqText(it)) + ' 조건을 달성하면 열립니다</p>';
+    var pr = HM.priceNow(kind, it.id);
+    if (it.gem) {
+      var g = HM.gems();
+      return '<p class="iv-price">' + (pr.off ? '<s>💎' + money(pr.base) + '</s> → ' : '') + '<b>💎' + money(pr.gems) + '</b>' +
+        (pr.off ? ' <em class="cos-off">' + pr.off + '% OFF</em>' : '') +
+        '<i class="iv-mix">' + (g >= pr.gems ? '보유 💎' + money(g) + '로 바로 결제' : '💎' + money(pr.gems - g) + '개 부족 (보유 💎' + money(g) + ')') + '</i></p>';
+    }
+    if (!it.price) return '<p class="iv-price">판매하지 않는 장식입니다</p>';
+    var w = HM.wallet(), b = HM.bank();
+    var enough = w + b >= pr.chips;
+    return '<p class="iv-price">' + (pr.off ? '<s>' + money(pr.base) + '원</s> → ' : '') + '<b>' + money(pr.chips) + '원</b>' +
+      (pr.off ? ' <em class="cos-off">' + pr.off + '% OFF</em>' : '') +
+      '<i class="iv-mix">' + (enough
+        ? '지갑 ' + money(Math.min(w, pr.chips)) + '원' + (pr.chips > w ? ' + 통장 ' + money(pr.chips - w) + '원' : '') + '로 결제'
+        : money(pr.chips - w - b) + '원 부족 (지갑 ' + money(w) + ' + 통장 ' + money(b) + ')') + '</i></p>';
+  }
+
+  function ivActionsHtml(kind, it) {
+    var owned = HM.owns(kind, it.id);
+    var on = kind !== 'em' && HM.decor()[kind] === it.id;
+    var out = [];
+    if (kind === 'em') {
+      if (owned) out.push('<span class="iv-note">게임 중 테이블 아래 😀 버튼 팔레트에서 보냅니다</span>');
+    } else if (owned) {
+      out.push(on
+        ? '<button class="btn ghost sm" type="button" data-iv="unequip">장착 해제</button>'
+        : '<button class="btn primary sm" type="button" data-iv="equip">⚡ 장착하기</button>');
+      if (HM.sellable(kind, it.id)) out.push('<button class="btn ghost sm" type="button" data-iv="sell">♻️ 되팔기</button>');
+    } else if (it.price || it.gem) {
+      var pr = HM.priceNow(kind, it.id);
+      out.push('<button class="btn primary sm" type="button" data-iv="buy">' +
+        (it.gem ? '💎 ' + money(pr.gems) + '로 구매' : money(pr.chips) + '원에 구매') + '</button>');
+    } else if ((it.req || it.ch) && HM.unlocked(it)) {
+      out.push('<button class="btn primary sm" type="button" data-iv="grant">받기</button>');
+    }
+    return out.join('');
+  }
+
+  function paintItemView() {
+    var body = $('ivBody');
+    if (!body || !IV) return;
+    var kind = IV.kind;
+    var it = HM.itemOf(kind, IV.id);
+    if (!it) { closeModal('itemModal'); return; }
+    var title = $('ivTitle'), sub = $('ivSub');
+    if (title) title.textContent = '🔍 ' + (CAT.KIND_LABEL[kind] || '상품') + ' 상세보기';
+    if (sub) sub.textContent = IV.from === 'shop' ? '🛒 상점' : '🎨 꾸미기';
+    var st = ivStateLine(kind, it);
+    var rarity = it.gacha && it.rarity ? '<i class="iv-rar ' + it.rarity + '">' + CAT.RARITY[it.rarity].ic + ' ' + CAT.RARITY[it.rarity].name + '</i>' : '';
+    body.innerHTML =
+      ivPreviewHtml(kind, it) +
+      '<div class="iv-info">' +
+        '<div class="iv-name"><b>' + esc(it.name || it.e || '') + '</b>' + rarity +
+          '<i class="iv-state ' + st.cls + '">' + esc(st.txt) + '</i></div>' +
+        (it.note ? '<p class="iv-note">' + esc(it.note) + '</p>' : '') +
+        ivPriceHtml(kind, it) +
+        '<div class="iv-btns">' + ivActionsHtml(kind, it) + '</div>' +
+      '</div>';
+  }
+
+  function openItemView(kind, id, from) {
+    var it = HM.itemOf(kind, id);
+    if (!it) return;
+    IV = { kind: kind, id: it.id, from: from === 'shop' ? 'shop' : 'cos' };
+    hideAsk(); hideSell();
+    buildModals();
+    paintItemView();
+    openModal('itemModal');
+  }
+  HM.openItemView = openItemView;
+
   function openShop(tab) {
     buildModals();
     if (tab) shopTab = tab;
@@ -931,49 +1114,19 @@
         }
         return;
       }
-      var item = t.closest('[data-mitem]');
-      if (item) {
-        var isShop = !!t.closest('#shopModal');
-        var ikind = isShop ? (item.dataset.kind || '') : mKind;
-        var id = item.dataset.mitem;
-        var it = HM.itemOf(ikind, id);
-        if (!it) return;
-        if (isShop) {
-          if (HM.owns(ikind, id)) { toast('이미 가진 상품이에요 — 🎨 꾸미기에서 장착하세요'); return; }
-          if (it.couponOnly && !HM.packUnlocked(it.unlockPack)) {
-            toast('🔒 쿠폰 해금이 필요해요 — 🎟 쿠폰함에서 상점 해금 쿠폰을 입력해 주세요');
-            HM.sfx('error');
-            return;
-          }
-          if (it.gacha) { toast('상자에서만 나오는 한정 아이템이에요 — 🎁 상자 뽑기에서 도전!'); return; }
-          if (it.attend) { toast('출석 7일을 완주하면 받는 칭호예요'); return; }
-          if (it.price || it.gem) { showBuyConfirm(ikind, id); HM.sfx('click'); return; }
-          if ((it.req || it.ch) && HM.unlocked(it)) {
-            HM.grant(ikind, id); HM.equip(ikind, id); saveMeta();
-            toast('잠금이 풀렸어요 — 장착했어요');
-            paintShop(); paintCos();
-            return;
-          }
-          toast('아직 잠겨 있어요 — ' + HM.reqText(it) + ' 조건을 달성하면 열려요');
-          return;
-        }
-        if (HM.owns(ikind, id)) {
-          if (ikind === 'ti' && it.id === '') { HM.equip(ikind, ''); paintCos(); return; }
-          var eq = HM.decor()[ikind] === id;
-          var rel = HM.equip(ikind, eq && ikind !== 'av' ? HM.baseOf(ikind) : id);
-          if (rel.err) toast(rel.err);
-          paintCos(); paintPreview();
-          return;
-        }
-        if ((it.req || it.ch) && HM.unlocked(it)) {
-          HM.grant(ikind, id); HM.equip(ikind, id); saveMeta();
-          toast('잠금이 풀렸어요 — 장착했어요');
-          paintCos();
-          return;
-        }
-        toast('아직 잠겨 있어요 — ' + HM.reqText(it) + ' 조건을 달성하면 열려요');
+      /* v8.4.0 — 카드를 누르면 🔍 상세보기 (꾸미기·상점 공통) */
+      var ivc = t.closest('[data-idetail]');
+      if (ivc) {
+        openItemView(ivc.dataset.ikind || '', ivc.dataset.idetail, ivc.dataset.ifrom || 'cos');
+        HM.sfx('click');
         return;
       }
+      /* v8.4.0 — 카드 아래 「⚡ 바로 장착 · 바로 구매」 칩 */
+      var qk = t.closest('[data-quick]');
+      if (qk) { quickAct(qk.dataset.quick, qk.dataset.qkind || '', qk.dataset.qid || ''); return; }
+      /* v8.4.0 — 상세보기 창 안의 장착/구매/되팔기 */
+      var ivAct = t.closest('[data-iv]');
+      if (ivAct) { ivDo(ivAct.dataset.iv); return; }
       var sellBtn = t.closest('[data-sell]');
       if (sellBtn) {
         var parts = String(sellBtn.dataset.sell || '').split(':');
@@ -1012,6 +1165,95 @@
     });
   }
   function saveMeta() { HM.save && HM.save(true); }
+
+  /* v8.4.0 — 꾸미기 상태가 바뀌면 열려 있는 화면을 한 번에 다시 그린다 */
+  function refreshDecorUi() {
+    try { paintCos(); } catch (e) { /* ignore */ }
+    try { paintShop(); } catch (e) { /* ignore */ }
+    try { paintPreview(); } catch (e) { /* ignore */ }
+    try { paintAssets(); } catch (e) { /* ignore */ }
+    try { paintRank(); } catch (e) { /* ignore */ }
+    try { paintTop(); } catch (e) { /* ignore */ }
+    try { if (App() && App().paintHome) App().paintHome(); } catch (e) { /* ignore */ }
+    try { if (IV) paintItemView(); } catch (e) { /* ignore */ }
+  }
+
+  /* v8.4.0 — 「⚡ 바로 장착 · 바로 구매」 칩 */
+  function quickAct(act, kind, id) {
+    var it = HM.itemOf(kind, id);
+    if (!it) return;
+    if (act === 'buy') {
+      if (kind === 'em') openShop('em'); else openShop(kind);
+      showBuyConfirm(kind, id);
+      HM.sfx('click');
+      return;
+    }
+    if (act === 'godeco') {
+      closeModal('shopModal');
+      mTab = 'cos'; mKind = kind === 'em' ? 'em' : kind;
+      if (kind === 'em') { openDeco('em'); return; }
+      openDeco('cos'); paintCos();
+      return;
+    }
+    if (act === 'unequip') {
+      var r0 = HM.equip(kind, HM.baseOf(kind));
+      if (r0.err) toast(r0.err);
+      refreshDecorUi();
+      return;
+    }
+    if (act === 'equip') {
+      var r1 = HM.equip(kind, id);
+      if (r1.err) toast(r1.err);
+      refreshDecorUi();
+      return;
+    }
+    if (act === 'grant') {
+      HM.grant(kind, id); HM.equip(kind, id); saveMeta();
+      toast('잠금이 풀렸어요 — 장착했어요');
+      refreshDecorUi();
+      return;
+    }
+  }
+
+  /* v8.4.0 — 상세보기 창의 버튼 (구매·되팔기는 기존 확인 줄을 그대로 거칩니다) */
+  function ivDo(act) {
+    if (!IV) return;
+    var kind = IV.kind, id = IV.id;
+    var it = HM.itemOf(kind, id);
+    if (!it) return;
+    if (act === 'equip') {
+      var r = HM.equip(kind, id);
+      if (r.err) { toast(r.err); return; }
+      HM.sfx('chip');
+      refreshDecorUi();
+      return;
+    }
+    if (act === 'unequip') {
+      HM.equip(kind, HM.baseOf(kind));
+      HM.sfx('click');
+      refreshDecorUi();
+      return;
+    }
+    if (act === 'grant') {
+      HM.grant(kind, id); HM.equip(kind, id); saveMeta();
+      toast('잠금이 풀렸어요 — 장착했어요');
+      refreshDecorUi();
+      return;
+    }
+    if (act === 'buy') {
+      IV = null; closeModal('itemModal');
+      if (kind === 'em') openShop('em'); else openShop(kind);
+      showBuyConfirm(kind, id);
+      HM.sfx('click');
+      return;
+    }
+    if (act === 'sell') {
+      IV = null; closeModal('itemModal');
+      if (kind === 'em') openShop('em'); else openShop(kind);
+      showSellConfirm(kind, id);
+      return;
+    }
+  }
 
   function openDeco(tab) {
     buildModals();
@@ -1397,11 +1639,14 @@
     var nextLine = (r.allClaimed || !r.next)
       ? ''
       : '<span class="ach-chain-next">다음 ' + (r.stageNo + 1) + '단계 · ' + HM.chainValShort(r.c, r.nextGoal) + ' · 💎' + money(r.nextGems) + (r.nextChips ? ' + ' + money(r.nextChips) + '원' : '') + '</span>';
+    /* v8.4.0 — 마지막 단계에 칭호가 붙는 계열(🛒 상점 소비 → 「소비의 제왕」) */
+    var stTi = (r.ti && HM.itemOf('ti', r.ti)) ? HM.itemOf('ti', r.ti).name : '';
+    var tiTag = stTi ? ' + 🏷️「' + esc(stTi) + '」' : '';
     var foot = r.allClaimed
       ? '<span class="ac-done">✓ 완주</span><span class="ac-rew">모든 단계 보상 수령 완료</span>'
       : r.can
-        ? '<span class="ac-pct">' + r.pct + '%</span><button class="ac-claim" type="button" data-achchain="' + r.id + '">+' + r.gems + '💎' + (r.chips ? ' +' + money(r.chips) + '원' : '') + ' 받기</button>'
-        : '<span class="ac-pct">' + r.pct + '%</span><span class="ac-rew">보상 · 💎' + r.gems + (r.chips ? ' + ' + money(r.chips) + '원' : '') + '</span>';
+        ? '<span class="ac-pct">' + r.pct + '%</span><button class="ac-claim" type="button" data-achchain="' + r.id + '">+' + r.gems + '💎' + (r.chips ? ' +' + money(r.chips) + '원' : '') + (stTi ? ' + 칭호' : '') + ' 받기</button>'
+        : '<span class="ac-pct">' + r.pct + '%</span><span class="ac-rew">보상 · 💎' + r.gems + (r.chips ? ' + ' + money(r.chips) + '원' : '') + tiTag + '</span>';
     return '<div class="ach-card chain' + (r.can ? ' on' : '') + (r.allClaimed ? ' full' : '') + '">' +
       '<span class="ac-ic">' + r.ic + '</span>' +
       '<div class="ac-txt"><b>' + esc(r.name) + '<em class="ach-step">' + stepTxt + '</em></b>' +
@@ -1524,7 +1769,7 @@
       if (chn) {
         var rc0 = HM.claimChain(chn.dataset.achchain);
         if (rc0.err) { toast(rc0.err); HM.sfx('error'); return; }
-        toast('누적 ' + rc0.name + ' ' + rc0.stage + '/' + rc0.stages + '단계 · 💎' + rc0.gems + (rc0.chips ? ' + ' + money(rc0.chips) + '원' : ''));
+        toast('누적 ' + rc0.name + ' ' + rc0.stage + '/' + rc0.stages + '단계 · 💎' + rc0.gems + (rc0.chips ? ' + ' + money(rc0.chips) + '원' : '') + (rc0.title ? ' · 🏷️「' + rc0.title + '」' : ''));
         HM.sfx('rare');
         paintAch(); paintAssets(); paintRank();
         return;

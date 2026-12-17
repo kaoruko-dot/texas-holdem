@@ -2165,3 +2165,90 @@ body.no-anim .tb-plate,body.no-anim .egg-rays,body.no-anim .egg-stars,body.no-an
 /* 계열 머리글·카드 문구가 낱글자로 끊기지 않게 */
 .ach-ch .ch-txt span{word-break:keep-all}
 .ach-ch .ch-txt b{word-break:keep-all}
+
+/* ==========================================================================
+   v8.4.0 — 🔍 상품 상세보기 (섯다 v2.25.0 방식) · 카드 아래 바로가기 칩 · 순위표 접속 점
+   ========================================================================== */
+.ava.xxl{width:58px; height:58px; --ring-w:3px}
+.ava.xxl i{font-size:30px}
+
+/* 카드 아래 한 번에 처리하는 칩 — 카드를 누르면 상세보기가 열리므로 이 칩이 예전 손맛을 맡는다 */
+.quickchip{
+  height:26px; border-radius:8px; font-size:9.5px; font-weight:900; letter-spacing:-.2px;
+  color:#f4e9cf; background:rgba(239,203,131,.14); border:1px solid rgba(239,203,131,.34);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:0 6px;
+}
+.quickchip:hover{background:rgba(239,203,131,.24); color:#fff8e6}
+.quickchip.on{color:#0f2a1e; background:#8ce7b4; border-color:#8ce7b4}
+.quickchip.buy{color:#ffeccc; background:linear-gradient(180deg, rgba(242,133,90,.28), rgba(239,203,131,.16)); border-color:rgba(242,133,90,.46)}
+
+/* 상세보기 창 */
+.itemview-modal .sheet.itemview{
+  width:min(420px, 96vw); max-height:90vh; display:flex; flex-direction:column; gap:0;
+}
+.iv-body{display:flex; flex-direction:column; gap:12px; padding:12px 14px 16px; overflow:auto; min-height:0}
+.iv-stage{
+  display:flex; flex-direction:column; align-items:center; gap:8px;
+  padding:14px 12px 12px; border-radius:16px;
+  background:radial-gradient(120% 90% at 50% 0%, rgba(127,214,171,.12), rgba(0,0,0,.28));
+  border:1px solid rgba(255,255,255,.07);
+}
+.iv-stage .pfcard{width:100%; min-height:152px; padding:16px 15px}
+.iv-stage .pfcard .ava{width:64px; height:64px; --ring-w:3px}
+.iv-stage .pfcard .ava i{font-size:32px}
+.iv-stage .pfcard-txt b{font-size:18px; letter-spacing:-.3px}
+.iv-stage .pfcard-title{font-size:11.5px; padding:2px 10px}
+.iv-stage .pfcard-sub{font-size:10.5px}
+.iv-stage .pfcard-stats span{font-size:10px}
+.iv-stage .pfcard-stats b{font-size:12px}
+.iv-hero{display:flex; align-items:center; justify-content:center; padding:2px 0 4px}
+.iv-hero.wide{width:100%}
+.iv-ti{font-size:15px; padding:6px 14px; box-shadow:0 0 18px rgba(239,203,131,.28)}
+.iv-bd{display:block; width:100%; height:54px; border-radius:12px}
+.iv-stage-lab{font-size:9.5px; color:#8ea396; text-align:center; line-height:1.45}
+.iv-stage.em{padding:18px 12px 14px}
+.iv-bubble{
+  position:relative; display:flex; flex-direction:column; align-items:center; gap:4px;
+  padding:8px 16px 10px; border-radius:16px; background:#ecdcb6; color:#20180c;
+  box-shadow:0 12px 26px rgba(0,0,0,.45), inset 0 1px 0 #fff; max-width:86%;
+}
+.iv-bubble::after{
+  content:''; position:absolute; left:50%; top:100%; transform:translateX(-50%);
+  border:9px solid transparent; border-top-color:#ecdcb6; border-bottom:0;
+}
+.iv-bubble-nm{font-size:9.5px; font-weight:900; color:#6a5228; letter-spacing:-.2px}
+.iv-bubble-tx{font-size:30px; line-height:1.1}
+.iv-em-img{width:64px; height:64px; object-fit:contain; display:block}
+.iv-info{display:flex; flex-direction:column; gap:8px}
+.iv-name{display:flex; align-items:center; gap:6px; row-gap:6px; flex-wrap:wrap}
+.iv-name b{font-size:16px; font-weight:900; color:#f8f4e8; letter-spacing:-.3px}
+.iv-rar{font-style:normal; font-size:9px; font-weight:900; padding:1px 6px; border-radius:999px; color:#efe6ff; background:rgba(146,110,214,.24); border:1px solid rgba(186,158,240,.42)}
+.iv-rar.common{color:#dfe8e2; background:rgba(255,255,255,.1); border-color:rgba(255,255,255,.2)}
+.iv-rar.advanced{color:#c9f0da; background:rgba(79,191,143,.2); border-color:rgba(127,214,171,.42)}
+.iv-rar.legend{color:#ffeab8; background:rgba(240,205,124,.2); border-color:rgba(240,205,124,.45)}
+.iv-state{margin-left:auto; flex:0 0 auto; font-style:normal; font-size:9.5px; font-weight:900; padding:2px 8px; border-radius:999px; background:rgba(0,0,0,.28); border:1px solid rgba(255,255,255,.1); color:#c8dacf; white-space:nowrap}
+.iv-state.on{color:#0f2a1e; background:#8ce7b4; border-color:#8ce7b4}
+.iv-state.own{color:#f7e6bd; background:rgba(239,203,131,.18); border-color:rgba(239,203,131,.4)}
+.iv-state.price{color:#ffeccc; background:rgba(242,133,90,.18); border-color:rgba(242,133,90,.4)}
+.iv-state.gacha{color:#e2d3ff; background:rgba(146,110,214,.22); border-color:rgba(186,158,240,.4)}
+.iv-state.lock{color:#a9b8b0; background:rgba(0,0,0,.3)}
+.iv-note{font-size:10.5px; color:#9fb5a8; line-height:1.5; margin:0}
+.iv-price{
+  margin:0; display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:11.5px; color:#cfdcd4;
+  padding:8px 10px; border-radius:11px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.07);
+}
+.iv-price b{font-size:14px; font-weight:900; color:#f8f4e8; font-variant-numeric:tabular-nums}
+.iv-price.own{color:#a9e3c4}
+.iv-price s{opacity:.55; font-weight:700}
+.iv-price .cos-off{position:static; font-style:normal}
+.iv-mix{font-style:normal; flex-basis:100%; font-size:9.5px; color:#8ea396}
+.iv-btns{display:flex; gap:6px; flex-wrap:wrap}
+.iv-btns .btn{flex:1 1 120px; min-width:0}
+.iv-hint{font-size:9.5px; color:#7f948a; line-height:1.5; margin:0}
+.iv-note.inline{flex:1 1 100%}
+
+/* 순위표 접속 표시 — 아주 작은 초록 점 하나만 (오프라인 시간 칩 제거) */
+.rk-live{
+  display:inline-block; width:6px; height:6px; margin-right:4px; border-radius:50%;
+  background:#6ee7a8; box-shadow:0 0 6px rgba(110,231,168,.9); vertical-align:1px;
+}

@@ -59,7 +59,9 @@
       folds: 0, sdSeen: 0, riverWins: 0, bluffWins: 0, bigPots: 0, pocketWins: 0,
       evClaims: 0, quizRight: 0, luckyPicks: 0, quizDone: 0,
       /* v7.3 — 🏅 칭호 업적용 세부 카운터 */
-      allinSeen: 0, allinSdWins: 0, nutsWins: 0, chipLead: 0, pfFolds: 0, flopFolds: 0
+      allinSeen: 0, allinSdWins: 0, nutsWins: 0, chipLead: 0, pfFolds: 0, flopFolds: 0,
+      /* v8.4.0 — 🛒 누적 상점 소비(원) · 예전 보유분 소급을 한 번만 하는 표시 */
+      shopSpent: 0, spendSeed: 0
     },
     claimed: {},        // 업적 id → 받은 시각
     chapClaimed: {},    // 챕터 n → 받은 시각
@@ -141,7 +143,9 @@
       evClaims: floor(a.evClaims), quizRight: floor(a.quizRight), luckyPicks: floor(a.luckyPicks),
       quizDone: floor(a.quizDone),
       allinSeen: floor(a.allinSeen), allinSdWins: floor(a.allinSdWins), nutsWins: floor(a.nutsWins), chipLead: floor(a.chipLead),
-      pfFolds: floor(a.pfFolds), flopFolds: floor(a.flopFolds)
+      pfFolds: floor(a.pfFolds), flopFolds: floor(a.flopFolds),
+      /* v8.4.0 — 🛒 상점 소비 누적 (음수·소수 방지) */
+      shopSpent: Math.max(0, floor(a.shopSpent)), spendSeed: a.spendSeed ? 1 : 0
     };
     s.claimed = (raw.claimed && typeof raw.claimed === 'object') ? raw.claimed : {};
     s.chapClaimed = (raw.chapClaimed && typeof raw.chapClaimed === 'object') ? raw.chapClaimed : {};
@@ -289,6 +293,7 @@
     var srv = norm(p.meta);
     if (!srv.at || srv.at <= (M.at || 0)) return false;
     M = srv;
+    seedShopSpend(true);   /* v8.4.0 — 다른 기기에서 온 기록에도 상점 소비 소급은 한 번만 */
     rollDay();
     try { localStorage.setItem(KEY, JSON.stringify(M)); } catch (e) { /* ignore */ }
     if (HM.onChange) HM.onChange();
@@ -495,6 +500,42 @@
     save();
   }
   HM.spend = spend;
+
+  /* v8.4.0 — 🛒 누적 상점 소비 (섯다 v2.25.0 「누적 상점 소비」 계열)
+     · 상점에서 아이템을 산 금액과 상자를 연 금액만 쌓는다 (보스 입장료·통장 입출금은 빠진다).
+     · 예전에 산 상품은 한 번만 기준가 합계로 소급한다(spendSeed).
+     · 업적 계열 clSpend 가 achVal('shopSpent') 로 읽는다. */
+  function noteShopSpend(amount) {
+    var n = Math.max(0, Math.floor(num(amount)));
+    if (!n) return;
+    if (!M.ach || typeof M.ach !== 'object') M.ach = {};
+    M.ach.shopSpent = Math.max(0, floor(num(M.ach.shopSpent) + n));
+  }
+  HM.noteShopSpend = noteShopSpend;
+  /* 지금 가진 유료 상품의 기준가 합계 — 예전 기록 소급용(지급템·상자 한정·관리자 템은 뺀다) */
+  function ownedListValue() {
+    var sum = 0;
+    ['av', 'fr', 'ti', 'bd', 'em'].forEach(function (k) {
+      (M.owned[k] || []).forEach(function (id) {
+        var it = itemOf(k, id);
+        if (!it || !it.id || !it.price) return;
+        if (it.gacha || it.admin || it.achOnly || it.attend) return;
+        if (M.giftItems && M.giftItems[k + ':' + id]) return;
+        sum += Math.max(0, floor(it.price));
+      });
+    });
+    return sum;
+  }
+  /** 한 번만 — 예전에 사 둔 상품값을 소급해 넣는다(되팔기로 줄지 않는다) */
+  function seedShopSpend(quiet) {
+    if (!M.ach || M.ach.spendSeed) return false;
+    var est = ownedListValue();
+    M.ach.shopSpent = Math.max(floor(num(M.ach.shopSpent)), est);
+    M.ach.spendSeed = 1;
+    if (!quiet) save(true);
+    return true;
+  }
+  HM.seedShopSpend = seedShopSpend;
 
   /* =========================================================
      v6 — 📅 7일 출석 · ⚡ 오늘의 특가 · 🎁 무료 상자 · ♻️ 되팔기 · 🔥 연승
@@ -1257,6 +1298,7 @@
       res = payChips(dp.chips);
       if (res.err) return res;
       spend(dp.chips);
+      noteShopSpend(dp.chips);   /* v8.4.0 — 🛒 누적 상점 소비 */
     } else {
       return { err: '구매할 수 없는 상품이에요' };
     }
@@ -1320,6 +1362,7 @@
     var pay = payChips(box.price);
     if (pay.err) return pay;
     spend(box.price);
+    noteShopSpend(box.price);   /* v8.4.0 — 🛒 누적 상점 소비 */
     var pool = [];
     ['free', 'low', 'mid', 'high', 'egg'].forEach(function (tier) {
       var w = Math.max(0, num((box.weights || {})[tier]));
@@ -1427,6 +1470,7 @@
       var pay = payChips(price);
       if (pay.err) return pay;
       spend(price);
+      noteShopSpend(price);   /* v8.4.0 — 🛒 누적 상점 소비 */
     }
     M.boxes = floor(M.boxes + count);
     M.ach.boxes = floor(M.ach.boxes + count);
@@ -1894,6 +1938,8 @@
       case 'cat6plus': return catSum(6);
       case 'cat7plus': return catSum(7);
       case 'attend': return floor((M.att || {}).total);
+      /* v8.4.0 — 🛒 누적 상점 소비 계열 */
+      case 'shopSpent': return floor((M.ach || {}).shopSpent);
       default: return 0;
     }
   }
@@ -2014,7 +2060,7 @@
       stages: n, idx: si, stageNo: si + 1, claimed: idx, allClaimed: all,
       cur: cur, goal: goal, reached: cur >= goal,
       next: all ? null : (c.stages[si + 1] || null),
-      chips: floor(st.chips), gems: floor(st.gems),
+      chips: floor(st.chips), gems: floor(st.gems), ti: st.ti || '',
       can: !all && cur >= goal,
       pct: Math.max(0, Math.min(100, Math.round((cur / goal) * 100))),
       nextGoal: (!all && c.stages[si + 1]) ? Math.max(1, floor(c.stages[si + 1].g)) : 0,
@@ -2064,7 +2110,14 @@
     var gems = floor(st.gems), chips = floor(st.chips);
     if (gems) addGems(gems);
     if (chips) rewardWon(chips);
-    return { ok: true, id: c.id, name: c.name, stage: r.idx + 1, stages: c.stages.length, chips: chips, gems: gems };
+    /* v8.4.0 — 마지막 단계가 칭호를 함께 주는 계열(🛒 상점 소비 → 「소비의 제왕」) */
+    var titleGot = '';
+    if (st.ti && !owns('ti', st.ti)) {
+      grant('ti', st.ti);
+      var tiIt = itemOf('ti', st.ti);
+      titleGot = tiIt ? tiIt.name : '';
+    }
+    return { ok: true, id: c.id, name: c.name, stage: r.idx + 1, stages: c.stages.length, chips: chips, gems: gems, title: titleGot };
   }
   /** 계열 카드의 「받기」 — 지금 단계 하나 */
   function claimChain(id) {
@@ -2334,6 +2387,23 @@
       · 접속 중(online)인지는 마지막 신호(at)가 75초 안인지로만 정한다(v7.5 · 섯다 v2.19.2 방식).
        기록은 남아 있지만 신호가 끊긴 사람은 live:false + seenText(마지막 접속 「N분 전」)로 표시한다.
   */
+  /* v8.4.0 — 🚫 테스트 계정 (섯다 v2.24.1 방식)
+     · ?test=1 · 자동화 브라우저(webdriver) · 테스트 닉네임으로 도는 계정은 순위표에 올리지 않는다.
+     · 지갑·기록 같은 저장 데이터는 건드리지 않는다(순위표 문서만 안 쓴다). */
+  var TEST_NAME_RE = /^(dbg|test|테스트|dummy|e2e|qa\b|검증)/i;
+  function isTestName(name) { return TEST_NAME_RE.test(String(name || '').trim()); }
+  function testEnv() {
+    try {
+      if (window.__HOLDEM_TEST__) return 'flag';
+      if (/[?&]test=1(&|$)/.test(String(location.search || ''))) return 'url';
+      if (navigator.webdriver) return 'webdriver';
+    } catch (e) { /* ignore */ }
+    return '';
+  }
+  function lbBlocked() { return !!(testEnv() || isTestName(myRow().name)); }
+  HM.lbBlocked = lbBlocked;
+  HM.isTestName = isTestName;
+
   function lbRows() {
     var rows = [];
     var seen = {};
@@ -2341,6 +2411,8 @@
     var today = dayKeyKST();
     (LB.rows || []).forEach(function (r) {
       if (!r || !r.name) return;
+      /* v8.4.0 — 테스트 계정 기록은 순위표에 보이지 않는다 */
+      if (isTestName(r.name)) return;
       if (r.hidden) return;
       var uid = r.uid || r.id || r.name;
       if (seen[uid]) return;
@@ -2386,6 +2458,7 @@
     var O = Onl();
     var S = O && O.O;
     if (!loggedIn() || !S || !S.backend || !S.backend.merge || !S.uid) return;
+    if (lbBlocked()) return;   /* v8.4.0 — 테스트 계정은 순위표에 올리지 않는다 */
     var rows = myRow();
     var doc = {
       lb: '1', uid: S.uid, name: rows.name,
@@ -2905,6 +2978,7 @@
     if (booted) return;
     booted = true;
     load();
+    if (seedShopSpend(true)) save(true);   /* v8.4.0 — 예전에 산 상품값을 한 번만 소급 */
     armAudio();
 
     // 프로필(서버 meta)이 늦게 도착할 수 있으니 몇 번 확인한다
