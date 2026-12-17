@@ -777,29 +777,42 @@
   function runoutHiding() {
     var st = S.table;
     if (!st || !st.community) return false;
+    // v8.2.1 — 참가자 화면: 방장이 아직 다 안 깔았다고 알려 준 상태(runout)
+    if (st.runout) return true;
     if (!S.runoutHand || S.runoutHand !== st.handNo) return false;
     return st.community.length > communityVisible(st);
   }
 
-  // 한 스트리트 진행 — 올인 런아웃이면 핸드를 먼저 깐 뒤 새로 깔린 카드를 2초 간격으로 한 장씩 공개
+  // 한 스트리트 진행 — 올인 런아웃이면 남은 스트리트를 모두 정산해 두고 화면에는 한 장씩만 깐다.
+  //  v8.2.1 — 예전에는 스트리트가 바뀔 때마다 hostLoop 가 settleStep 을 다시 불러,
+  //   플랍 3장째와 턴 카드가 붙어 나오거나(간격 없음), 화면 복귀·워치독이 hostLoop 를 다시 부르면
+  //   두 루프가 겹쳐 카드가 뒤로 갔다 앞으로 가는 문제가 있었다. 이제 한 번에 정산하고 한 루프로만 깐다.
   async function settleStep(st, paint) {
     var before = (st.community || []).length;
     var run = runoutSituation(st);
     var evs = H.settle(st);
     if (!run) { if (paint) paint(); return evs; }
     if (S.runoutHand !== st.handNo) {
-      beginRunout(st, before);          // 홀카드 전원 공개 (아직 공통패는 가림)
+      beginRunout(st, before);   // 홀카드 전원 공개 (이미 깐 공통패는 그대로 두고 나머지는 가림)
       if (paint) paint();
       await waitMs(runoutHandsGap());
       if (S.table !== st) return evs;
     }
-    for (var k = before + 1; k <= st.community.length; k++) {
+    // 남은 스트리트(플랍·턴·리버)를 미리 모두 정산 — 보드는 S.boardLimit 으로 가려 둔다
+    var guard = 0;
+    while (guard++ < 5 && runoutSituation(st)) {
+      var n0 = st.community.length;
+      evs = evs.concat(H.settle(st));
+      if (st.community.length === n0) break;
+    }
+    for (var k = Math.max(1, (S.boardLimit || 0) + 1); k <= st.community.length; k++) {
       if (S.table !== st) return evs;          // 방을 나갔거나 테이블을 쳤으면 중단
-      S.boardLimit = k;
+      S.boardLimit = Math.max(S.boardLimit || 0, k);   // 뒤로 가지 않는다
       if (paint) paint();
       await waitMs(runoutGap());
     }
     if (S.table !== st) return evs;
+    S.boardLimit = st.community.length;
     return evs;
   }
 
@@ -1090,6 +1103,11 @@
     $('potVal').textContent = money(H.potOf(st));
     var phaseNames = { idle: '대기', preflop: '프리플랍', flop: '플랍', turn: '턴', river: '리버', showdown: '쇼다운', handover: '핸드 종료' };
     var phaseTxt = phaseNames[st.phase] || '';
+    /* v8.2.1 — 올인 런아웃 중에는 화면에 깐 만큼만 단계를 부른다 (방장·참가자 화면이 같은 말을 쓰게) */
+    if (S.runoutHand === st.handNo && st.phase !== 'showdown' && st.phase !== 'handover') {
+      var visNow = communityVisible(st);
+      phaseTxt = visNow >= 5 ? '리버' : visNow >= 4 ? '턴' : visNow >= 3 ? '플랍' : '프리플랍';
+    }
     var matchOn = S.mode !== 'online' && matchLimit() > 0 && st.handNo > 0;
     var combos = combosOf(st);
     var pl = $('phaseLine');
@@ -4647,6 +4665,8 @@
     function settleAndFlush() {
       if (S.table && S.table.handNo && !S.matchDone) syncWallet(S.table);
       flushWallet();
+      // v8.2.1 — 창을 닫거나 다른 앱으로 갈 때도 내 잔고·순위표를 현재 값으로 맞춘다
+      try { if (window.HM && HM.publishLbNow) HM.publishLbNow(); } catch (e) { /* ignore */ }
     }
     window.addEventListener('pagehide', settleAndFlush);
     window.addEventListener('beforeunload', settleAndFlush);

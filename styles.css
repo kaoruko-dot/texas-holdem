@@ -1239,8 +1239,11 @@ button.pill:hover{background:rgba(255,255,255,.08); color:#eef6f0}
 @media (min-width:900px){
   .home-grid{
     grid-template-columns:minmax(0,240px) minmax(0,1fr) minmax(0,262px);
-    flex:1 1 auto; grid-auto-rows:minmax(0,1fr);
-    max-height:min(700px, calc(100dvh - 188px));
+    flex:0 0 auto; grid-auto-rows:minmax(min-content,1fr);
+    /* v8.2.1 — 예전 max-height 는 화면이 낮을 때(1024×768 등) 왼쪽 자산 카드 내용이
+       카드 밖으로 삐져나와 아래 환전소·쿠폰함·섯다 줄과 겹쳤다. 최소 높이로만 잡아
+       내용이 길면 홈이 자연스럽게 스크롤되고, 짧으면 예전처럼 화면을 채운다. */
+    min-height:min(700px, calc(100dvh - 188px));
   }
   .modes-grid{grid-template-rows:repeat(2,minmax(0,1fr))}
   .mode-card{min-height:0}

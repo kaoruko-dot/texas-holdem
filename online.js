@@ -1980,6 +1980,9 @@
     var uid = O.uid;
     // 진행 중인 판은 나가기 전에 이번 판 손익을 내 보유 칩에 정산
     if (App && App.settleLeave) App.settleLeave();
+    // v8.2.1 — 나가기 직전 잔고(특히 파산 0원)를 서버·순위표에 바로 남긴다
+    try { flushChips(); flushBank(); } catch (e) { /* ignore */ }
+    try { if (window.HM && HM.publishLbNow) HM.publishLbNow(); } catch (e) { /* ignore */ }
     if (App && App.stopReveal) App.stopReveal();     // 순차 쇼다운 공개 타이머 정리
     if (O.autoNext) { clearTimeout(O.autoNext); O.autoNext = null; }
     if (O.turnTimer) { clearTimeout(O.turnTimer); O.turnTimer = null; }
@@ -2914,6 +2917,10 @@
   }
 
   async function hostLoop() {
+    // v8.2.1 — 올인 카드 공개(런아웃) 중에는 새 루프를 시작하지 않는다.
+    //  화면 복귀·워치독이 hostLoop 를 다시 부르면 두 루프가 겹쳐 카드가 한 장씩 안 깔리고
+    //  뒤로 갔다 앞으로 가는 문제가 있었다. 연출이 끝나면 원래 루프가 이어진다.
+    if (O.runoutBusy) return;
     var token = ++O.loopToken;
     var st = O.engine;
     while (true) {
@@ -2922,7 +2929,10 @@
       if (st.toAct === null) {
         // 올인 런아웃: 공통패를 한 장씩 2초 간격으로 (방장 화면 + 방 문서 동시에)
         var runoutNow = !!(H.isRunout && H.isRunout(st));
-        var evs = await App.settleStep(st, function () { renderHost(); writePublic(); });
+        var evs;
+        O.runoutBusy = true;                 // v8.2.1 — 연출 중 재진입 금지
+        try { evs = await App.settleStep(st, function () { renderHost(); writePublic(); }); }
+        finally { O.runoutBusy = false; }
         if (token !== O.loopToken) return;
         if (evs.length && !runoutNow) { renderHost(); await writePublic(); await sleep(800); }
         if (token !== O.loopToken) return;
@@ -3405,6 +3415,13 @@
   function queueChips(n) {
     O.pendingChips = Math.max(0, Math.floor(Number(n) || 0));
     O.chipsDirty = true;
+    /* v8.2.1 — 파산(0원)·즉시 반영이 필요한 값은 0.6초를 기다리지 않고 바로 서버에 보낸다.
+     *  지갑이 바뀌면 순위표 문서도 곧 다시 올린다(나가기 전에 손실이 순위표에 남게) */
+    var bust = (O.pendingChips === 0);
+    try {
+      if (window.HM && HM.publishLbSoon) { if (bust) HM.publishLbNow(); else HM.publishLbSoon(); }
+    } catch (e) { /* ignore */ }
+    if (bust) { if (O.chipsTimer) clearTimeout(O.chipsTimer); O.chipsTimer = null; flushChips(); return; }
     if (O.chipsTimer) clearTimeout(O.chipsTimer);
     O.chipsTimer = setTimeout(function () { O.chipsTimer = null; flushChips(); }, 600);
   }
@@ -3440,6 +3457,7 @@
   function queueBank(n) {
     O.pendingBank = Math.max(0, Math.floor(Number(n) || 0));
     O.bankDirty = true;
+    try { if (window.HM && HM.publishLbSoon) HM.publishLbSoon(); } catch (e) { /* ignore */ }
     if (O.bankTimer) clearTimeout(O.bankTimer);
     O.bankTimer = setTimeout(function () { O.bankTimer = null; flushBank(); }, 400);
   }

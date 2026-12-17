@@ -2222,6 +2222,21 @@
   }
   HM.publishLb = publishLb;
 
+  /* v8.2.1 — 지갑·통장이 바뀌면 순위표 문서도 곧 다시 올린다.
+   *  예전에는 5분 주기·meta 저장 때만 올라가서, 파산하고 방을 나간 사람의 순위표가
+   *  옛 잔고로 남았다(이긴 사람은 계속 놀아서 새 값이 올라감). */
+  var lbSoonTimer = null;
+  function publishLbSoon(ms) {
+    if (!loggedIn()) return;
+    if (lbSoonTimer) return;
+    lbSoonTimer = setTimeout(function () { lbSoonTimer = null; if (loggedIn()) publishLb(); }, Math.max(0, ms == null ? 2500 : ms));
+  }
+  HM.publishLbSoon = publishLbSoon;
+  HM.publishLbNow = function () {
+    if (lbSoonTimer) { clearTimeout(lbSoonTimer); lbSoonTimer = null; }
+    if (loggedIn()) publishLb();
+  };
+
   /* 순위표 구독 — 로그인 여부와 무관하게 서버를 읽는다.
    *  (규칙이 `allow read: if true` 로 게시되면 비로그인 방문자도 서버 전체 순위표를 본다)
    *  권한이 없으면 조용히 내 기록만 보여 주고 안내 문구를 띄운다. */
