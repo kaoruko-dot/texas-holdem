@@ -2259,6 +2259,33 @@
       msg: '💱 칩 ' + n + '장을 모두 통장 ' + money(totalWon) + '원으로 되돌렸어요' };
   }
 
+  /* 통장 전액 → 칩 계획: 만원 단위만 큰 칩부터 나누고, 만원 미만 잔돈은 통장에 남긴다 */
+  function exchangeBuyAllPlan() {
+    var bank = bankChips();
+    var won = snapUnit(bank);
+    var counts = breakdownChips(won);
+    var n = 0;
+    for (var i = 0; i < counts.length; i++) n += counts[i];
+    return { bank: bank, won: won, counts: counts, count: n, rest: Math.max(0, bank - won), ok: won >= MIN_UNIT };
+  }
+
+  // 통장 전액을 한 번에 칩으로 환전 (모든 칩을 통장으로 되돌리기의 짝)
+  function exchangeBuyAll() {
+    var plan = exchangeBuyAllPlan();
+    if (!plan.ok) return { ok: false, msg: '통장에 만원(10,000원) 이상 있어야 칩으로 바꿀 수 있어요 — 지금 통장 ' + money(plan.bank) + '원' };
+    var parts = [];
+    for (var i = CHIP_TYPES.length - 1; i >= 0; i--) { if (plan.counts[i] > 0) parts.push(CHIP_TYPES[i].name + '×' + plan.counts[i]); }
+    bankSet(plan.bank - plan.won);
+    walletSet(walletChips() + plan.won);
+    flushWallet();
+    paintHome();
+    if ($('exchangeModal') && !$('exchangeModal').hidden) paintExchange();
+    return { ok: true, won: plan.won, counts: plan.counts, count: plan.count, rest: plan.rest,
+      bank: bankChips(), wallet: walletChips(), countsAfter: chipCounts(),
+      msg: '💱 통장 ' + money(plan.won) + '원 전액을 칩으로 바꿨어요 — ' + parts.join(' · ') +
+        (plan.rest ? ' (만원 미만 ' + money(plan.rest) + '원은 통장에 남음)' : '') };
+  }
+
   function exchangeInfo() {
     var counts = chipCounts();
     return { bank: bankChips(), wallet: walletChips(), total: totalAssets(), counts: counts, chips: CHIP_TYPES };
@@ -2312,6 +2339,23 @@
         '<button type="button" class="ex-go all" data-ex-sellall="' + i + '"' + (have ? '' : ' disabled') + '>전부</button></span></div>';
   }
 
+  /* 통장 → 칩 영역 맨 아래의 ‘전액 환전’ 상자 — 바뀔 칩 구성과 남는 잔돈을 미리 보여 준다 */
+  function exchangeBuyAllHtml() {
+    var p = exchangeBuyAllPlan();
+    var chips = CHIP_TYPES.map(function (t, i) {
+      return '<span class="ex-plan-chip' + (p.counts[i] ? '' : ' zero') + '">' + chipSvg(i) + '<b>×' + p.counts[i] + '</b></span>';
+    }).join('');
+    var note = p.ok
+      ? '통장 ' + money(p.won) + '원 → 칩 ' + p.count + '장' + (p.rest ? ' · 잔돈 ' + money(p.rest) + '원은 통장에 그대로 남아요' : ' · 남는 잔돈 없음')
+      : '통장에 만원(10,000원) 이상 있어야 칩으로 바꿀 수 있어요 (지금 ' + money(p.bank) + '원)';
+    return '<div class="ex-buy-all' + (p.ok ? '' : ' off') + '" id="exBuyAllBox">' +
+      '<div class="ex-buy-all-head"><b>💰 통장 전액 한 번에 환전</b><small>만원 미만 잔돈은 통장에 남아요</small></div>' +
+      '<div class="ex-plan-chips">' + chips + '</div>' +
+      '<p class="ex-plan-note">' + note + '</p>' +
+      '<button type="button" class="ex-buy-all-btn" id="exBuyAll"' + (p.ok ? '' : ' disabled') + '>💱 통장 전액 칩으로 환전</button>' +
+      '</div>';
+  }
+
   function paintExchange() {
     var info = exchangeInfo();
     var sum = $('exSummary');
@@ -2329,6 +2373,7 @@
     body.innerHTML =
       '<section class="ex-sec"><h3>🏦 통장 → 칩 <span>통장의 원으로 4종류 칩을 삽니다</span></h3>' +
         [0, 1, 2, 3].map(function (i) { return exchangeBuyRowHtml(i, info.counts); }).join('') +
+        exchangeBuyAllHtml() +
       '</section>' +
       '<section class="ex-sec"><h3>🪙 칩 → 통장 <span>가진 칩을 원으로 되돌립니다</span></h3>' +
         [0, 1, 2, 3].map(function (i) { return exchangeSellRowHtml(i, info.counts); }).join('') +
@@ -4163,6 +4208,7 @@
         if ((b = e.target.closest('[data-ex-sell]'))) { exDoSell(Number(b.dataset.exSell), false); return; }
         if ((b = e.target.closest('[data-ex-sellall]'))) { exDoSell(Number(b.dataset.exSellall), true); return; }
         if (e.target.closest('#exSellAll')) { var r = exchangeSellAll(); toast(r.msg); return; }
+        if (e.target.closest('#exBuyAll')) { var rb = exchangeBuyAll(); toast(rb.msg); return; }
       });
       exModal.addEventListener('input', function (e) {
         var t = e.target;
@@ -4662,6 +4708,7 @@
       bank: function () { return { wallet: walletChips(), bank: bankChips(), total: totalAssets(), counts: chipCounts() }; },
       bankMove: bankMove,
       exchangeInfo: exchangeInfo, exchangeBuy: exchangeBuy, exchangeSell: exchangeSell, exchangeSellAll: exchangeSellAll,
+      exchangeBuyAll: exchangeBuyAll, exchangeBuyAllPlan: exchangeBuyAllPlan,
       openExchange: openExchange, chipCounts: chipCounts, chipSvg: chipSvg, CHIP_TYPES: CHIP_TYPES, MIN_UNIT: MIN_UNIT,
       get prevHand() { return S.prevHand; },
       get spotlight() {
@@ -4749,6 +4796,7 @@
       walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet,
       bankChips: bankChips, bankMove: bankMove, totalAssets: totalAssets, bankSet: bankSet, bankAdd: bankAdd, rewardWon: rewardWon,
       exchangeInfo: exchangeInfo, exchangeBuy: exchangeBuy, exchangeSell: exchangeSell, exchangeSellAll: exchangeSellAll,
+      exchangeBuyAll: exchangeBuyAll, exchangeBuyAllPlan: exchangeBuyAllPlan,
       openExchange: openExchange, paintExchange: paintExchange, chipCounts: chipCounts, chipSvg: chipSvg,
       breakdownChips: breakdownChips, CHIP_TYPES: CHIP_TYPES, MIN_UNIT: MIN_UNIT,
       repairQuickWallet: repairQuickWallet,

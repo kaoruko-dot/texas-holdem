@@ -2086,6 +2086,29 @@ body.spectating .helper{display:none}
   color:#f0fff7; background:linear-gradient(180deg,#3f9a6d,#256b4a); border:1px solid rgba(160,240,200,.42);
 }
 .ex-sell-all:disabled{opacity:.36; filter:grayscale(.5)}
+/* 💰 통장 전액 한 번에 환전 (통장 → 칩) — ‘모든 칩 되돌리기’의 짝 */
+.ex-buy-all{
+  margin-top:4px; padding:8px; border-radius:11px;
+  background:linear-gradient(180deg,rgba(244,213,146,.13),rgba(255,255,255,.03));
+  border:1px solid rgba(239,203,131,.3);
+}
+.ex-buy-all.off{opacity:.78}
+.ex-buy-all-head{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; margin-bottom:6px}
+.ex-buy-all-head b{font-size:11.5px; font-weight:900; color:#f6ead0; letter-spacing:-.2px}
+.ex-buy-all-head small{font-size:9px; font-weight:700; color:#9fb2a6}
+.ex-plan-chips{display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-bottom:6px}
+.ex-plan-chip{display:flex; align-items:center; justify-content:center; gap:4px; padding:4px 3px; border-radius:9px;
+  background:rgba(0,0,0,.28); border:1px solid rgba(255,255,255,.08)}
+.ex-plan-chip .pchip{width:26px; height:26px}
+.ex-plan-chip b{font-size:10px; font-weight:900; color:#f4e7c6; font-variant-numeric:tabular-nums}
+.ex-plan-chip.zero{opacity:.5}
+.ex-plan-note{margin:0 0 6px; font-size:9.5px; line-height:1.45; color:#c7d8cc; font-variant-numeric:tabular-nums}
+.ex-buy-all-btn{
+  width:100%; height:36px; border-radius:10px; font-size:11.5px; font-weight:900;
+  color:#241a05; background:linear-gradient(180deg,#f4d592,#d5a950); border:1px solid rgba(255,240,205,.55);
+}
+.ex-buy-all-btn:disabled{opacity:.36; filter:grayscale(.5)}
+.ex-buy-all-btn:active{transform:scale(.97)}
 .ex-note{margin:0; font-size:9.5px; line-height:1.5; color:#86998d}
 @media (max-width:420px){
   .ex-summary{grid-template-columns:1fr 1fr;}
@@ -2099,5 +2122,11 @@ body.spectating .helper{display:none}
   .ex-go{height:28px; padding:0 7px; font-size:9.5px}
   .ex-have .pchip{width:24px; height:24px}
   .ex-have b{font-size:9.5px}
+  .ex-buy-all{padding:7px}
+  .ex-plan-chip .pchip{width:23px; height:23px}
+  .ex-plan-chip b{font-size:9.5px}
+  .ex-plan-chips{gap:4px}
+  .ex-buy-all-btn{height:34px; font-size:11px}
+  .ex-buy-all-head b{font-size:11px}
 }
 @media (min-width:760px){ .my-chips > span{display:none} .my-chips{gap:3px} }
