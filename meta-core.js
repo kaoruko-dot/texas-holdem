@@ -1889,8 +1889,20 @@
       case 'quizRight': return a.quizRight;
       case 'luckyPicks': return a.luckyPicks;
       case 'tagged': return a.hands >= 20 ? 1 : 0;
+      /* v8.3.0 — 📜 누적 업적 계열이 보는 묶음 값 */
+      case 'cat4plus': return catSum(4);
+      case 'cat6plus': return catSum(6);
+      case 'cat7plus': return catSum(7);
+      case 'attend': return floor((M.att || {}).total);
       default: return 0;
     }
+  }
+  /* 족보 n 이상(스트레이트플러시는 8, 로열은 9로 따로 쌓인다)으로 이긴 판의 합 */
+  function catSum(from) {
+    var cats = (M.ach && M.ach.cats) || {};
+    var s = 0;
+    for (var k = from; k <= 9; k++) s += floor(cats[String(k)]);
+    return s;
   }
   HM.achVal = achVal;
 
@@ -1969,6 +1981,136 @@
     return { ok: true, gems: c.gems, chips: c.chips, items: got };
   }
   HM.claimChapter = claimChapter;
+
+  /* =========================================================
+     📜 누적 업적 (v8.3.0 · 섯다 v2.21.0 방식)
+     ---------------------------------------------------------
+     · 한 계열(CAT.CHAINS)이 단계 체인을 이루고, 지금 단계를 받으면 다음 단계가 열린다.
+     · 누적 값은 이미 쌓여 있는 전적(achVal)에서 읽으므로 예전 기록도 소급 반영된다.
+     · 수령 기록은 기존 M.claimed 에 「계열id#단계」 열쇠로 담아 단발 업적 기록과 섞이지 않는다.
+     ========================================================= */
+  function chainOf(id) {
+    var list = CAT.CHAINS || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function chainKey(c, i) { return c.id + '#' + (Number(i) + 1); }
+  function chainStageClaimed(c, i) { return !!M.claimed[chainKey(c, i)]; }
+  function chainStat(c) {
+    try { return Math.max(0, floor(achVal(c.stat))); } catch (e) { return 0; }
+  }
+  /** 계열 하나의 지금 상태 — 지금 단계 · 받은 단계 수 · 다음 단계 */
+  function chainRow(c) {
+    var n = c.stages.length;
+    var idx = 0;
+    while (idx < n && chainStageClaimed(c, idx)) idx++;
+    var cur = chainStat(c);
+    var all = idx >= n;
+    var si = all ? n - 1 : idx;
+    var st = c.stages[si] || { g: 1, chips: 0, gems: 0 };
+    var goal = Math.max(1, floor(st.g));
+    return {
+      c: c, id: c.id, ic: c.ic, name: c.name, desc: c.desc, unit: c.unit || '', stat: c.stat,
+      stages: n, idx: si, stageNo: si + 1, claimed: idx, allClaimed: all,
+      cur: cur, goal: goal, reached: cur >= goal,
+      next: all ? null : (c.stages[si + 1] || null),
+      chips: floor(st.chips), gems: floor(st.gems),
+      can: !all && cur >= goal,
+      pct: Math.max(0, Math.min(100, Math.round((cur / goal) * 100))),
+      nextGoal: (!all && c.stages[si + 1]) ? Math.max(1, floor(c.stages[si + 1].g)) : 0,
+      nextChips: (!all && c.stages[si + 1]) ? floor(c.stages[si + 1].chips) : 0,
+      nextGems: (!all && c.stages[si + 1]) ? floor(c.stages[si + 1].gems) : 0
+    };
+  }
+  function chainRows() { return (CAT.CHAINS || []).map(chainRow); }
+  HM.chainRows = chainRows;
+  function chainTotals() {
+    var total = 0, claimed = 0, doneChains = 0, open = 0;
+    chainRows().forEach(function (r) {
+      total += r.stages;
+      claimed += r.claimed;
+      if (r.allClaimed) doneChains++;
+      if (r.can) open++;
+    });
+    return { total: total, claimed: claimed, doneChains: doneChains, open: open, chains: (CAT.CHAINS || []).length };
+  }
+  HM.chainTotals = chainTotals;
+  /** 지금 받을 수 있는 누적 보상 단계 수 — 빨간 배지·「모두 받기」가 같이 본다 */
+  function chainClaimableN() {
+    var n = 0;
+    (CAT.CHAINS || []).forEach(function (c) {
+      var cur = chainStat(c);
+      var i = 0;
+      while (i < c.stages.length && chainStageClaimed(c, i)) i++;
+      for (; i < c.stages.length; i++) {
+        if (cur >= Math.max(1, floor(c.stages[i].g))) n++;
+        else break;
+      }
+    });
+    return n;
+  }
+  HM.chainClaimableN = chainClaimableN;
+  /** 단발 업적 + 누적 단계를 합친 「받을 보상」 수 */
+  function claimableAllCount() { return claimableCount() + chainClaimableN(); }
+  HM.claimableAllCount = claimableAllCount;
+
+  /** 단계 하나 수령 — 그 자리에서 다음 단계가 열린다 (화면·알림은 부르는 쪽 책임) */
+  function chainClaimRaw(c, row) {
+    var r = row || chainRow(c);
+    if (r.allClaimed) return { err: '이미 모든 단계를 받았어요', already: true };
+    if (!r.reached) return { err: '아직 조건을 못 채웠어요 — ' + chainValText(c, r.cur) + ' / ' + chainValText(c, r.goal) };
+    var st = c.stages[r.idx];
+    M.claimed[chainKey(c, r.idx)] = Date.now();
+    var gems = floor(st.gems), chips = floor(st.chips);
+    if (gems) addGems(gems);
+    if (chips) rewardWon(chips);
+    return { ok: true, id: c.id, name: c.name, stage: r.idx + 1, stages: c.stages.length, chips: chips, gems: gems };
+  }
+  /** 계열 카드의 「받기」 — 지금 단계 하나 */
+  function claimChain(id) {
+    var c = chainOf(id);
+    if (!c) return { err: '없는 누적 업적이에요' };
+    var got = chainClaimRaw(c, chainRow(c));
+    if (got.err) return got;
+    save(true);
+    if (HM.onChange) HM.onChange();
+    return got;
+  }
+  HM.claimChain = claimChain;
+  /** 「모두 받기」 — 계열마다 지금 단계부터 조건을 넘긴 다음 단계까지 연달아 받는다 */
+  function claimChainAll(bag) {
+    var sum = bag || { count: 0, chips: 0, gems: 0 };
+    (CAT.CHAINS || []).forEach(function (c) {
+      for (var guard = 0; guard < 24; guard++) {
+        var r = chainRow(c);
+        if (r.allClaimed || !r.reached) break;
+        var got = chainClaimRaw(c, r);
+        if (got.err) break;
+        sum.count++;
+        sum.chips += got.chips;
+        sum.gems += got.gems;
+      }
+    });
+    if (sum.count) { save(true); if (HM.onChange) HM.onChange(); }
+    return sum;
+  }
+  HM.claimChainAll = claimChainAll;
+  /** 누적 값 표시 — 금액 계열은 「1,200,000원」 */
+  function chainValText(c, v) {
+    var n = Math.max(0, floor(v));
+    return (c.unit === '원' ? money(n) + '원' : money(n) + (c.unit || ''));
+  }
+  HM.chainValText = chainValText;
+  /** 카드 안 좁은 자리용 짧은 표시 — 100만 이상은 「320만원」 */
+  function chainValShort(c, v) {
+    var n = Math.max(0, floor(v));
+    if (n >= 1000000) {
+      var man = Math.round(n / 10000);
+      return (man >= 10000 ? Math.round(man / 10000) + '억' : money(man) + '만') + (c.unit === '원' ? '원' : (c.unit || ''));
+    }
+    return chainValText(c, n);
+  }
+  HM.chainValShort = chainValShort;
 
   /* 새로 달성한 업적이 있으면 알려 준다 */
   var seenDone = {};

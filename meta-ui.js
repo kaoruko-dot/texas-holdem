@@ -1359,48 +1359,125 @@
      업적
      ========================================================= */
   var achTab = 1;
+  /* 📜 누적 업적 탭 — 챕터(1~5) 뒤에 붙는 여섯 번째 탭 */
+  var CHAIN_TAB = (CAT.CHAIN_TAB || 6);
+  /* 「모두 받기」 요약 — 20초 뒤 스스로 사라진다 (섯다 v2.21.0 방식) */
+  var achSum = null, achSumTimer = 0;
+  function setAchSum(sum) {
+    achSum = sum;
+    if (achSumTimer) clearTimeout(achSumTimer);
+    achSumTimer = setTimeout(function () { achSum = null; try { paintAch(); } catch (e) { /* ignore */ } }, 20000);
+    return sum;
+  }
+  function clearAchSum() { achSum = null; if (achSumTimer) clearTimeout(achSumTimer); }
+  function achSumHtml(s) {
+    if (!s || !s.count) return '';
+    var bits = [];
+    if (s.chips > 0) bits.push('<i class="as-money">+' + money(s.chips) + '원</i>');
+    if (s.gems > 0) bits.push('<i class="as-gem">💎 ' + money(s.gems) + '</i>');
+    return '<div class="ach-sum" role="status" aria-live="polite">' +
+      '<span class="as-ic" aria-hidden="true">🎉</span>' +
+      '<span class="as-tx"><b>보상 <em>' + money(s.count) + '</em>건 수령!</b>' +
+      '<span class="as-row">' + (bits.join('') || '<i class="as-money">보상 지급 완료</i>') + '</span>' +
+      (s.note ? '<span class="as-sub">' + esc(s.note) + '</span>' : '') + '</span>' +
+      '<button class="as-x" type="button" data-achsum-x="1" aria-label="요약 닫기">✕</button></div>';
+  }
+
+  /* ---- 📜 누적 계열 카드 ---- */
+  function chainCardHtml(r) {
+    var stepTxt = r.allClaimed ? '완주 ' + r.stages + '/' + r.stages : r.stageNo + '/' + r.stages + '단계';
+    var curTxt = HM.chainValShort(r.c, r.cur);
+    var goalTxt = HM.chainValShort(r.c, r.goal);
+    var goalLine = r.allClaimed
+      ? '누적 <b>' + curTxt + '</b> · 모든 단계 완주'
+      : r.reached
+        ? '지금 <b>' + curTxt + '</b> · ' + r.stageNo + '단계 목표 <b>' + goalTxt + '</b> 달성'
+        : '지금 <b>' + curTxt + '</b> · 목표 <b>' + goalTxt + '</b>';
+    var nextLine = (r.allClaimed || !r.next)
+      ? ''
+      : '<span class="ach-chain-next">다음 ' + (r.stageNo + 1) + '단계 · ' + HM.chainValShort(r.c, r.nextGoal) + ' · 💎' + money(r.nextGems) + (r.nextChips ? ' + ' + money(r.nextChips) + '원' : '') + '</span>';
+    var foot = r.allClaimed
+      ? '<span class="ac-done">✓ 완주</span><span class="ac-rew">모든 단계 보상 수령 완료</span>'
+      : r.can
+        ? '<span class="ac-pct">' + r.pct + '%</span><button class="ac-claim" type="button" data-achchain="' + r.id + '">+' + r.gems + '💎' + (r.chips ? ' +' + money(r.chips) + '원' : '') + ' 받기</button>'
+        : '<span class="ac-pct">' + r.pct + '%</span><span class="ac-rew">보상 · 💎' + r.gems + (r.chips ? ' + ' + money(r.chips) + '원' : '') + '</span>';
+    return '<div class="ach-card chain' + (r.can ? ' on' : '') + (r.allClaimed ? ' full' : '') + '">' +
+      '<span class="ac-ic">' + r.ic + '</span>' +
+      '<div class="ac-txt"><b>' + esc(r.name) + '<em class="ach-step">' + stepTxt + '</em></b>' +
+        '<span class="ach-chain-desc">' + esc(r.desc) + '</span>' +
+        '<span class="ac-bar"><i style="width:' + (r.allClaimed ? 100 : r.pct) + '%"></i></span>' +
+        '<span class="ach-chain-goal">' + goalLine + '</span>' +
+        nextLine +
+        '<span class="ach-chain-foot">' + foot + '</span>' +
+      '</div></div>';
+  }
+  function chainSectionHtml() {
+    var t = HM.chainTotals();
+    var pct = t.total ? Math.round((t.claimed / t.total) * 100) : 0;
+    var rows = HM.chainRows();
+    return '<section class="ach-ch chain">' +
+      '<div class="ach-chhead"><span class="ch-ic">📜</span>' +
+        '<div class="ch-txt"><b>Chapter ' + CHAIN_TAB + ' · 누적 <em>체인</em></b>' +
+        '<span>한 칸이 한 계열 · 단계를 받으면 다음 목표가 열립니다 · ' + t.chains + '계열 · ' + t.doneChains + '/' + t.chains + ' 완주</span></div>' +
+        '<span class="ch-pct"><b>' + t.claimed + '</b>/' + t.total + '</span></div>' +
+      '<div class="ach-chbar"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="ach-chainnote">누적 값은 지금까지 쌓인 전적·기록에서 그대로 읽습니다 — 예전에 쌓아 둔 기록도 소급 반영돼요. 챕터 올클리어 보상은 1~5챕터의 단발 업적만으로 판정합니다.</div>' +
+      '<div class="ach-grid chain">' + rows.map(chainCardHtml).join('') + '</div>' +
+      '</section>';
+  }
+
   function paintAch() {
     var body = $('achBody');
     if (!body) return;
     var g = $('achGems'); if (g) g.textContent = '💎 ' + money(HM.gems());
     var pr = HM.achProgress();
     var pct = pr.total ? Math.round((pr.done / pr.total) * 100) : 0;
-    var c = HM.chapterInfo(achTab);
+    if (achTab !== CHAIN_TAB && !CAT.CHAPTERS.some(function (c) { return c.n === achTab; })) achTab = 1;
+    var c = achTab === CHAIN_TAB ? null : HM.chapterInfo(achTab);
+    var chainT = HM.chainTotals();
+    /* 탭 — 챕터 1~5 + 📜 누적 (안 받은 보상 수만큼 빨간 배지) */
     var tabs = CAT.CHAPTERS.map(function (ch) {
       var ci = HM.chapterInfo(ch.n);
-      return '<button type="button" data-acht="' + ch.n + '"' + (achTab === ch.n ? ' class="on"' : '') + '>' +
-        '<span>' + ch.ic + '</span>Chapter ' + ch.n + '<i>' + ci.done + '/' + ci.total + '</i></button>';
+      var wait = ci.list.filter(function (a) { return a.done && !a.claimed; }).length;
+      return '<button type="button" data-acht="' + ch.n + '"' + (achTab === ch.n ? ' class="on"' : '') + ' title="Chapter ' + ch.n + ' · ' + esc(ch.name) + (wait ? ' · 받을 보상 ' + wait + '개' : '') + '">' +
+        '<span>' + ch.ic + '</span>Chapter ' + ch.n + '<i>' + ci.done + '/' + ci.total + '</i>' +
+        (wait ? '<em class="ach-tab-badge">' + (wait > 99 ? '99+' : wait) + '</em>' : '') + '</button>';
     }).join('');
-    var cards = c.list.map(function (a) {
-      var p2 = a.goal ? Math.min(100, Math.round((a.cur / a.goal) * 100)) : 0;
-      var right = a.claimed
-        ? '<span class="ac-done">수령 완료</span>'
-        : a.done
-          ? '<button class="ac-claim" type="button" data-achclaim="' + a.id + '">+' + a.gems + '💎' + (a.chips ? ' +' + money(a.chips) + '원' : '') + '</button>'
-          : '<span class="ac-pct">' + a.cur + ' / ' + a.goal + '</span>';
-      return '<div class="ach-card' + (a.done ? ' on' : '') + '">' +
-        '<span class="ac-ic">' + a.ic + '</span>' +
-        '<div class="ac-txt"><b>' + esc(a.name) + (a.done ? '<em>달성</em>' : '') + '</b>' +
-          '<span>' + esc(a.desc) + '</span>' +
-          '<span class="ac-bar"><i style="width:' + p2 + '%"></i></span>' +
-          '<span class="ac-rew">보상 💎' + a.gems + (a.chips ? ' · ' + money(a.chips) + '원' : '') + '</span>' +
-        '</div>' + right + '</div>';
-    }).join('');
-    var chapterBtn;
-    if (c.claimed) chapterBtn = '<span class="ch-done">올클리어 보상 수령 완료</span>';
-    else if (c.cleared) chapterBtn = '<button class="ch-claim" type="button" data-achchap="' + c.n + '">올클리어 보상 받기 · 💎' + c.gems + ' + ' + money(c.chips) + '원</button>';
-    else chapterBtn = '<button class="ch-claim" type="button" disabled>' + (c.total - c.done) + '개 더 달성하면 올클리어</button>';
-    var claimN = HM.claimableCount();
-    body.innerHTML =
-      '<div class="ach-hero"><div class="ah-txt"><b>' + pct + '%</b><span>' + pr.done + ' / ' + pr.total + ' 업적 달성</span></div>' +
-        '<span class="ah-bar"><i style="width:' + pct + '%"></i></span>' +
-        (claimN ? '<button class="ah-all" type="button" data-achall="1">안 받은 보상 ' + claimN + '건 받기</button>' : '') +
-      '</div>' +
-      '<div class="ach-shortcuts"><span>받은 보상으로 꾸미기</span>' +
-        '<button type="button" data-go-deco="1">🎨 꾸미기</button>' +
-        '<button type="button" data-go-shop="1">🛒 상점</button></div>' +
-      '<div class="ach-tabs">' + tabs + '</div>' +
-      '<section class="ach-ch ' + c.tone + '">' +
+    var chainWait = HM.chainClaimableN();
+    tabs += '<button type="button" data-acht="' + CHAIN_TAB + '"' + (achTab === CHAIN_TAB ? ' class="on"' : '') + ' title="Chapter ' + CHAIN_TAB + ' · 누적 업적' + (chainWait ? ' · 받을 보상 ' + chainWait + '개' : '') + '">' +
+      '<span>📜</span>누적<i>' + chainT.claimed + '/' + chainT.total + '</i>' +
+      (chainWait ? '<em class="ach-tab-badge">' + (chainWait > 99 ? '99+' : chainWait) + '</em>' : '') + '</button>';
+
+    var claimN = HM.claimableAllCount();
+    var hero = '<div class="ach-hero"><div class="ah-txt"><b>' + pct + '%</b><span>' + pr.done + ' / ' + pr.total + ' 업적 달성 · 누적 ' + chainT.claimed + '/' + chainT.total + '단계</span></div>' +
+      '<span class="ah-bar"><i style="width:' + pct + '%"></i></span>' +
+      (claimN ? '<button class="ah-all" type="button" data-achall="1">안 받은 보상 ' + claimN + '건 모두 받기</button>' : '') +
+      '</div>';
+
+    var section;
+    if (achTab === CHAIN_TAB) {
+      section = chainSectionHtml();
+    } else {
+      var cards = c.list.map(function (a) {
+        var p2 = a.goal ? Math.min(100, Math.round((a.cur / a.goal) * 100)) : 0;
+        var right = a.claimed
+          ? '<span class="ac-done">수령 완료</span>'
+          : a.done
+            ? '<button class="ac-claim" type="button" data-achclaim="' + a.id + '">+' + a.gems + '💎' + (a.chips ? ' +' + money(a.chips) + '원' : '') + '</button>'
+            : '<span class="ac-pct">' + a.cur + ' / ' + a.goal + '</span>';
+        return '<div class="ach-card' + (a.done ? ' on' : '') + '">' +
+          '<span class="ac-ic">' + a.ic + '</span>' +
+          '<div class="ac-txt"><b>' + esc(a.name) + (a.done ? '<em>달성</em>' : '') + '</b>' +
+            '<span>' + esc(a.desc) + '</span>' +
+            '<span class="ac-bar"><i style="width:' + p2 + '%"></i></span>' +
+            '<span class="ac-rew">보상 💎' + a.gems + (a.chips ? ' · ' + money(a.chips) + '원' : '') + '</span>' +
+          '</div>' + right + '</div>';
+      }).join('');
+      var chapterBtn;
+      if (c.claimed) chapterBtn = '<span class="ch-done">올클리어 보상 수령 완료</span>';
+      else if (c.cleared) chapterBtn = '<button class="ch-claim" type="button" data-achchap="' + c.n + '">올클리어 보상 받기 · 💎' + c.gems + ' + ' + money(c.chips) + '원</button>';
+      else chapterBtn = '<button class="ch-claim" type="button" disabled>' + (c.total - c.done) + '개 더 달성하면 올클리어</button>';
+      section = '<section class="ach-ch ' + c.tone + '">' +
         '<div class="ach-chhead"><span class="ch-ic">' + c.ic + '</span>' +
           '<div class="ch-txt"><b>Chapter ' + c.n + ' · ' + esc(c.name) + '</b><span>' + esc(c.note) + '</span></div>' +
           '<span class="ch-pct"><b>' + c.done + '</b>/' + c.total + '</span></div>' +
@@ -1410,20 +1487,44 @@
           (c.reward && c.reward.ti ? ' + ' + ((HM.itemOf('ti', c.reward.ti) || {}).name || '') : '') +
           (c.reward && c.reward.av ? ' + ' + ((HM.itemOf('av', c.reward.av) || {}).name || '') + ' 아바타' : '') + '</span>' + chapterBtn + '</div>' +
         '<div class="ach-grid">' + cards + '</div>' +
-      '</section>' +
-      '<p class="cos-hint">업적 보상은 업적마다 1회, 챕터를 모두 달성하면 올클리어 보상(💎 + 원 + 전용 꾸미기)을 받아요. 보석은 꾸미기 전용 재화라 순위표 손익에는 영향이 없습니다.</p>';
+        '</section>';
+    }
+
+    body.innerHTML = hero + achSumHtml(achSum) +
+      '<div class="ach-shortcuts"><span>받은 보상으로 꾸미기</span>' +
+        '<button type="button" data-go-deco="1">🎨 꾸미기</button>' +
+        '<button type="button" data-go-shop="1">🛒 상점</button></div>' +
+      '<div class="ach-tabs">' + tabs + '</div>' +
+      section +
+      '<p class="cos-hint">업적 하나를 깨면 그 카드의 <b>「보상」</b>으로 <b>💎 + 원</b>을 받습니다(업적마다 1회, 예전에 이미 깬 업적도 소급 수령). 📜 <b>누적</b> 탭은 한 칸이 한 계열로, 지금 단계를 받으면 바로 다음 단계가 열리고 이미 넘겨 둔 기록은 이어서 받습니다. 챕터를 모두 깨면 위의 <b>올클리어 보상</b>을 받습니다 — 올클리어 판정은 1~5챕터의 단발 업적만 봅니다. <b>「모두 받기」</b>를 누르면 받은 보상(건수·💎·원)을 한 줄 요약으로 띄웁니다. 보석은 꾸미기 전용 재화라 순위표 손익에는 영향이 없습니다.</p>';
   }
   function bindAch() {
     var host = $('metaHost');
     host.addEventListener('click', function (e) {
       var t = e.target;
       var tb = t.closest('[data-acht]');
-      if (tb) { achTab = Number(tb.dataset.acht) || 1; paintAch(); HM.sfx('click'); return; }
+      if (tb) {
+        var num = Number(tb.dataset.acht) || 1;
+        if (num !== achTab) { achTab = num; var b2 = $('achBody'); if (b2) b2.scrollTop = 0; }
+        clearAchSum();
+        paintAch(); HM.sfx('click'); return;
+      }
+      if (t.closest('[data-achsum-x]')) { clearAchSum(); paintAch(); return; }
       var cl = t.closest('[data-achclaim]');
       if (cl) {
         var r = HM.claimAch(cl.dataset.achclaim);
         if (r.err) { toast(r.err); HM.sfx('error'); return; }
         toast('보상 수령! 💎' + r.gems + (r.chips ? ' · +' + money(r.chips) + '원' : ''));
+        paintAch(); paintAssets(); paintRank();
+        return;
+      }
+      /* v8.3.0 — 📜 누적 계열 단계 보상 */
+      var chn = t.closest('[data-achchain]');
+      if (chn) {
+        var rc0 = HM.claimChain(chn.dataset.achchain);
+        if (rc0.err) { toast(rc0.err); HM.sfx('error'); return; }
+        toast('누적 ' + rc0.name + ' ' + rc0.stage + '/' + rc0.stages + '단계 · 💎' + rc0.gems + (rc0.chips ? ' + ' + money(rc0.chips) + '원' : ''));
+        HM.sfx('rare');
         paintAch(); paintAssets(); paintRank();
         return;
       }
@@ -1440,14 +1541,17 @@
       if (t.closest('[data-go-shop]')) { closeModal('achModal'); openShop('av'); return; }
       var all = t.closest('[data-achall]');
       if (all) {
-        var n = 0, gems = 0, chips = 0;
+        var sum = { count: 0, chips: 0, gems: 0, note: '' };
         HM.achList().forEach(function (a) {
           if (a.done && !a.claimed) {
             var r2 = HM.claimAch(a.id);
-            if (!r2.err) { n++; gems += r2.gems || 0; chips += r2.chips || 0; }
+            if (!r2.err) { sum.count++; sum.gems += r2.gems || 0; sum.chips += r2.chips || 0; }
           }
         });
-        if (n) toast(n + '건 수령 · 💎' + gems + (chips ? ' · +' + money(chips) + '원' : ''));
+        HM.claimChainAll(sum);
+        if (!sum.count) { toast('받을 보상이 없어요'); return; }
+        HM.sfx('rare');
+        setAchSum(sum);
         paintAch(); paintAssets(); paintRank();
       }
     });
@@ -1455,6 +1559,8 @@
   function openAch(ch) {
     buildModals();
     if (ch) achTab = Number(ch) || achTab;
+    clearAchSum();
+    var b = $('achBody'); if (b) b.scrollTop = 0;
     paintAch();
     openModal('achModal');
   }

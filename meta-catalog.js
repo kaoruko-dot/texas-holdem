@@ -350,6 +350,136 @@
     }
   ];
 
+  /* ---------------- 📜 누적 업적 (12계열 · v8.3.0) ----------------
+     섯다 v2.21.0 의 「누적 업적」 탭을 홀덤 통계로 다시 설계한 것.
+     · 한 계열이 단계(stages)를 이어 가고, 지금 단계를 받으면 바로 다음 단계 목표가 열린다.
+     · 누적 값은 이미 쌓여 있는 전적(meta-core 의 achVal)에서 읽으므로 예전 계정도 그대로 소급된다.
+     · stat 은 achVal 이 아는 키, g 는 그 단계 목표, chips(원) · gems(보석) 는 그 단계 보상. */
+  CAT.CHAIN_TAB = 6;
+  CAT.CHAINS = [
+    {
+      id: 'clPlay', ic: '🎴', name: '총 플레이', desc: '모든 모드 합쳐 누적 판 수', unit: '판', stat: 'hands',
+      stages: [
+        { g: 10, chips: 20000, gems: 3 },
+        { g: 50, chips: 50000, gems: 5 },
+        { g: 200, chips: 120000, gems: 8 },
+        { g: 600, chips: 300000, gems: 12 },
+        { g: 1500, chips: 700000, gems: 20 },
+        { g: 3000, chips: 1500000, gems: 30 }
+      ]
+    },
+    {
+      id: 'clWin', ic: '🏆', name: '총 승리', desc: '누적 우승 횟수', unit: '승', stat: 'wins',
+      stages: [
+        { g: 5, chips: 25000, gems: 3 },
+        { g: 30, chips: 60000, gems: 5 },
+        { g: 100, chips: 150000, gems: 8 },
+        { g: 300, chips: 380000, gems: 12 },
+        { g: 700, chips: 900000, gems: 20 }
+      ]
+    },
+    {
+      id: 'clBigWin', ic: '💰', name: '한 판 최고 획득', desc: '한 판에서 가장 많이 딴 금액', unit: '원', stat: 'maxWin',
+      stages: [
+        { g: 20000, chips: 20000, gems: 3 },
+        { g: 100000, chips: 50000, gems: 5 },
+        { g: 500000, chips: 120000, gems: 8 },
+        { g: 2000000, chips: 300000, gems: 12 },
+        { g: 8000000, chips: 760000, gems: 20 }
+      ]
+    },
+    {
+      id: 'clSd', ic: '🔍', name: '쇼다운 승', desc: '끝까지 까보고 이긴 횟수', unit: '승', stat: 'sdWins',
+      stages: [
+        { g: 3, chips: 25000, gems: 3 },
+        { g: 20, chips: 60000, gems: 5 },
+        { g: 60, chips: 150000, gems: 8 },
+        { g: 150, chips: 360000, gems: 12 },
+        { g: 300, chips: 800000, gems: 20 }
+      ]
+    },
+    {
+      id: 'clAllin', ic: '⚡', name: '올인 승리', desc: '올인한 판에서 이긴 횟수', unit: '회', stat: 'allinWins',
+      stages: [
+        { g: 2, chips: 30000, gems: 3 },
+        { g: 10, chips: 70000, gems: 5 },
+        { g: 40, chips: 170000, gems: 8 },
+        { g: 100, chips: 400000, gems: 12 },
+        { g: 200, chips: 850000, gems: 20 }
+      ]
+    },
+    {
+      id: 'clStreak', ic: '🔥', name: '최고 연승', desc: '한 번에 이어 간 최다 연승', unit: '연승', stat: 'bestStreak',
+      stages: [
+        { g: 3, chips: 30000, gems: 3 },
+        { g: 5, chips: 70000, gems: 5 },
+        { g: 8, chips: 180000, gems: 8 },
+        { g: 12, chips: 420000, gems: 12 },
+        { g: 20, chips: 900000, gems: 20 }
+      ]
+    },
+    {
+      id: 'clPremium', ic: '♠', name: '프리미엄 족보', desc: '스트레이트 · 플러시 · 풀 하우스 이상으로 이긴 판', unit: '승', stat: 'cat4plus',
+      stages: [
+        { g: 2, chips: 30000, gems: 3 },
+        { g: 10, chips: 70000, gems: 5 },
+        { g: 30, chips: 170000, gems: 8 },
+        { g: 80, chips: 400000, gems: 12 },
+        { g: 200, chips: 850000, gems: 20 }
+      ]
+    },
+    {
+      id: 'clHouse', ic: '🏠', name: '풀 하우스 이상', desc: '풀 하우스 · 포카드 · 스트레이트 플러시로 이긴 판', unit: '승', stat: 'cat6plus',
+      stages: [
+        { g: 1, chips: 35000, gems: 4 },
+        { g: 5, chips: 90000, gems: 6 },
+        { g: 15, chips: 220000, gems: 10 },
+        { g: 40, chips: 500000, gems: 15 },
+        { g: 100, chips: 1000000, gems: 24 }
+      ]
+    },
+    {
+      id: 'clRoyal', ic: '👑', name: '포카드 · 로열', desc: '포카드 · 스트레이트 플러시 · 로열 플러시로 이긴 판', unit: '승', stat: 'cat7plus',
+      stages: [
+        { g: 1, chips: 40000, gems: 5 },
+        { g: 3, chips: 110000, gems: 8 },
+        { g: 8, chips: 260000, gems: 12 },
+        { g: 20, chips: 600000, gems: 18 },
+        { g: 50, chips: 1200000, gems: 30 }
+      ]
+    },
+    {
+      id: 'clBoss', ic: '🦈', name: '보스 격파', desc: '1:1 보스전에서 이긴 횟수', unit: '승', stat: 'bossWins',
+      stages: [
+        { g: 1, chips: 35000, gems: 4 },
+        { g: 5, chips: 100000, gems: 6 },
+        { g: 15, chips: 240000, gems: 10 },
+        { g: 40, chips: 550000, gems: 15 },
+        { g: 100, chips: 1100000, gems: 26 }
+      ]
+    },
+    {
+      id: 'clBox', ic: '🎁', name: '상자 개봉', desc: '상자를 연 누적 횟수', unit: '회', stat: 'boxes',
+      stages: [
+        { g: 3, chips: 20000, gems: 3 },
+        { g: 15, chips: 60000, gems: 5 },
+        { g: 50, chips: 150000, gems: 8 },
+        { g: 150, chips: 360000, gems: 12 },
+        { g: 400, chips: 800000, gems: 20 }
+      ]
+    },
+    {
+      id: 'clAttend', ic: '📅', name: '누적 출석', desc: '7일 출석표에서 채운 날 수', unit: '일', stat: 'attend',
+      stages: [
+        { g: 1, chips: 15000, gems: 3 },
+        { g: 3, chips: 40000, gems: 5 },
+        { g: 7, chips: 100000, gems: 8 },
+        { g: 15, chips: 260000, gems: 12 },
+        { g: 30, chips: 600000, gems: 20 }
+      ]
+    }
+  ];
+
   /* ---------------- 1:1 보스전 ---------------- */
   /* entry: 입장료(원) · sb/bb: 블라인드(원, 만원 단위) · style: 엔진 AI 성향 */
   CAT.BOSSES = [

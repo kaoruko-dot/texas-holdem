@@ -2043,3 +2043,125 @@ body.no-anim .tb-plate,body.no-anim .egg-rays,body.no-anim .egg-stars,body.no-an
 #emoteBody .ep-item{position:relative}
 #emoteBody .ep-item.fav{border-color:rgba(255,205,120,.5); background:rgba(255,200,90,.1)}
 .ep-star{position:absolute; top:2px; right:4px; font-style:normal; font-size:10px; color:#ffd479; line-height:1}
+
+/* =========================================================
+   v8.3.0 — 📜 누적 업적 탭 (섯다 v2.21.0 방식) · 「모두 받기」 요약 배너
+   ========================================================= */
+.ach-tabs button{position:relative}
+.ach-tab-badge{
+  position:absolute; top:-5px; right:-4px; min-width:15px; height:15px; padding:0 4px;
+  border-radius:999px; display:inline-flex; align-items:center; justify-content:center;
+  font-style:normal; font-size:9px; font-weight:900; line-height:1;
+  color:#fff; background:linear-gradient(160deg,#ff5b4a,#d5122a);
+  border:1px solid rgba(255,190,180,.7); box-shadow:0 1px 7px rgba(210,18,42,.6);
+}
+.ach-ch.chain{
+  border-color:rgba(126,200,255,.3);
+  background:linear-gradient(160deg, rgba(126,200,255,.1), rgba(255,255,255,.02));
+}
+.ach-ch.chain .ch-txt b em{
+  font-style:normal; margin-left:4px; padding:0 6px; border-radius:999px;
+  font-size:9px; font-weight:900; color:#062033; background:linear-gradient(160deg,#cfeaff,#7ec8ff);
+}
+.ach-chainnote{font-size:9.5px; font-weight:700; color:#8aa79b; line-height:1.5; word-break:keep-all}
+.ach-card.chain{background:linear-gradient(150deg, rgba(126,200,255,.07), rgba(255,255,255,.015)); align-items:flex-start}
+.ach-card.chain .ac-ic{background:rgba(126,200,255,.14); filter:none; opacity:.95}
+.ach-grid.chain{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.ach-card.chain.on{background:rgba(120,235,170,.1); border-color:rgba(110,235,170,.32)}
+.ach-card.chain.full{background:linear-gradient(150deg, rgba(242,214,139,.14), rgba(255,255,255,.02)); border-color:rgba(242,214,139,.34)}
+.ac-txt b em.ach-step{
+  font-style:normal; margin-left:5px; padding:0 5px; border-radius:999px; font-size:8.5px; font-weight:900;
+  color:#cfeaff; background:rgba(126,200,255,.2); border:1px solid rgba(126,200,255,.4);
+  font-variant-numeric:tabular-nums; letter-spacing:0;
+}
+.ach-card.chain.on .ac-txt b em.ach-step{color:#d6ffe6; background:rgba(143,240,182,.2); border-color:rgba(143,240,182,.45)}
+.ach-card.chain.full .ac-txt b em.ach-step{color:#ffe9b8; background:rgba(242,214,139,.22); border-color:rgba(242,214,139,.5)}
+.ach-chain-desc{font-size:9px; font-weight:700; color:#8aa79b; line-height:1.4; word-break:keep-all}
+.ach-chain-goal{font-size:9px; font-weight:800; color:#9dbcb0; font-variant-numeric:tabular-nums; line-height:1.4}
+.ach-chain-goal b{display:inline; font-size:inherit; font-weight:900; color:#ffe9b8}
+.ach-chain-next{font-size:8.5px; font-weight:800; color:#7c978a; font-variant-numeric:tabular-nums; line-height:1.4}
+.ach-chain-foot{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;
+  margin-top:4px; padding-top:5px; border-top:1px dashed rgba(255,255,255,.09)}
+.ach-chain-foot .ac-rew{flex:1 1 120px; min-width:0}
+.ach-chain-foot .ac-claim{align-self:center}
+.ach-sum{
+  display:flex; gap:10px; align-items:flex-start; padding:11px 12px; border-radius:14px;
+  background:linear-gradient(140deg, rgba(143,240,182,.16), rgba(242,214,139,.11));
+  border:1px solid rgba(143,240,182,.42);
+  box-shadow:0 10px 26px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.04);
+  animation:achSumIn .32s cubic-bezier(.2,.8,.25,1) both;
+}
+@keyframes achSumIn{from{opacity:0; transform:translateY(-6px)}to{opacity:1; transform:none}}
+@media (prefers-reduced-motion:reduce){ .ach-sum{animation:none} }
+.as-ic{font-size:18px; line-height:1.15; flex:0 0 auto}
+.as-tx{display:flex; flex-direction:column; gap:3px; min-width:0; flex:1}
+.as-tx b{font-size:12.5px; font-weight:900; color:#eaffe8; letter-spacing:-.01em}
+.as-tx b em{font-style:normal; color:#ffe9b8; font-size:14px; font-variant-numeric:tabular-nums}
+.as-row{display:flex; flex-wrap:wrap; gap:6px; align-items:center}
+.as-row i{font-style:normal; font-size:11px; font-weight:900; padding:3px 8px; border-radius:999px; white-space:nowrap; font-variant-numeric:tabular-nums}
+.as-money{color:#04240f; background:linear-gradient(160deg,#d8ffe8,#8ff0b6)}
+.as-gem{color:#0b1c2a; background:linear-gradient(160deg,#d9f2ff,#9fd2ff)}
+.as-sub{font-size:9.5px; font-weight:800; color:#9dbcb0}
+.as-x{
+  flex:0 0 auto; width:24px; height:24px; border-radius:8px; display:grid; place-items:center;
+  font-size:11px; font-weight:900; color:#9dbcb0; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1);
+}
+.as-x:hover{background:rgba(255,255,255,.12)}
+@media (max-width:560px){
+  .ach-grid.chain{grid-template-columns:1fr}
+  .as-row i{font-size:10px; padding:2px 7px}
+  .as-tx b{font-size:11.5px}
+  .ach-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+/* =========================================================
+   v8.3.0 — 📱 390px 꾸미기 모달: 눌려서 사라지던 탭·카드 고침
+   ---------------------------------------------------------
+   · .meta-scroll 은 flex 컬럼인데 자식들이 flex-shrink:1 이라, 폰처럼 높이가 모자라면
+     목록 대신 「아바타·테두리·칭호·배경」 탭 줄이 1px 로 눌려 글자가 사라졌다.
+     → 스크롤 영역의 자식은 절대 줄어들지 않게 하고, 넘치면 목록이 스크롤된다.
+   · 탭 줄은 스크롤해도 위에 붙어 있어 지금 어떤 종류를 보는지 항상 보인다.
+   ========================================================= */
+.meta-scroll > *{flex:0 0 auto}
+#metaScroll .cos-kinds{
+  position:sticky; top:0; z-index:3; margin:-2px 0 0; padding:3px 0 6px;
+  background:#0f241a; box-shadow:0 1px 0 rgba(255,255,255,.05), 0 10px 14px -10px rgba(0,0,0,.7);
+}
+#metaScroll .em-fav-bar{position:sticky; top:0; z-index:3; margin-top:-2px; padding-top:5px;
+  background:#0f241a; box-shadow:0 1px 0 rgba(255,255,255,.05), 0 10px 14px -10px rgba(0,0,0,.7)}
+@media (max-width:760px){
+  /* 미리보기 카드가 화면을 다 먹지 않게 — 장착 4칸을 두 줄로 접는다 */
+  .meta-preview{gap:7px}
+  .pv-eq{display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:0}
+  .pv-eq-row{padding:4px 8px; gap:5px}
+  .pv-eq-row b{font-size:9.5px}
+  .pv-btns button{height:30px}
+  .meta-scroll{gap:8px}
+}
+@media (max-width:400px){
+  .modal.meta-modal .sheet{width:calc(100vw - 12px); max-height:94dvh}
+  .meta-body{padding:10px}
+  #metaScroll .cos-grid{grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px}
+  #metaScroll .cos-item{padding:8px 6px 7px; min-height:102px}
+}
+
+/* v8.3.0 — 탭이 6개(1~5챕터 + 📜누적)가 되어 한 줄에 고르게 */
+@media (min-width:761px){
+  .ach-tabs{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media (max-width:760px) and (min-width:421px){
+  .ach-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (min-width:761px){
+  .ach-chain-desc{font-size:9.5px}
+  .ach-chain-goal{font-size:9.5px}
+  .ach-chain-next{font-size:9px}
+}
+@media (max-width:560px){
+  /* 폰에서는 계열 머리글의 「0/61」을 숨긴다 — 탭·진행 바가 같은 값을 이미 보여 준다 */
+  .ach-ch.chain .ach-chhead .ch-pct{display:none}
+  .ach-ch.chain .ach-chainnote{font-size:9px}
+}
+/* 계열 머리글·카드 문구가 낱글자로 끊기지 않게 */
+.ach-ch .ch-txt span{word-break:keep-all}
+.ach-ch .ch-txt b{word-break:keep-all}
