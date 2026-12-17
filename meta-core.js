@@ -2469,10 +2469,18 @@
     if (!O || !O.joinByCode) return { err: '온라인 기능을 불러오지 못했어요' };
     var cur = myRoom();
     if (cur && cur.code !== code) { try { O.leaveRoom(true); } catch (e) { /* ignore */ } }
-    try { if (App() && App().closeHome) App().closeHome(); } catch (e) { /* ignore */ }
     try { if (HM.closeModal) HM.closeModal('inviteModal'); } catch (e) { /* ignore */ }
     if (HM.onInvite) HM.onInvite();
-    setTimeout(function () { try { O.joinByCode(code); } catch (e) { /* ignore */ } }, cur ? 260 : 60);
+    /* v8.1.1 — 홈을 먼저 닫지 않는다.
+     *  예전에는 closeHome() 이 먼저 빈 싱글 테이블을 드러내고, 이어지는 입장이 지갑 0원·실패로
+     *  조용히 끝나면 사용자가 그 빈 테이블에 그대로 남았다(choi123 제보 사진).
+     *  이제는 온라인 대기실을 먼저 열고, 입장이 실제로 성공해야만 게임 테이블로 넘어간다. */
+    setTimeout(function () {
+      try {
+        if (O.prepareJoin) O.prepareJoin(code);
+        else O.joinByCode(code);
+      } catch (e) { /* ignore */ }
+    }, cur ? 260 : 60);
     return { ok: true, code: code, from: inv.from, roomName: inv.roomName };
   }
   HM.acceptInvite = acceptInvite;

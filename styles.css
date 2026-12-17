@@ -2296,3 +2296,16 @@ body.spectating .helper{display:none}
   .seat .ch{font-size:8px}
   .seat .avatar{width:12px; height:12px; font-size:6.5px}
 }
+
+/* ===== v8.1.1 — 버튼 터치 최적화 (섯다 v2.20.1 방식) =====
+ * 폰에서 버튼을 빠르게 두 번 누르면 화면이 확대되거나 한 번이 씹히던 문제를 없앤다.
+ * (베팅 버튼을 눌렀는데 반응이 없는 것처럼 느껴지던 원인 중 하나)
+ */
+.act, .tool, .mini-btn, .pill, .btn, .ljoin, .near-toggle, #onlineBody button, #metaHost button, #specBar button {
+  touch-action: manipulation;
+}
+@media (max-width: 760px) {
+  .act { min-height: 48px; }
+  .tool, .mini-btn, .pill, .ljoin { min-height: 40px; }
+  #onlineBody .btn, #metaHost .btn { min-height: 44px; }
+}

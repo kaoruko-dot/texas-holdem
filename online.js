@@ -153,8 +153,15 @@
     O.auth = { currentUser: null };
     var saved = null;
     try { saved = JSON.parse(sessionStorage.getItem('holdem_mock_user') || 'null'); } catch (e) { /* ignore */ }
+    /* v8.1.1 — 모의 모드에서도 탭마다 같은 사용자를 유지한다.
+     *  (예전에는 initFirebase() 를 다시 부를 때마다 새 uid 가 생겨, 입장 뒤 uid 가 바뀌며 좌석이 사라졌다) */
+    if (!saved) {
+      saved = { uid: 'mock-' + Math.random().toString(36).slice(2, 8), email: 'practice@allowance.app', mock: true };
+      try { sessionStorage.setItem('holdem_mock_user', JSON.stringify(saved)); } catch (e) { /* ignore */ }
+    }
     O.backend = new HttpBackend('/__mock');
-    setTimeout(function () { onUser(saved || { uid: 'mock-' + Math.random().toString(36).slice(2, 8), email: 'practice@allowance.app', mock: true }); }, 30);
+    if (O.user && O.user.uid === saved.uid) { O.authResolved = true; return; }
+    setTimeout(function () { onUser(saved); }, 30);
   }
 
   /* v8 — 원화 통장 + 4종 칩: 방 블라인드는 만원(10,000원) 단위 */
@@ -314,12 +321,27 @@
       O.error = '방이 가득 찼어요.';
     } else if (/MID_GAME/.test(code)) {
       O.error = '지금 게임이 진행 중인 방이에요. 핸드가 끝나고 다시 들어와 주세요.';
+    } else if (/TIMEOUT/.test(code)) {
+      O.error = '서버 응답이 늦어요. 잠시 뒤 다시 시도해 주세요.' + (what ? ' (' + what + ')' : '');
     } else if (/NOT_LOGGED_IN/.test(code)) {
       O.error = '로그인이 필요해요.';
     } else {
       O.error = (what ? what + '에 실패했어요. ' : '문제가 생겼어요. ') + '잠시 뒤에 다시 해주세요.';
     }
     paintOnline(); paintAccount();
+    /* v8.1.1 — 대기실 모달이 닫혀 있는(게임 중) 화면에서는 토스트로도 알린다.
+     *  예전에는 O.error 만 세팅해 '베팅을 눌러도 아무 반응이 없는' 것처럼 보였다. */
+    try {
+      var om = $('onlineModal');
+      if (O.error && (!om || om.hidden)) toast(O.error);
+    } catch (e) { /* ignore */ }
+  }
+  /* v8.1.1 — 게임 중 실패를 화면에 반드시 보여 준다 */
+  function failNote(msg) {
+    if (!msg) return;
+    O.error = msg;
+    try { toast(msg); } catch (e) { /* ignore */ }
+    paintOnline();
   }
 
   /* ================= 백엔드 (Firestore / 테스트용 HTTP 모의) ================= */
@@ -331,7 +353,7 @@
   function isTransientTxError(err) {
     var code = txErrCode(err);
     if (/NOT_FOUND|FULL|MID_GAME|NOT_LOGGED_IN|HOST_LOST|permission-denied|insufficient/i.test(code)) return false;
-    return /aborted|failed-precondition|unavailable|CONFLICT|deadline-exceeded|resource-exhausted|network|failed to fetch|timeout|HTTP 5|internal/i.test(code);
+    return /aborted|failed-precondition|unavailable|CONFLICT|deadline-exceeded|resource-exhausted|quota|429|network|failed to fetch|timeout|HTTP 5|internal/i.test(code);
   }
   /* 일시 오류면 지수 백오프로 최대 5회 다시 시도한다 (기본 120·250·500·900·1500ms) */
   function retryTransient(fn, backoff) {
@@ -350,6 +372,23 @@
     return attempt();
   }
   /* 방 문서 쓰기 직렬화: 방장 상태 쓰기·presence·트랜잭션이 같은 문서에서 겹치지 않게 한 줄로 보낸다 */
+  /* v8.1.1 — 응답이 오지 않는 요청(할당량 초과·연결 끊김)에 상한을 둔다.
+   *  예전에는 트랜잭션이 영영 끝나지 않아 O.busy 가 잠긴 채 '입장 중…'에서 멈췄다. */
+  function withTimeout(promise, ms, code) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var t = setTimeout(function () {
+        if (done) return;
+        done = true;
+        var e = new Error(code || 'TIMEOUT');
+        e.code = code || 'TIMEOUT';
+        reject(e);
+      }, Math.max(1000, Number(ms) || 12000));
+      promise.then(function (v) { if (done) return; done = true; clearTimeout(t); resolve(v); },
+                   function (e) { if (done) return; done = true; clearTimeout(t); reject(e); });
+    });
+  }
+
   function enqueueWrite(fn) {
     var prev = O.writeChain || Promise.resolve();
     var run = prev.then(function () { return fn(); }, function () { return fn(); });
@@ -364,7 +403,9 @@
   };
   FirestoreBackend.prototype.set = function (path, data) { return this.ref(path).set(data); };
   FirestoreBackend.prototype.merge = function (path, data) { return this.ref(path).set(data, { merge: true }); };
-  FirestoreBackend.prototype.update = function (path, data) { return this.ref(path).update(data); };
+  FirestoreBackend.prototype.update = function (path, data) {
+    return withTimeout(this.ref(path).update(data), 12000, 'WRITE_TIMEOUT');
+  };
   FirestoreBackend.prototype.watch = function (path, cb, err) {
     return this.ref(path).onSnapshot(function (s) { cb(s.exists ? s.data() : null); }, err);
   };
@@ -372,7 +413,7 @@
    *  fn(data) → patch(객체) | null(변경 없음). 동시에 다른 사람이 썼다면 SDK 가 다시 돌린다. */
   FirestoreBackend.prototype.tx = function (path, fn) {
     var db = O.db;
-    return retryTransient(function () {
+    return withTimeout(retryTransient(function () {
       return db.runTransaction(function (tx) {
         var ref = db.doc(path);
         return tx.get(ref).then(function (snap) {
@@ -386,13 +427,14 @@
           return { rev: rev };
         });
       });
-    });
+    }), 12000, 'TX_TIMEOUT');
   };
   FirestoreBackend.prototype.join = function (path, seat) {
     var db = O.db;
     /* 방장이 게임 상태·하트비트를 쓰는 순간과 겹치면 Firestore 가 트랜잭션을 aborted 등으로 되돌린다.
-     *  한 번 실패했다고 입장이 실패하지 않도록 지수 백오프로 최대 5회 다시 시도한다. */
-    return retryTransient(function () {
+     *  한 번 실패했다고 입장이 실패하지 않도록 지수 백오프로 최대 5회 다시 시도한다.
+     *  v8.1.1 — 응답 없는 요청에 12초 상한(JOIN_TIMEOUT)을 걸어 버튼이 잠긴 채 멈추지 않게 한다. */
+    return withTimeout(retryTransient(function () {
       return db.runTransaction(function (tx) {
         var ref = db.doc(path);
         return tx.get(ref).then(function (snap) {
@@ -414,7 +456,7 @@
           return data;
         });
       });
-    });
+    }), 12000, 'JOIN_TIMEOUT');
   };
   FirestoreBackend.prototype.leave = function (path, uid) {
     var db = O.db;
@@ -548,6 +590,54 @@
     return String(n || '').replace(/[<>]/g, '');
   }
   function roomPath() { return 'holdem_rooms/' + O.roomId; }
+
+  /* v8.1.1 — 지갑 칩이 만원 미만일 때 보여 주는 카드.
+   *  v8.0.0 원화 개편으로 기존 계정은 돈이 전부 통장에 있어 지갑이 0원이다.
+   *  예전에는 입장 자체가 조용히 막혀 '빈 테이블 + 0원'으로 남았다. */
+  function chipShortCard() {
+    var chips = Math.max(0, Math.floor((O.profile && O.profile.chips) || 0));
+    if (chips >= MIN_UNIT) return '';
+    var bank = Math.max(0, Math.floor((O.profile && O.profile.bank) || 0));
+    if (bank >= MIN_UNIT) {
+      return '<div class="warn">💱 지갑 칩이 ' + won(chips) + '이에요. 통장에 ' + won(bank) + '이 있어요 — 칩으로 바꾸면 바로 테이블에 앉을 수 있어요.' +
+        '<button class="btn primary block" type="button" data-act="exchange-all" style="margin-top:8px">통장 ' + won(bank) + ' → 칩으로 바꾸기</button></div>';
+    }
+    return '<div class="warn">지갑도 통장도 비었어요. 🎟 쿠폰 입력이나 ⚡ 빠른 8인 대전으로 칩을 모은 뒤 다시 들어와 주세요.</div>' +
+      '<button class="btn ghost block" type="button" data-act="go-home">홈으로 (쿠폰·빠른 대전)</button>';
+  }
+
+  /* 대기실에서 통장 → 칩 환전: 한 번에 바꾸고 내 좌석 칩을 방 문서에 반영한다 */
+  function exchangeAllHere() {
+    var A = App || window.HoldemApp;
+    var r = null;
+    try { r = A && A.exchangeBuyAll ? A.exchangeBuyAll() : null; } catch (e) { r = null; }
+    if (!r || !r.ok) { toast((r && r.msg) || '환전하지 못했어요'); return false; }
+    toast(r.msg);
+    O.needChips = false;
+    publishMyChips();
+    paintAccount(); paintOnline();
+    return true;
+  }
+
+  /* 내 좌석 칩(=지갑 잔고)을 방 문서에 반영 — 대기실에서 환전한 사람을 방장이 다음 핸드에 앉힌다 */
+  function publishMyChips() {
+    if (!O.roomId || !O.uid || !O.room) return Promise.resolve(null);
+    var chips = Math.max(0, Math.floor((O.profile && O.profile.chips) || 0));
+    return commitRoom(function (data) {
+      if (!data || !Array.isArray(data.seats)) return null;
+      var changed = false;
+      var list = data.seats.map(function (s) {
+        if (!s || s.uid !== O.uid) return s;
+        if (Number(s.chips || 0) === chips && !s.needChips) return s;
+        changed = true;
+        var out = Object.assign({}, s);
+        out.chips = chips;
+        delete out.needChips;
+        return out;
+      });
+      return changed ? { seats: list, updatedAt: Date.now() } : null;
+    }, '좌석 칩 갱신');
+  }
   function roomCode() { return O.room && O.room.code ? O.room.code : O.roomId; }
   function toast(m) { App.toast(m); }
   function copyText(txt, okMsg) {
@@ -812,7 +902,8 @@
       return res === true;
     }, function (err) {
       var code = String((err && (err.code || err.message)) || err);
-      var transient = /CONFLICT|unavailable|network|failed to fetch|timeout|deadline|HTTP 5|internal|aborted|failed-precondition/i.test(code);
+      /* v8.1.1 — Firestore 할당량 초과(resource-exhausted/429/quota)도 일시 오류로 보고 백오프 재시도 */
+      var transient = /CONFLICT|unavailable|network|failed to fetch|timeout|deadline|HTTP 5|internal|aborted|failed-precondition|resource-exhausted|quota|429/i.test(code);
       if (transient && tries < ACTION_BACKOFF.length) {
         netRetry();
         return sleep(ACTION_BACKOFF[Math.min(tries, ACTION_BACKOFF.length - 1)])
@@ -1137,10 +1228,24 @@
     var el = $('joinCode');
     var code = String(codeArg || (el && el.value) || '').trim().toUpperCase();
     if (code.length !== 6) { O.error = '방 코드는 6자리예요.'; paintOnline(); return; }
+    if (!O.chipsReady && O.backend && !MOCK) {
+      /* v8.1.1 — 계정 잔고를 아직 못 읽었으면 그 기본값(30만원)을 좌석 칩으로 쓰지 않는다 */
+      O.busy = true; paintOnline();
+      var waited = 0;
+      (function waitReady() {
+        if (O.chipsReady || waited >= 6000) { O.busy = false; joinRoom(codeArg); return; }
+        waited += 200; setTimeout(waitReady, 200);
+      })();
+      return;
+    }
     var myChips = Math.max(0, Math.floor((O.profile && O.profile.chips) || 0));
-    if (myChips < MIN_UNIT) { O.error = '지갑에 플레이할 칩이 없어요. 💱 환전소에서 통장의 원을 칩으로 바꾼 뒤 다시 시도해 주세요.'; paintOnline(); return; }
+    /* v8.1.1 — 지갑이 비어도 대기실에는 들어간다.
+     *  v8.0.0 원화 개편으로 기존 계정은 돈이 전부 통장에 있고 지갑은 0원이다.
+     *  예전에는 여기서 조용히 return 해서, 초대 수락(acceptInvite)이 먼저 닫아 버린 홈 뒤의
+     *  빈 싱글 테이블에 아무 안내 없이 남았다. 이제는 방에 앉아 대기실에서 바로 환전한다. */
+    O.needChips = myChips < MIN_UNIT;
     O.busy = true; O.error = ''; paintOnline();
-    O.roomId = code;
+    O.roomId = code; O.joinTarget = code; O.phase = O.room ? O.phase : 'lobby';
     (async function () {
       try {
         /* v7.4 — 이미 끝난 방(방장이 닫았거나 오래 접속이 없어 정리된 방)에는 앉지 않는다.
@@ -1158,23 +1263,48 @@
         O.joinedMidHand = playing;
         subscribeRoom();
         try { history.replaceState(null, '', location.pathname + '?room=' + code); } catch (e) { /* ignore */ }
-        if (playing) {
+        if (playing && O.room && O.room.game) {
           // 진행 중인 판: 이번 핸드가 끝나면 다음 핸드부터 합류 (관전석으로 보여 준다)
           App.closeModal('onlineModal');
           App.closeHome();
           if (!O.isHost) renderGuest();
+        } else if (playing) {
+          /* v8.1.1 — 진행 중 표시만 있고 게임 상태가 아직 없으면 테이블로 넘어가지 않고 대기실을 연다 */
+          O.phase = 'playing';
+          if (App.setModeUI) App.setModeUI('online');
+          paintOnline();
+          App.openModal('onlineModal');
         } else {
           App.openModal('onlineModal');
         }
       } catch (err) {
         O.roomId = null; O.room = null; O.isHost = false;
+        O.phase = 'lobby';
         handleErr(err, '방 입장');
+        /* v8.1.1 — 입장이 실패하면 반드시 온라인 대기실(로비) 화면을 연다.
+         *  초대 수락 뒤처럼 홈이 닫힌 상태에서 실패하면 빈 싱글 테이블이 그대로 남기 때문. */
+        try { App.openModal('onlineModal'); } catch (e) { /* ignore */ }
       } finally {
         // 실패·예외 때도 O.busy 가 잠긴 채 남지 않는다
-        O.busy = false;
+        O.busy = false; O.joinTarget = '';
         paintOnline();
       }
     })();
+  }
+
+  /* v8.1.1 — 초대 수락·링크 입장 전에 온라인 대기실을 먼저 띄운다.
+   *  joinRoom() 이 실제로 성공하기 전에는 게임 테이블로 넘어가지 않고,
+   *  실패해도 이유가 보이는 대기실(로비) 화면에 남는다. */
+  function prepareJoin(code) {
+    var c = String(code == null ? '' : code).trim().toUpperCase();
+    if (c.length !== 6) return joinByCode(c);
+    initFirebase();
+    O.phase = O.room ? O.phase : 'lobby';
+    O.joinTarget = c;
+    if (App && App.setModeUI) App.setModeUI('online');
+    paintOnline();
+    try { App.openModal('onlineModal'); } catch (e) { /* ignore */ }
+    setTimeout(function () { joinByCode(c); }, 60);
   }
 
   function subscribeRoom() {
@@ -1236,6 +1366,7 @@
     App.setActionHandler(null);
     App.setNextHandHandler(null);
     App.setOnlineRefill(null);
+    if (O.user && O.authResolved) startLobbyWatch();   // v8.1.1 — 방에서 나오면 로비 구독을 되살린다
     if (App.setExtraSeats) App.setExtraSeats([]);   // 방에서 기다리던 좌석은 지운다
     if (!silent) {
       App.setModeUI('single');
@@ -1305,6 +1436,7 @@
     }
     // playing
     O.phase = 'playing';
+    stopLobbyWatch();          // v8.1.1 — 게임 중에는 방 목록 구독을 끈다(읽기 절감)
     updateRoomBar();
     var om = $('onlineModal');
     if (om && !om.hidden) App.closeModal('onlineModal');
@@ -1405,12 +1537,19 @@
 
   function startGame() {
     if (!O.isHost || !O.room) return;
-    var seats = (O.room.seats || []).slice().sort(function (a, b) { return a.seat - b.seat; });
-    if (seats.length < 2) { O.error = '2명 이상이어야 시작할 수 있어요. AI를 추가해 보세요.'; paintOnline(); return; }
+    var all = (O.room.seats || []).slice().sort(function (a, b) { return a.seat - b.seat; });
+    /* v8.1.1 — 지갑 칩이 없는 사람(대기실에서 아직 환전 전)은 앉히지 않는다.
+     *  예전에는 s.chips || O.room.stack 이라 0원 좌석에 방 스택만큼 칩이 생겼다. */
+    var poor = all.filter(function (s) { return s && !s.isBot && Math.max(0, Math.floor(Number(s.chips) || 0)) < MIN_UNIT; });
+    var seats = all.filter(function (s) { return s && (s.isBot || Math.max(0, Math.floor(Number(s.chips) || 0)) >= MIN_UNIT); });
+    if (poor.length) toast(poor.map(function (x) { return x.name; }).join('·') + '님은 지갑 칩이 없어 다음 핸드부터 참가해요 (통장 → 칩 환전)');
+    if (seats.length < 2) { O.error = '2명 이상이어야 시작할 수 있어요. 지갑 칩이 없는 참가자는 환전하면 함께 칠 수 있어요.'; paintOnline(); return; }
     O.order = seats.map(function (s) { return s.seat; });
     O.appliedSeq = 0; O.lastPending = ''; O.handEndedHand = -1; O.pubSig = '';
     var defs = seats.map(function (s) {
-      return { name: s.name, isBot: !!s.isBot, uid: s.uid || null, chips: s.chips || O.room.stack, decor: s.decor || null };
+      var ch = Math.max(0, Math.floor(Number(s.chips) || 0));
+      if (!(ch > 0) && s.isBot) ch = O.room.stack;
+      return { name: s.name, isBot: !!s.isBot, uid: s.uid || null, chips: ch, decor: s.decor || null };
     });
     var osb = normSb(O.room.sb);
     O.engine = H.createTableFromSeats(defs, { sb: osb, bb: (Number(O.room.bb) >= MIN_UNIT * 2 ? Number(O.room.bb) : osb * 2) });
@@ -1458,7 +1597,9 @@
         }
         return;
       }
-      var chips = Math.max(0, Math.floor(Number(rs.chips || room.stack || 0)));
+      /* v8.1.1 — 사람 좌석은 방 문서의 칩만 쓴다. 지갑이 0원이면 앉히지 않고 '참가 대기'로 둔다 */
+      var chips = Math.max(0, Math.floor(Number(rs.chips) || 0));
+      if (!rs.isBot && chips < MIN_UNIT) { return; }
       var slot = st.seats.filter(function (s) { return s.left && !s.uid; })[0] || null;
       if (slot) {
         // 나간 사람 자리를 다시 쓴다 (테이블이 계속 늘어나지 않게)
@@ -2339,11 +2480,13 @@
   function guestAction(action) {
     if (!O.room || O.isHost) return;
     var g = O.room.game;
-    if (!g || g.turnSeat !== O.mySeat) return;
+    /* v8.1.1 — 조용히 무시하지 않는다 (버튼을 눌렀는데 아무 반응이 없는 원인) */
+    if (!g) { failNote('게임 상태를 받지 못했어요 · 잠시 뒤 다시 눌러 주세요'); return; }
+    if (g.turnSeat !== O.mySeat) { failNote('내 차례가 아니에요'); return; }
     var turnId = g.turnId || '';
     var now = Date.now();
     // 같은 턴에 두 번 눌렀을 때는 한 번만 보낸다
-    if (O.sentTurn === turnId && O.pendingPayload && now - (O.sentAt || 0) < 1800) return;
+    if (O.sentTurn === turnId && O.pendingPayload && now - (O.sentAt || 0) < 1800) { toast('보내는 중이에요…'); return; }
     O.sentTurn = turnId;
     O.sentAt = now;
     // 시퀀스는 방 전체에서 증가해야 멱등 비교가 된다 (마지막 적용 값보다 크게)
@@ -2368,12 +2511,15 @@
       O.pendingPayload = null;
       return;
     }
-    if (game.turnSeat !== payload.seat) return;              // 아직 내 차례가 아니면 기다린다
+    if (game.turnSeat !== payload.seat) {                    // 차례가 지났으면 이유를 알린다
+      O.pendingPayload = null;
+      failNote('차례가 지나갔어요');
+      return;
+    }
     commitFields({ 'game.pendingAction': payload }, '행동 전송').then(function (ok) {
       if (ok === null) {
         if (attempt < ACTION_TRIES - 1) return retrySend(attempt);
-        O.error = '행동을 보내지 못했어요. 연결을 확인하고 다시 눌러 주세요.';
-        paintOnline();
+        failNote('행동을 보내지 못했어요. 연결을 확인하고 다시 눌러 주세요.');
         return;
       }
       armConfirm(payload, attempt);
@@ -2392,8 +2538,7 @@
       // 아직 같은 턴이 내 차례로 남아 있으면 서버에 닿지 않은 것 → 다시 보낸다
       if (g.turnSeat !== payload.seat || String(g.turnId) !== String(payload.turnId)) return;
       if (attempt + 1 >= ACTION_TRIES) {
-        O.error = '행동이 서버에 닿지 않았어요. 연결을 확인해 주세요.';
-        paintOnline();
+        failNote('행동이 서버에 닿지 않았어요. 연결을 확인해 주세요.');
         return;
       }
       sendAction(attempt + 1);
@@ -2761,6 +2906,7 @@
       '<div class="meta"><b>@' + esc(p.nickname || nick()) + '</b><span>지갑 칩 ' + won(p.chips || 0) + ' · 통장 ' + won(p.bank || 0) + (O.rulesNeeded ? ' · 저장 안 됨' : ' · 동기화됨') +
       (O.net === 'retry' ? ' · 연결 재시도 중…' : '') + '</span></div></div>' +
       (O.error ? '<div class="warn">' + esc(O.error) + '</div>' : '') +
+      chipShortCard() +
       '<div class="seg-card"><h3>방 만들기 <span>최대 8명 · 방장이 진행</span></h3>' +
       '<input class="input" id="roomName" placeholder="방 이름 (예: 시온의 방)" maxlength="20">' +
       '<div class="field-mini">최대 인원</div><div class="seg">' + counts + '</div>' +
@@ -2818,6 +2964,9 @@
       '</div>' +
       '<div class="note near-note">' + nearNote + '</div>' +
       (O.error ? '<div class="warn">' + esc(O.error) + '</div>' : '') +
+      chipShortCard() +
+      ((O.profile && Math.max(0, Math.floor(O.profile.chips || 0)) < MIN_UNIT)
+        ? '' : '') +
       (iAmHost
         ? '<div class="row"><button class="btn ghost" data-act="add-bot">AI 추가</button>' +
           '<button class="btn ghost" data-act="remove-bot">AI 빼기</button></div>' +
@@ -2897,6 +3046,8 @@
       if (!b) return;
       var act = b.dataset.act;
       if (act === 'open-account') { openAccount(); return; }
+      if (act === 'exchange-all') { exchangeAllHere(); return; }
+      if (act === 'go-home') { App.closeModal('onlineModal'); if (App.openHome) App.openHome(); return; }
       if (act === 'count') { O.newRoomCount = Number(b.dataset.v); paintOnline(); return; }
       if (act === 'blind') { O.newRoomSb = Number(b.dataset.v); paintOnline(); return; }
       if (act === 'nearby-switch') { O.newRoomNearby = (O.newRoomNearby === false); paintOnline(); return; }
@@ -2978,7 +3129,7 @@
     var q = /[?&]room=([A-Za-z0-9]{6})/.exec(location.search);
     if (q) O.pendingJoin = q[1].toUpperCase();
     setTimeout(function () {
-      if (O.pendingJoin && O.user) { O.phase = 'lobby'; joinRoom(O.pendingJoin); O.pendingJoin = null; }
+      if (O.pendingJoin && O.user) { O.phase = 'lobby'; prepareJoin(O.pendingJoin); O.pendingJoin = null; }
       else if (O.pendingJoin) {
         var el = $('joinCode');
         if (el) el.value = O.pendingJoin;
@@ -2988,7 +3139,8 @@
       O: O, enter: enter, exitToSingle: exitToSingle, openAccount: openAccount,
       createRoom: createRoom, joinRoom: joinRoom, leaveRoom: leaveRoom,
       startGame: startGame, paint: paintOnline, rules: RULES_TEXT,
-      openLobby: openLobby, joinByCode: joinByCode, refill: refill, copyInvite: copyInvite,
+      openLobby: openLobby, joinByCode: joinByCode, prepareJoin: prepareJoin, refill: refill, copyInvite: copyInvite,
+      exchangeAllHere: exchangeAllHere, publishMyChips: publishMyChips, chipShortCard: chipShortCard,
       requestRejoin: requestRejoin,
       isMock: MOCK,
       findNearby: findNearby, hideNearby: hideNearby, nearbyList: nearbyList, nearbyRowsHtml: nearbyRowsHtml,
