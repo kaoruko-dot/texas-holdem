@@ -211,15 +211,18 @@
     var av = document.createElement('div'); av.className = 'avatar'; av.textContent = avatarChar(name);
     var meta = document.createElement('div'); meta.className = 'meta';
     var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = name;
+    /* v8.2.3 — 이름 아래 한 줄(.seat-tags)에 배지(연승·성향·관리자·칭호)를 모은다 (섯다 v2.22.0 방식)
+       · 전에는 .nm 안에 배지가 세로로 쌓여, 배지가 붙은 좌석만 플레이트가 커지고 이름·칩 줄이 어긋났다 */
+    var tags = document.createElement('div'); tags.className = 'seat-tags';
     var ch = document.createElement('div'); ch.className = 'ch'; ch.textContent = money(chips);
-    meta.appendChild(nm); meta.appendChild(ch);
+    meta.appendChild(nm); meta.appendChild(tags); meta.appendChild(ch);
     plate.appendChild(av); plate.appendChild(meta); plate.appendChild(turn); plate.appendChild(wait);
     var bet = document.createElement('div'); bet.className = 'bet';
     var win = document.createElement('div'); win.className = 'win';
     var handtag = document.createElement('div'); handtag.className = 'handtag';
     el.appendChild(badge); el.appendChild(dealer); el.appendChild(hole);
     el.appendChild(plate); el.appendChild(bet); el.appendChild(win); el.appendChild(handtag);
-    return { el: el, hole: hole, ch: ch, badge: badge, bet: bet, win: win, plate: plate, turn: turn, wait: wait, nm: nm, handtag: handtag };
+    return { el: el, hole: hole, ch: ch, badge: badge, bet: bet, win: win, plate: plate, turn: turn, wait: wait, nm: nm, tags: tags, handtag: handtag };
   }
 
   function buildSeats() {
@@ -1294,6 +1297,18 @@
       }
       ref.el.classList.toggle('revealed', !!combo);
     });
+    /* v8.2.3 — 한 좌석이라도 배지를 달고 있으면 모든 좌석에 배지 줄 높이를 잡아
+       플레이트 높이를 같게 맞춘다(배지 없는 좌석만 짧아 보이던 문제) */
+    (function () {
+      var wrap = $('seats');
+      if (!wrap) return;
+      var any = false;
+      for (var k = 0; k < S.seatEls.length; k++) {
+        var tg = S.seatEls[k] && S.seatEls[k].tags;
+        if (tg && tg.childElementCount > 0) { any = true; break; }
+      }
+      if (wrap.classList.contains('has-tags') !== any) wrap.classList.toggle('has-tags', any);
+    })();
 
     // 베팅 칩이 팟으로 날아가는 효과
     if (S.anim) {

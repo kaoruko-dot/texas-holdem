@@ -1968,3 +1968,78 @@ body.no-anim .tb-plate,body.no-anim .egg-rays,body.no-anim .egg-stars,body.no-an
   .fr-row .fr-inv{height:32px; padding:0 8px; font-size:10.5px}
   .live-inv{height:32px; padding:0 8px; font-size:10.5px}
 }
+
+/* =========================================================
+   v8.2.3 — 좌석 배지 한 줄 정렬 (섯다 v2.22.0 방식)
+   이름 · 배지 · 칩 세 줄 고정 — 배지가 몇 개든 모든 좌석 플레이트 높이가 같다
+   · #seats.has-tags 가 붙으면 배지가 없는 좌석도 배지 줄 높이를 비워 둔다
+   · 폰(≤760px) 좌석은 폭이 좁아 연승(🔥N)만 남기고 성향·칭호·관리자는 접는다
+     (성향·칭호는 순위표·프로필·결과 창에서 그대로 보인다)
+   ========================================================= */
+.seat .meta{min-width:0; flex:1 1 auto}
+.seat .nm{flex:0 0 auto}
+.seat .seat-tags{
+  display:flex; align-items:center; gap:2px; flex:0 0 auto;
+  height:9px; max-width:100%; overflow:hidden; white-space:nowrap;
+  padding-right:2px;
+}
+#seats:not(.has-tags) .seat .seat-tags{display:none}
+.seat .seat-tags > *{flex:0 0 auto; max-width:100%}
+/* 마지막 배지만 줄어들며 말줄임 — 좌석 밖으로 잘려 나가지 않게 */
+.seat .seat-tags > *:last-child{flex:0 1 auto; min-width:12px}
+.seat .seat-badge{
+  font-style:normal; font-weight:900; font-size:6.5px; line-height:1;
+  padding:1px 3px; border-radius:999px; letter-spacing:-.02em;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.seat .seat-badge.sk{color:#ffd9a0; background:rgba(255,190,90,.16); border:1px solid rgba(255,205,120,.42)}
+.seat .seat-badge.ti{color:#f3d79b; background:rgba(242,214,139,.12); border:1px solid rgba(242,214,139,.32)}
+.seat .seat-badge.st{color:#bfe8d0; background:rgba(80,200,150,.14); border:1px solid rgba(110,225,175,.34)}
+.seat .seat-badge.ad{color:#20160a; background:linear-gradient(180deg,#ffe6a6,#e0b45c); border:1px solid rgba(255,225,160,.72)}
+@media (min-width:760px){
+  .seat .seat-tags{height:10px; gap:3px}
+  .seat .seat-badge{font-size:7.5px; padding:1px 4px}
+}
+@media (max-width:760px){
+  .seat .seat-tags{height:8px; gap:1px}
+  .seat .seat-badge{font-size:7px; padding:0 3px}
+  .seat .seat-tags .seat-badge.st,
+  .seat .seat-tags .seat-badge.ti,
+  .seat .seat-tags .seat-badge.ad{display:none}
+}
+
+/* =========================================================
+   v8.2.3 — ⭐ 이모티콘 즐겨찾기 (섯다 v2.22.0 방식)
+   꾸미기 › 😀 이모티콘에서 카드를 눌러 담고, 게임 중 팔레트 맨 앞에 그 순서로 뜬다
+   ========================================================= */
+.em-fav-bar{
+  display:flex; flex-direction:column; gap:2px; margin:2px 0 8px; padding:7px 10px;
+  border-radius:11px; background:rgba(255,200,90,.07); border:1px solid rgba(239,203,131,.22);
+}
+.em-fav-count{font-size:11px; font-weight:900; color:#ffd479}
+.em-fav-count b{color:#fff3d6}
+.em-fav-note{font-size:9.5px; line-height:1.45; color:#a8bdaf; word-break:keep-all}
+.em-fav-note b{color:#f3d79b}
+#metaScroll .em-item{position:relative}
+#metaScroll .em-item.fav{background:rgba(255,200,90,.16); border-color:rgba(255,205,120,.55)}
+.em-fav-star{
+  position:absolute; top:1px; right:3px; font-style:normal; font-size:10px; line-height:1;
+  color:#7d8f85; pointer-events:none; text-shadow:0 1px 2px rgba(0,0,0,.5);
+}
+#metaScroll .em-item.fav .em-fav-star{color:#ffd479}
+#metaScroll .em-item.fav .em-fav-star{font-size:11px}
+
+/* 게임 중 😀 팔레트 */
+.ep-fav-bar{display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin:0 0 7px}
+.ep-fav-chip{
+  display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 11px; border-radius:999px;
+  font-size:10.5px; font-weight:900; color:#cbd9d0; background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.12); white-space:nowrap;
+}
+.ep-fav-chip b{color:#ffd479}
+.ep-fav-chip.on{color:#241a05; background:linear-gradient(180deg,#ffe9b8,#e2b45f); border-color:rgba(139,109,44,.7)}
+.ep-fav-chip.on b{color:#4a3608}
+.ep-fav-note{font-size:9.5px; color:#8ea396; line-height:1.4; word-break:keep-all; flex:1 1 auto; min-width:0}
+#emoteBody .ep-item{position:relative}
+#emoteBody .ep-item.fav{border-color:rgba(255,205,120,.5); background:rgba(255,200,90,.1)}
+.ep-star{position:absolute; top:2px; right:4px; font-style:normal; font-size:10px; color:#ffd479; line-height:1}

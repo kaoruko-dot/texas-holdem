@@ -73,6 +73,8 @@
     bx: {},
     deal: { d: '', items: [] },
     newItems: {},
+    /* v8.2.3 — ⭐ 즐겨찾기한 이모티콘 id (꾸미기·팔레트 공용) */
+    favEm: [],
     /* v7.x — 쿠폰으로 영구 해금한 상점 상품팩 (예: meme20 = 사진 이모티콘 20종) */
     unlockedPacks: {},
     /* v7.2 — 🛠 관리자 권한(쿠폰으로 부여) · 관리자 채널 수신 기록 · 관리자 정지(지령) */
@@ -241,6 +243,11 @@
     s.susp = { on: sp.on === true, reason: String(sp.reason || '').slice(0, 60), at: num(sp.at) };
     s.sound = raw.sound !== false;
     s.hideLb = raw.hideLb === true;
+    /* v8.2.3 — ⭐ 즐겨찾기한 이모티콘(최대 24개 · 중복 제거) */
+    s.favEm = (Array.isArray(raw.favEm) ? raw.favEm : [])
+      .map(function (x) { return String(x || '').slice(0, 8); })
+      .filter(function (x, i, arr) { return x && arr.indexOf(x) === i; })
+      .slice(0, 24);
     s.at = num(raw.at);
     return s;
   }
@@ -777,6 +784,46 @@
     return '<img class="' + (cls || 'em-pic') + '" src="' + escHtml(it.img) + '" alt="' + escHtml(it.name || '') + '" draggable="false">';
   }
   HM.emoteImgTag = emoteImgTag;
+
+  /* ---- ⭐ 이모티콘 즐겨찾기 (v8.2.3 · 섯다 v2.22.0 방식) ----
+   *  꾸미기 › 😀 이모티콘에서 담고, 게임 중 😀 팔레트 맨 앞에 그 순서로 뜬다.
+   *  저장값은 꾸미기와 팔레트가 같은 M.favEm 하나다(기기·서버에 함께 저장). */
+  function favEmIds() {
+    var out = [];
+    var raw = Array.isArray(M.favEm) ? M.favEm : [];
+    for (var i = 0; i < raw.length && out.length < 24; i++) {
+      var id = String(raw[i] || '');
+      if (!id || out.indexOf(id) >= 0) continue;
+      if (!itemOf('em', id)) continue;
+      out.push(id);
+    }
+    return out;
+  }
+  HM.favEmIds = favEmIds;
+  function favEmotes() {
+    return favEmIds().map(function (id) { return itemOf('em', id); }).filter(function (x) { return !!x; });
+  }
+  HM.favEmotes = favEmotes;
+  HM.isFavEm = function (id) { return favEmIds().indexOf(String(id || '')) >= 0; };
+  function toggleFavEm(id) {
+    id = String(id || '');
+    if (!itemOf('em', id)) return { err: '없는 이모티콘이에요' };
+    if (!owns('em', id)) return { err: '아직 보유하지 않은 이모티콘이에요' };
+    var list = favEmIds();
+    var at = list.indexOf(id);
+    if (at >= 0) {
+      list.splice(at, 1);
+    } else {
+      if (list.length >= 24) return { err: '⭐ 즐겨찾기는 24개까지 담을 수 있어요' };
+      list.push(id);
+    }
+    M.favEm = list;
+    save(true);
+    HM.sfx('click');
+    if (HM.onChange) HM.onChange();
+    return { ok: true, on: at < 0, count: list.length };
+  }
+  HM.toggleFavEm = toggleFavEm;
 
   /* 조건(req/ch/보스) 충족 여부 */
   function reqMet(req) {

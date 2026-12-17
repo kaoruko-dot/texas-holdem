@@ -575,9 +575,24 @@
     if (mTab === 'em') {
       var list = HM.listOf('em');
       var owned = list.filter(function (e) { return HM.owns('em', e.id); });
+      /* v8.2.3 — ⭐ 즐겨찾기 (섯다 v2.22.0 방식) — 카드를 누르면 담기고 빠진다. 게임 중 😀 팔레트와 같은 저장값 */
+      var favIds = HM.favEmIds ? HM.favEmIds() : [];
+      owned.sort(function (a, b) {
+        var ia = favIds.indexOf(a.id), ib = favIds.indexOf(b.id);
+        var ka = ia < 0 ? 900 + owned.indexOf(a) : ia;
+        var kb = ib < 0 ? 900 + owned.indexOf(b) : ib;
+        return ka - kb;
+      });
       box.innerHTML =
+        '<div class="em-fav-bar">' +
+        '<span class="em-fav-count">⭐ 즐겨찾기 <b>' + favIds.length + '</b>개</span>' +
+        '<span class="em-fav-note">카드를 누르면 바로 담기고 빠집니다 · 게임 중 😀 팔레트 <b>맨 앞</b>에 이 순서로 뜨고, 24개까지 담을 수 있어요</span>' +
+        '</div>' +
         '<div class="em-grid">' + owned.map(function (e) {
-          return '<button class="em-item' + (e.img ? ' pic' : '') + (HM.isNew('em', e.id) ? ' fresh' : '') + '" type="button" data-em="' + e.id + '" title="' + esc(e.name) + '">' + (e.img ? HM.emoteImgTag(e, 'em-pic-img') : esc(e.e)) + newBadge('em', e.id) + '</button>';
+          var on = favIds.indexOf(e.id) >= 0;
+          return '<button class="em-item' + (e.img ? ' pic' : '') + (HM.isNew('em', e.id) ? ' fresh' : '') + (on ? ' fav' : '') + '" type="button" data-favem="' + e.id + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(e.name) + ' — ' + (on ? '즐겨찾기 해제' : '⭐ 즐겨찾기') + '">' +
+            '<i class="em-fav-star" aria-hidden="true">' + (on ? '★' : '☆') + '</i>' +
+            (e.img ? HM.emoteImgTag(e, 'em-pic-img') : esc(e.e)) + newBadge('em', e.id) + '</button>';
         }).join('') + '</div>' +
         '<p class="cos-hint">지금 쓸 수 있는 이모티콘 <b>' + owned.length + '</b>종(기본 포함) · 게임 중 테이블 아래 <b>😀</b> 버튼을 누르면 말풍선으로 뜨고 채팅에도 남아요.</p>' +
         '<div class="rowbtns narrow"><button class="btn ghost" type="button" data-goshop="em">🛒 상점 › 이모티콘</button></div>';
@@ -968,6 +983,21 @@
       if (em) { sendEmote(em.dataset.em); return; }
       var ep = t.closest('[data-ep]');
       if (ep) { sendEmote(ep.dataset.ep); return; }
+      /* v8.2.3 — ⭐ 즐겨찾기 토글 (꾸미기 › 😀 이모티콘) · 팔레트의 「⭐ 즐겨찾기」 칩 */
+      var favEm = t.closest('[data-favem]');
+      if (favEm) {
+        var fr = HM.toggleFavEm(favEm.dataset.favem);
+        if (fr.err) { toast(fr.err); return; }
+        paintCos();
+        toast(fr.on ? '⭐ 즐겨찾기에 담았어요 — 게임 중 팔레트 맨 앞에 뜹니다' : '⭐ 즐겨찾기에서 뺐어요');
+        return;
+      }
+      var favOnly = t.closest('[data-favonly]');
+      if (favOnly) {
+        emFavOnly = favOnly.dataset.favonly === '1';
+        paintEmotePal();
+        return;
+      }
       if (t.closest('[data-pv-ach]')) { closeModal('metaModal'); closeModal('shopModal'); openAch(); return; }
       if (t.closest('[data-pv-live]')) { closeModal('metaModal'); openLive(); return; }
       var goShop = t.closest('[data-goshop]');
@@ -1694,15 +1724,35 @@
   HM.sendEmote = sendEmote;
 
   /* ---- 팔레트 ---- */
+  /* v8.2.3 — ⭐ 즐겨찾기한 임티를 맨 앞에, 「⭐ 즐겨찾기」 칩으로 그것만 보기 (섯다 v2.22.0 방식) */
+  var emFavOnly = false;
+  function emoteItemHTML(e, star) {
+    return '<button class="ep-item' + (e.img ? ' pic' : '') + (star ? ' fav' : '') + '" type="button" data-ep="' + e.id + '" title="' + esc(e.name) + '">' +
+      (star ? '<i class="ep-star" aria-hidden="true">★</i>' : '') +
+      '<span class="ep-emo' + (e.img ? ' pic' : '') + '">' + (e.img ? HM.emoteImgTag(e, 'ep-pic-img') : esc(e.e)) + '</span><span class="ep-nm">' + esc(e.name) + '</span>' +
+      '</button>';
+  }
   function paintEmotePal() {
     var body = $('emoteBody');
     if (!body) return;
     var owned = HM.listOf('em').filter(function (e) { return HM.owns('em', e.id); });
-    body.innerHTML = '<div class="ep-grid">' + owned.map(function (e) {
-      return '<button class="ep-item' + (e.img ? ' pic' : '') + '" type="button" data-ep="' + e.id + '" title="' + esc(e.name) + '">' +
-        '<span class="ep-emo' + (e.img ? ' pic' : '') + '">' + (e.img ? HM.emoteImgTag(e, 'ep-pic-img') : esc(e.e)) + '</span><span class="ep-nm">' + esc(e.name) + '</span>' +
-      '</button>';
-    }).join('') + '</div>' +
+    var favIds = HM.favEmIds ? HM.favEmIds() : [];
+    var favSet = {};
+    favIds.forEach(function (id) { favSet[id] = 1; });
+    var favs = [];
+    var rest = [];
+    owned.forEach(function (e) { (favSet[e.id] ? favs : rest).push(e); });
+    /* 즐겨찾기는 담은 순서대로 */
+    favs.sort(function (a, b) { return favIds.indexOf(a.id) - favIds.indexOf(b.id); });
+    var show = emFavOnly ? favs : favs.concat(rest);
+    var bar = '<div class="ep-fav-bar">' +
+      '<button type="button" class="ep-fav-chip' + (emFavOnly ? ' on' : '') + '" data-favonly="' + (emFavOnly ? '0' : '1') + '">' +
+      '⭐ 즐겨찾기 <b>' + favs.length + '</b></button>' +
+      '<span class="ep-fav-note">' + (favs.length ? '꾸미기 › 😀 이모티콘에서 카드를 눌러 담아요' : '꾸미기 › 😀 이모티콘에서 카드를 누르면 ⭐ 즐겨찾기에 담깁니다') + '</span></div>';
+    body.innerHTML = bar +
+      (show.length
+        ? '<div class="ep-grid">' + show.map(function (e) { return emoteItemHTML(e, !!favSet[e.id]); }).join('') + '</div>'
+        : '<p class="cos-hint">⭐ 즐겨찾기에 담은 이모티콘이 없어요 — 꾸미기 › 😀 이모티콘에서 카드를 누르면 여기 맨 앞에 뜨고, 24개까지 담을 수 있어요.</p>') +
       '<p class="cos-hint">고르면 테이블에 말풍선으로 뜨고 채팅에도 남아요 · 이모티콘은 🛒 상점 › 이모티콘에서 더 살 수 있어요.</p>';
   }
   function openEmotePal() {
@@ -1943,55 +1993,55 @@
     }
     return '';
   }
+  /* v8.2.3 — 좌석 배지 한 줄(섯다 v2.22.0 방식)
+     · 전에는 연승·성향·관리자·칭호가 이름(.nm) 안에 세로로 쌓여, 배지가 붙은 좌석만
+       플레이트가 41px→66px(폰 26px→51px)로 커지고 줄이 어긋났다.
+     · 이제 이름 / 배지 한 줄 / 칩 세 줄로 고정하고, 배지 순서는 연승 → 칭호 → 성향 → 관리자.
+       (좁은 좌석에서는 앞의 배지부터 보이고 뒤는 잘린다) */
   HM.paintSeat = function (el, seat, isMe) {
     if (!el || !seat) return;
     var av = el.querySelector('.avatar');
     var nm = el.querySelector('.nm');
+    var tags = el.querySelector('.seat-tags');
     if (!av) return;
-    /* 🔥 연승 배지 — 내 자리는 내 전적, 남의 자리는 공개 순위표(uid/닉네임) 기록 */
-    if (nm) {
-      var sn = seatStreakOf(seat, isMe);
-      var sb = nm.querySelector('.seat-streak');
-      if (sn >= 2) {
-        if (!sb) { sb = document.createElement('i'); sb.className = 'seat-streak'; nm.appendChild(sb); }
-        sb.textContent = '🔥' + sn;
-        sb.title = sn + '연승 중';
-      } else if (sb) sb.remove();
-      /* 🏷️ 성향 태그 (v7) — 내 자리는 내 성향, 남의 자리는 공개 순위표 기록 */
-      var tkey = isMe ? (HM.styleTag ? HM.styleTag().key : '') : seatTagOf(seat);
-      var tg = tkey ? HM.styleOf(tkey) : null;
-      var tEl = nm.querySelector('.seat-tag');
-      if (tg && tg.key !== 'rookie') {
-        if (!tEl) { tEl = document.createElement('i'); tEl.className = 'seat-tag'; nm.appendChild(tEl); }
-        tEl.textContent = tg.ic + tg.name;
-        tEl.title = tg.name + ' — ' + tg.note;
-      } else if (tEl) tEl.remove();
-    }
-    if (nm) {
-      var adB = nm.querySelector('.ad-badge.seat');
-      var adOn = isMe ? isAdmin() : adminOfSeat(seat);
-      if (adOn) { if (!adB) { adB = document.createElement('i'); adB.className = 'ad-badge seat'; adB.textContent = '관리자'; nm.appendChild(adB); } }
-      else if (adB) adB.remove();
-    }
+    if (nm) nm.textContent = seat.name == null ? '' : String(seat.name);
     var d = isMe ? HM.decor() : decorOfSeat(seat);
-    if (!d) {
+    if (d) {
+      av.textContent = avOf(d.av);
+      av.className = 'avatar ' + frameClass(d.fr);
+      el.dataset.fr = d.fr || 'f0';
+      el.dataset.bd = d.bd || 'b0';
+    } else {
       av.textContent = initialOf(seat.name);
       av.className = 'avatar fx-f0';
-      if (nm) { var old = nm.querySelector('.seat-title'); if (old) old.remove(); }
-      return;
     }
-    av.textContent = avOf(d.av);
-    av.className = 'avatar ' + frameClass(d.fr);
-    el.dataset.fr = d.fr || 'f0';
-    if (nm) {
-      var t = titleOf(d.ti);
-      var tag = nm.querySelector('.seat-title');
-      if (t) {
-        if (!tag) { tag = document.createElement('i'); tag.className = 'seat-title'; nm.appendChild(tag); }
-        tag.textContent = t;
-      } else if (tag) tag.remove();
+    /* 배지 목록 — 내 자리는 내 기록, 남의 자리는 공개 순위표(uid/닉네임) 기록
+       · 순서: 연승 → 칭호 → 성향 → 관리자. 좌석 폭이 좁아 한 줄에 두 개까지만 보인다
+         (성향·관리자 전체 정보는 순위표·프로필·결과 창에 그대로 있다) */
+    if (!tags) return;
+    var list = [];
+    var sn = seatStreakOf(seat, isMe);
+    if (sn >= 2) list.push(['sk', '🔥' + sn, sn + '연승 중']);
+    var t = d ? titleOf(d.ti) : '';
+    if (t) list.push(['ti', t, t]);
+    var tkey = isMe ? (HM.styleTag ? HM.styleTag().key : '') : seatTagOf(seat);
+    var tg = tkey ? HM.styleOf(tkey) : null;
+    if (tg && tg.key !== 'rookie') list.push(['st', tg.ic + tg.name, tg.name + ' — ' + tg.note]);
+    if (isMe ? isAdmin() : adminOfSeat(seat)) list.push(['ad', '🛡', '관리자 계정']);
+    list = list.slice(0, 2);
+    var sig = list.map(function (b) { return b[0] + ':' + b[1]; }).join('|');
+    if (tags.dataset.sig !== sig) {
+      tags.dataset.sig = sig;
+      tags.innerHTML = list.map(function (b) {
+        return '<i class="seat-badge ' + b[0] + '" title="' + esc(b[2]) + '">' + esc(b[1]) + '</i>';
+      }).join('');
     }
-    el.dataset.bd = d.bd || 'b0';
+    /* 배지가 하나라도 있으면 좌석 판에 has-tags 를 켜서, 배지 없는 좌석도 같은 높이로 맞춘다
+       (해제는 render() 가 매번 전체 좌석을 보고 판단한다) */
+    if (list.length) {
+      var wrap = el.parentNode;
+      if (wrap && wrap.id === 'seats' && !wrap.classList.contains('has-tags')) wrap.classList.add('has-tags');
+    }
   };
 
   /* =========================================================
