@@ -1451,6 +1451,7 @@
           return '<div class="fr-row"><span class="fr-av">' + esc(Array.from(f.name)[0] || '?') + '</span>' +
             '<span class="fr-nm"><b>' + esc(f.name) + '</b><span>' + (s ? liveChip(s.online, s.text, 'fr') : '') +
               (f.code ? '<i>' + esc(f.code) + '</i>' : '') + '</span></span>' +
+            inviteBtnHtml({ name: f.name }, 'fr-inv', 'data-invite-name') +
             '<button type="button" data-fr-del="' + esc(f.name) + '">삭제</button></div>';
         }).join('') + '</div>' : '<p class="cos-hint">아직 친구가 없어요. 닉네임이나 코드로 추가해 보세요.</p>') +
       '</div>' +
@@ -1483,6 +1484,8 @@
       if (cp) { copyText(cp.dataset.frCopy, '친구 코드를 복사했어요'); return; }
       var del = t.closest('[data-fr-del]');
       if (del) { HM.friendDel(del.dataset.frDel); paintFriend(); return; }
+      var iv = t.closest('.fr-inv[data-invite-name]');
+      if (iv) { handleInviteClick(iv); return; }
       var add = t.closest('[data-fr-add]');
       if (add) {
         var r = HM.friendAdd(add.dataset.frAdd, '');
@@ -1573,12 +1576,15 @@
     body.innerHTML = list.length ? list.map(function (p) {
       var d = { av: p.av, fr: p.fr, ti: p.ti, bd: p.bd };
       var t = titleOf(p.ti);
-      return '<button class="live-row' + (p.me ? ' me' : '') + '" type="button" data-live-user="' + esc(p.uid) + '">' +
+      return '<div class="live-item">' +
+        '<button class="live-row' + (p.me ? ' me' : '') + '" type="button" data-live-user="' + esc(p.uid) + '">' +
         avaHtml(d, 'sm') +
         '<span class="live-nm"><b>' + esc(p.name) + (p.me ? ' <i class="dim">(나)</i>' : '') + '</b>' +
           '<span>' + (t ? esc(t) : '칭호 없음') + styleChip(p.tg, 'live') + streakBadge(p.st, 'live') + ' · 오늘 ' + (p.todayRate > 0 ? '+' : '') + (Number(p.todayRate) || 0).toFixed(1) + '%</span></span>' +
         '<span class="live-tag on">● 접속 중</span>' +
-      '</button>';
+        '</button>' +
+        (p.me ? '' : inviteBtnHtml({ uid: p.uid, name: p.name }, 'live-inv', 'data-invite-name')) +
+        '</div>';
     }).join('') : '<p class="cos-hint">지금 접속한 사람이 없어요. 친구에게 주소를 보내 함께해 보세요.</p>';
     var foot = $('liveFoot');
     if (foot) {
@@ -1627,7 +1633,8 @@
         '<div class="uf-row"><span>전체 순위</span><b>' + (rankAll || '—') + '위</b></div>' +
         '<div class="uf-row"><span>보석</span><b>💎 ' + money(row.gems) + '</b></div>' +
       '</div>' +
-      '<div class="uf-btns"><button type="button" data-uf-friend="' + esc(row.name) + '">👥 친구 추가</button>' +
+      '<div class="uf-btns">' + inviteBtnHtml({ uid: row.uid, name: row.name }, 'uf-inv', 'data-invite-name') +
+      '<button type="button" data-uf-friend="' + esc(row.name) + '">👥 친구 추가</button>' +
       '<button type="button" data-uf-close="1">닫기</button></div>';
     openModal('userModal');
   }
@@ -1641,12 +1648,16 @@
         openUser(lv.dataset.liveUser);
         return;
       }
+      var iv = t.closest('.live-inv[data-invite-name]');
+      if (iv) { handleInviteClick(iv); return; }
       var fr = t.closest('[data-uf-friend]');
       if (fr) {
         var r = HM.friendAdd(fr.dataset.ufFriend, '');
         if (r.err) toast(r.err); else toast('친구로 추가했어요');
         return;
       }
+      var ivb = t.closest('.uf-inv[data-invite-name]');
+      if (ivb) { handleInviteClick(ivb); return; }
       if (t.closest('[data-uf-close]')) closeModal('userModal');
     });
   }
@@ -2451,7 +2462,7 @@
     if (App() && App().paintHome) App().paintHome();
   };
 
-  HM.onLb = function () { paintTop(); paintRank(); };
+  HM.onLb = function () { paintTop(); paintRank(); if (HM.paintInviteBar) HM.paintInviteBar(); };
   /* 이벤트 목표를 새로 채우면 — 홈 🎉 배지 + 알림 (v7) */
   HM.onEventProgress = function (list) {
     if (HM.renderEvDot) HM.renderEvDot();
@@ -2861,13 +2872,132 @@
     // meta-ui 는 index.html 의 요소를 그대로 쓴다. 없으면 조용히 넘어간다.
   }
 
+  /* =========================================================
+     📩 온라인 친구 초대 (v8.1.0)
+     ---------------------------------------------------------
+     · 보내기: 친구 목록 · 실시간 접속자 · 상대 프로필의 「📩 초대」 (온라인일 때만 켜진다)
+     · 받기: 화면 맨 위 초대 배너 → [수락] 이면 그 방 코드로 바로 입장
+     · 초대장은 순위표 문서(holdem_leaderboard)의 inv 필드로 오가므로 규칙 변경이 없다
+     ========================================================= */
+  var INV_MINI_MS = 12000;      // 배너를 12초 뒤 작은 칩으로 접는다
+  var invMiniTimer = null;
+  var invShownSid = '';
+
+  function ensureInviteBar() {
+    var el = $('roomInviteBar');
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = 'roomInviteBar';
+    el.className = 'invite-bar';
+    el.hidden = true;
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-live', 'polite');
+    el.innerHTML =
+      '<span class="ib-ic" aria-hidden="true">📩</span>' +
+      '<div class="ib-tx"><b id="ibWho">친구</b><span id="ibRoom"></span></div>' +
+      '<div class="ib-btns">' +
+        '<button type="button" class="ib-yes" data-ib-accept>수락</button>' +
+        '<button type="button" class="ib-no" data-ib-deny>거절</button>' +
+      '</div>' +
+      '<button type="button" class="ib-x" data-ib-close aria-label="초대 닫기">✕</button>';
+    document.body.appendChild(el);
+    return el;
+  }
+
+  function paintInviteBar() {
+    var el = ensureInviteBar();
+    var inv = HM.incomingInvite ? HM.incomingInvite() : null;
+    if (!inv) { el.hidden = true; el.classList.remove('mini'); invShownSid = ''; return; }
+    var left = HM.inviteSecondsLeft ? HM.inviteSecondsLeft(inv) : 0;
+    var who = $('ibWho'), room = $('ibRoom');
+    if (who) who.textContent = (inv.from || '친구') + '님이 초대했어요!';
+    if (room) {
+      var leftTx = left >= 60 ? (Math.floor(left / 60) + '분 남음') : (left + '초 남음');
+      room.textContent = (inv.roomName ? '[' + inv.roomName + '] · ' : '') + (inv.room || '') + ' · ' + leftTx;
+    }
+    el.dataset.sid = String(inv.sid || '');
+    el.hidden = false;
+    if (invShownSid !== String(inv.sid || '')) {
+      invShownSid = String(inv.sid || '');
+      el.classList.remove('mini');
+      clearTimeout(invMiniTimer);
+      invMiniTimer = setTimeout(function () { el.classList.add('mini'); }, INV_MINI_MS);
+      try { HM.sfx('gem'); } catch (e) { /* ignore */ }
+    }
+  }
+  HM.paintInviteBar = paintInviteBar;
+
+  function bindInviteBar() {
+    var el = ensureInviteBar();
+    el.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t.closest('[data-ib-accept]')) {
+        var r = HM.acceptInvite();
+        el.hidden = true;
+        if (r && r.err) toast(r.err);
+        else if (r && r.ok) toast('🎟 ' + (r.from || '친구') + '님의 방(' + r.code + ')으로 들어갈게요');
+        try { HM.sfx('click'); } catch (e2) { /* ignore */ }
+        return;
+      }
+      if (t.closest('[data-ib-deny]')) {
+        HM.dismissInvite(el.dataset.sid);
+        el.hidden = true;
+        toast('초대를 거절했어요');
+        return;
+      }
+      if (t.closest('[data-ib-close]')) { el.hidden = true; return; }
+      if (el.classList.contains('mini')) {
+        el.classList.remove('mini');
+        clearTimeout(invMiniTimer);
+        invMiniTimer = setTimeout(function () { el.classList.add('mini'); }, INV_MINI_MS);
+      }
+    });
+  }
+
+  /* 친구·접속자 목록의 초대 버튼 한 개 (온라인일 때만 켜진다) */
+  function inviteBtnHtml(target, cls, attr) {
+    var chk = HM.inviteCheck ? HM.inviteCheck(target) : { ok: false, why: '' };
+    var label = chk.ok ? '📩 초대' : '📩 초대';
+    var title = chk.ok ? (target.name || '') + '님을 내 방으로 초대' : chk.why;
+    var attrName = attr || 'data-invite-name';
+    var val = target.uid ? (' data-invite-uid="' + esc(target.uid) + '"') : '';
+    return '<button type="button" class="' + cls + (chk.ok ? '' : ' off') + '" ' +
+      attrName + '="' + esc(target.name || '') + '"' + val +
+      (chk.ok ? '' : ' disabled') + ' title="' + esc(title) + '" aria-label="' + esc(title) + '">' + label + '</button>';
+  }
+  HM.inviteBtnHtml = inviteBtnHtml;
+
+  /* 목록에서 온 초대 버튼 처리 */
+  function handleInviteClick(btn) {
+    var name = btn.getAttribute('data-invite-name') || '';
+    var uid = btn.getAttribute('data-invite-uid') || '';
+    btn.disabled = true;
+    HM.sendInvite({ name: name, uid: uid }).then(function (r) {
+      if (r && r.ok) {
+        toast('📩 ' + name + '님에게 초대를 보냈어요 · 3분 안에 수락하면 들어와요');
+        try { HM.sfx('gem'); } catch (e) { /* ignore */ }
+      } else {
+        toast((r && r.err) || '초대를 보내지 못했어요');
+      }
+      if ($('friendModal') && !$('friendModal').hidden) paintFriend();
+      if ($('liveModal') && !$('liveModal').hidden) paintLive();
+      if ($('userModal') && !$('userModal').hidden) $('userModal').hidden = true;
+    });
+  }
+
   function boot() {
     buildModals();
     bindHome();
     bindBossEnd();
     ensureDom();
+    ensureInviteBar();
+    bindInviteBar();
+    if (HM.onInvite) { /* 코어가 이미 훅을 갖고 있으면 그대로 둔다 */ }
+    HM.onInvite = function () { paintInviteBar(); };
+    setInterval(paintInviteBar, 2000);
     HM.init();
     paintHome();
+    setTimeout(paintInviteBar, 1200);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

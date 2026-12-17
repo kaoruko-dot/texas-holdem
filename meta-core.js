@@ -2305,6 +2305,191 @@
   HM.lbSetHidden = lbSetHidden;
 
   /* =========================================================
+     📩 온라인 친구 초대 (v8.1.0)
+     ---------------------------------------------------------
+     · Firestore 규칙을 바꾸지 않고 동작한다.
+       - 보내는 사람: 자기 공개 순위표 문서(holdem_leaderboard/{내 uid})의 inv 필드에만 쓴다.
+         (규칙: allow write: if request.auth.uid == uid)
+       - 받는 사람: 이미 구독 중인 순위표 목록(LB.rows · 규칙: allow read: 로그인 사용자 전체)에서
+         inv.to == 내 uid (또는 inv.toName == 내 닉네임) 인 초대장을 찾는다.
+     · 초대장은 3분이 지나면 저절로 만료되고, 같은 친구에게는 30초에 한 번만 보낸다.
+     · 방 문서(holdem_rooms)는 건드리지 않아 게임 상태 쓰기와 겹치지 않는다.
+     ========================================================= */
+  var INV_TTL_MS = 3 * 60 * 1000;      // 초대 유지 시간
+  var INV_COOL_MS = 30 * 1000;         // 같은 사람에게 다시 보내기까지
+  var INV = { sent: {}, dismissed: {}, accepted: {}, last: null };
+
+  function myUidNow() { var O = Onl(); return String((O && O.O && O.O.uid) || ''); }
+  function myNick() {
+    var p = profile() || {};
+    return String(p.nickname || '').trim() || '플레이어';
+  }
+  HM.myNick = myNick;
+  /* 지금 내가 앉아 있는 온라인 방 (없으면 null) */
+  function myRoom() {
+    var O = Onl(); var S = O && O.O;
+    if (!S || !S.roomId || !S.room) return null;
+    var r = S.room || {};
+    var seats = Array.isArray(r.seats) ? r.seats : [];
+    return {
+      code: String(S.roomId || ''),
+      name: String(r.name || r.roomName || '온라인 방').slice(0, 20),
+      players: seats.length,
+      max: Number(r.maxPlayers) || 8,
+      isHost: !!S.isHost,
+      status: String(r.status || 'waiting')
+    };
+  }
+  HM.myRoom = myRoom;
+  /* 닉네임으로 그 사람의 서버 uid 찾기 (친구 목록에는 닉네임만 저장된다) */
+  function uidByName(name) {
+    var nk = String(name || '').trim().toLowerCase();
+    if (!nk) return '';
+    var rows = (LB.rows || []);
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (r && r.name && String(r.name).trim().toLowerCase() === nk && r.uid) return String(r.uid);
+    }
+    return '';
+  }
+  HM.uidByName = uidByName;
+  /* 접속 상태 — 온라인일 때만 초대할 수 있다 */
+  function onlineNow(target) {
+    var uid = String((target && target.uid) || '');
+    var name = String((target && target.name) || '').trim();
+    if (!uid && name) uid = uidByName(name);
+    var st = lbSeen(uid, name);
+    return { online: !!(st && st.online), seen: st };
+  }
+  HM.onlineNow = onlineNow;
+  /* 초대 가능 여부 + 안 되는 이유(버튼 비활성 안내에 쓰인다) */
+  function inviteCheck(target) {
+    if (!loggedIn()) return { ok: false, why: '로그인하면 친구를 초대할 수 있어요' };
+    var room = myRoom();
+    if (!room) return { ok: false, why: '온라인 방에 들어가면 초대할 수 있어요' };
+    var uid = String((target && target.uid) || '');
+    var name = String((target && target.name) || '').trim();
+    if (!uid && name) uid = uidByName(name);
+    if (!uid && !name) return { ok: false, why: '초대할 상대를 찾지 못했어요' };
+    if ((uid && uid === myUidNow()) || (!uid && name && name === myNick())) return { ok: false, why: '나 자신은 초대할 수 없어요' };
+    var on = onlineNow({ uid: uid, name: uid ? '' : name });
+    if (!on.online) return { ok: false, why: '지금 오프라인이에요' };
+    var key = uid || name;
+    var at = num(INV.sent[key]);
+    if (at && Date.now() - at < INV_COOL_MS) {
+      var left = Math.ceil((INV_COOL_MS - (Date.now() - at)) / 1000);
+      return { ok: false, why: '방금 초대했어요 · ' + left + '초 뒤 다시' };
+    }
+    var seats = (room.players >= room.max);
+    if (seats) return { ok: false, why: '방이 가득 찼어요 (' + room.players + '/' + room.max + ')' };
+    return { ok: true, room: room, uid: uid, name: name };
+  }
+  HM.inviteCheck = inviteCheck;
+
+  /* 초대 보내기 — 내 순위표 문서의 inv 필드에 초대장을 남긴다 */
+  function sendInvite(target) {
+    var chk = inviteCheck(target || {});
+    if (!chk.ok) return Promise.resolve({ err: chk.why });
+    var O = Onl(); var S = O && O.O;
+    if (!S || !S.backend || !S.backend.merge || !S.uid) return Promise.resolve({ err: '지금은 초대를 보낼 수 없어요' });
+    var now = Date.now();
+    var sid = 'i' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36);
+    var inv = {
+      sid: sid,
+      to: chk.uid || '',
+      toName: chk.name || '',
+      from: myNick(),
+      fromUid: S.uid,
+      room: chk.room.code,
+      roomName: chk.room.name,
+      at: now,
+      exp: now + INV_TTL_MS
+    };
+    var key = chk.uid || chk.name;
+    INV.sent[key] = now;
+    INV.last = inv;
+    return Promise.resolve(S.backend.merge(LB_COLL + '/' + S.uid, { inv: inv, at: now }))
+      .then(function () { if (HM.onInvite) HM.onInvite(); return { ok: true, inv: inv }; })
+      .catch(function (e) {
+        delete INV.sent[key];
+        var code = String((e && (e.code || e.message)) || e || '');
+        return { err: /permission|denied|insufficient/i.test(code)
+          ? '초대를 보내지 못했어요 · 순위표 규칙(holdem_leaderboard)이 게시되어 있어야 해요'
+          : '초대를 보내지 못했어요 · 잠시 뒤 다시 시도해 주세요' };
+      });
+  }
+  HM.sendInvite = sendInvite;
+
+  /* 나에게 온 초대장 찾기 — 이미 있는 순위표 구독 결과에서 찾으므로 추가 읽기가 없다 */
+  function incomingInvite() {
+    var me = myUidNow();
+    var nick = myNick();
+    if (!me && !loggedIn()) return null;
+    var now = Date.now();
+    var room = myRoom();
+    var best = null;
+    (LB.rows || []).forEach(function (r) {
+      var inv = r && r.inv;
+      if (!inv || typeof inv !== 'object') return;
+      var exp = num(inv.exp);
+      if (!exp || exp <= now) return;
+      var to = String(inv.to || '');
+      var mine = (me && to && to === me) || (!to && String(inv.toName || '') === nick);
+      if (!mine) return;
+      if (String(inv.fromUid || '') === me) return;
+      var sid = String(inv.sid || '');
+      if (sid && (INV.dismissed[sid] || INV.accepted[sid])) return;
+      if (room && String(inv.room || '') === room.code) return;   // 이미 그 방에 있다
+      if (!best || num(inv.at) > num(best.at)) best = inv;
+    });
+    return best;
+  }
+  HM.incomingInvite = incomingInvite;
+
+  function inviteSecondsLeft(inv) {
+    var exp = num(inv && inv.exp);
+    return exp ? Math.max(0, Math.ceil((exp - Date.now()) / 1000)) : 0;
+  }
+  HM.inviteSecondsLeft = inviteSecondsLeft;
+
+  function dismissInvite(sid) {
+    if (sid) INV.dismissed[String(sid)] = Date.now();
+    if (HM.onInvite) HM.onInvite();
+    return { ok: true };
+  }
+  HM.dismissInvite = dismissInvite;
+
+  /* 수락 — 다른 방에 있으면 정리하고 초대받은 방 코드로 들어간다 */
+  function acceptInvite(inv) {
+    inv = inv || incomingInvite();
+    if (!inv || !inv.room) return { err: '초대 정보가 없어요' };
+    var code = String(inv.room).toUpperCase();
+    INV.accepted[String(inv.sid || code)] = Date.now();
+    var O = Onl();
+    if (!O || !O.joinByCode) return { err: '온라인 기능을 불러오지 못했어요' };
+    var cur = myRoom();
+    if (cur && cur.code !== code) { try { O.leaveRoom(true); } catch (e) { /* ignore */ } }
+    try { if (App() && App().closeHome) App().closeHome(); } catch (e) { /* ignore */ }
+    try { if (HM.closeModal) HM.closeModal('inviteModal'); } catch (e) { /* ignore */ }
+    if (HM.onInvite) HM.onInvite();
+    setTimeout(function () { try { O.joinByCode(code); } catch (e) { /* ignore */ } }, cur ? 260 : 60);
+    return { ok: true, code: code, from: inv.from, roomName: inv.roomName };
+  }
+  HM.acceptInvite = acceptInvite;
+
+  /* 디버깅·시험용 */
+  HM.inviteDebug = function () {
+    return { ttl: INV_TTL_MS, cool: INV_COOL_MS, sent: INV.sent, dismissed: INV.dismissed, accepted: INV.accepted, last: INV.last };
+  };
+  /* 시험에서 초대장을 심을 때 (받는 쪽) */
+  HM.inviteInject = function (inv) {
+    LB.rows = (LB.rows || []).filter(function (r) { return !(r && r.inv && r.inv.sid === inv.sid); });
+    LB.rows.push({ lb: '1', uid: 'test-sender', name: inv.from || '테스트', inv: inv, at: Date.now() });
+    if (HM.onLb) HM.onLb();
+    if (HM.onInvite) HM.onInvite();
+  };
+
+  /* =========================================================
      친구 · 최근 상대
      ========================================================= */
   function friendAdd(name, code) {
