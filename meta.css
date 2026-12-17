@@ -74,7 +74,7 @@
   .home-grid{
     grid-template-columns:minmax(0,258px) minmax(0,1fr);
     grid-template-areas:"chips modes" "right right";
-    align-items:start;
+    align-items:stretch;   /* v8.2.2 — 아래 줄이 비지 않게 카드가 줄 높이를 채운다 */
   }
   .home-right{flex-direction:row; align-items:stretch}
   .home-right > .hcard{flex:1 1 0; min-width:0}
