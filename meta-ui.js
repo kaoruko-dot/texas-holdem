@@ -975,19 +975,26 @@
     var owned = HM.owns(kind, it.id);
     var on = kind !== 'em' && HM.decor()[kind] === it.id;
     var out = [];
-    if (kind === 'em') {
-      if (owned) out.push('<span class="iv-note">게임 중 테이블 아래 😀 버튼 팔레트에서 보냅니다</span>');
-    } else if (owned) {
+    if (kind === 'em' && owned) {
+      out.push('<span class="iv-note inline">게임 중 테이블 아래 😀 버튼 팔레트에서 보냅니다</span>');
+    } else if (kind !== 'em' && owned) {
       out.push(on
         ? '<button class="btn ghost sm" type="button" data-iv="unequip">장착 해제</button>'
         : '<button class="btn primary sm" type="button" data-iv="equip">⚡ 장착하기</button>');
       if (HM.sellable(kind, it.id)) out.push('<button class="btn ghost sm" type="button" data-iv="sell">♻️ 되팔기</button>');
     } else if (it.price || it.gem) {
       var pr = HM.priceNow(kind, it.id);
-      out.push('<button class="btn primary sm" type="button" data-iv="buy">' +
-        (it.gem ? '💎 ' + money(pr.gems) + '로 구매' : money(pr.chips) + '원에 구매') + '</button>');
+      if (it.couponOnly && HM.packUnlocked && !HM.packUnlocked(it.unlockPack)) {
+        out.push('<span class="iv-note inline">🔒 쿠폰 해금 후 구매할 수 있어요</span>');
+      } else {
+        out.push('<button class="btn primary sm" type="button" data-iv="buy">' +
+          (it.gem ? '💎 ' + money(pr.gems) + '로 구매' : money(pr.chips) + '원에 구매') + '</button>');
+      }
     } else if ((it.req || it.ch) && HM.unlocked(it)) {
       out.push('<button class="btn primary sm" type="button" data-iv="grant">받기</button>');
+    }
+    if (kind === 'em' && owned && HM.sellable(kind, it.id)) {
+      out.push('<button class="btn ghost sm" type="button" data-iv="sell">♻️ 되팔기</button>');
     }
     return out.join('');
   }
