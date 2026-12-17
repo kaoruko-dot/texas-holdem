@@ -1,6 +1,6 @@
 /* ==========================================================================
    update.js — 텍사스 홀덤 · 새 버전 알림 + 화면 안 「🔄 업데이트」 + 📋 패치 노트
-   v8.2.2 (2026-12-17) · 홈 겹침·올인 런아웃·파산 정산 수정 · 빌드 20261217n
+   v8.2.2 (2026-12-17) · 홈 겹침·올인 런아웃·파산 정산 수정 · 빌드 20261217o
 
    · 50초마다 + 탭 복귀(visibilitychange · focus · online) 시 version.json 을 캐시 없이 확인한다.
    · 지금 화면의 빌드와 서버 빌드가 다르면 위쪽에 "새 버전이 나왔어요" 띠를 띄운다.
@@ -390,6 +390,9 @@
   window.HMOpenNotes = openNotes;
 
   function bind() {
+    /* v8.2.2 — 아래 구석 버전 칩이 index.html 에 박혀 있던 v8.1.1 로 남아 있었다. 실제 버전을 적는다 */
+    var vtxt = document.getElementById('verChipText');
+    if (vtxt && APP_VERSION) vtxt.textContent = 'v' + APP_VERSION;
     var chip = document.getElementById('verChip');
     if (chip) {
       chip.addEventListener('click', function (e) { e.preventDefault(); openNotes(); });
