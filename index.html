@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="color-scheme" content="dark" />
-<title>텍사스 홀덤 · 가상 칩</title>
+<title>텍사스 홀덤 · 원화 통장 · 4종 칩</title>
 <meta name="description" content="실제 돈 없이 가상 칩으로 즐기는 텍사스 홀덤. 최대 8인 테이블, 초보자 튜토리얼과 족보표, 친구와 온라인 방, 상점·출석·특가·무료 상자·연승 배지, 라운지 이벤트·족보 퀴즈." />
 <meta name="theme-color" content="#0a1611" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -14,12 +14,12 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
-<link rel="manifest" href="./manifest.json?v=20261217d" />
-<link rel="stylesheet" href="./styles.css?v=20261217d" />
-<link rel="stylesheet" href="./meta.css?v=20261217d" />
-<meta name="holdem-build" content="20261217d" />
-<meta name="app-version" content="7.5.0" />
-<meta name="app-build" content="20261217d" />
+<link rel="manifest" href="./manifest.json?v=20261217e" />
+<link rel="stylesheet" href="./styles.css?v=20261217e" />
+<link rel="stylesheet" href="./meta.css?v=20261217e" />
+<meta name="holdem-build" content="20261217e" />
+<meta name="app-version" content="8.0.0" />
+<meta name="app-build" content="20261217e" />
 <script>
 /* ===== 빌드(캐시) 버스팅 =====
  * GitHub Pages에 새 코드를 올려도 iOS Safari·홈 화면 앱(PWA)이 예전 app.js/online.js 를
@@ -29,7 +29,7 @@
  *     한 번만 새 주소로 다시 연다 (게임 중에는 끊지 않고 다음에 열 때 반영).
  */
 (function () {
-  var BUILD = '20261217d';
+  var BUILD = '20261217e';
   window.HOLDEM_BUILD = BUILD;
   function paint() {
     var el = document.getElementById('buildChip');
@@ -75,7 +75,7 @@
       <span class="brand-name">텍사스 홀덤</span>
       <span class="brand-tag">가상 칩</span>
     </div>
-    <div class="my-chips" id="myChips"><span>내 칩</span><b>2,000</b></div>
+    <div class="my-chips" id="myChips"><span>칩</span><b>0</b><i>원</i></div>
     <button class="acct-pill" id="btnAccount" type="button"><span class="acct-dot" id="acctDot"></span><span id="acctLabel">로그인</span></button>
     <nav class="tools">
       <div class="modes" id="modeSeg" role="tablist" aria-label="게임 모드">
@@ -107,7 +107,7 @@
     <div class="table-wrap" id="tableWrap">
       <div class="felt"><div class="felt-rim"></div><div class="felt-line"></div><div class="felt-mark"><span class="sp">♠</span><span class="tx">TEXAS HOLD'EM</span></div></div>
       <div class="center">
-        <div class="pot-pill"><span class="pot-dot"></span><span>팟</span><b id="potVal">0</b></div>
+        <div class="pot-pill"><span class="pot-dot"></span><span>팟</span><b id="potVal">0</b><i>원</i></div>
         <div class="community" id="community"></div>
         <div class="phase-line" id="phaseLine">프리플랍</div>
       </div>
@@ -165,15 +165,16 @@
         <button type="button" data-q="pot">팟</button>
         <button type="button" data-q="allin">올인</button>
       </div>
-      <div class="step-row" role="group" aria-label="레이즈 금액 조절">
-        <button class="step" type="button" data-dir="-1" data-mult="5" aria-label="100 칩 줄이기"><span class="step-num">−100</span></button>
-        <button class="step" type="button" data-dir="-1" data-mult="1" aria-label="20 칩 줄이기"><span class="step-num">−20</span></button>
-        <div class="step-amt"><b id="raiseAmt">0</b><i>칩</i></div>
-        <button class="step" type="button" data-dir="1" data-mult="1" aria-label="20 칩 늘리기"><span class="step-num">+20</span></button>
-        <button class="step" type="button" data-dir="1" data-mult="5" aria-label="100 칩 늘리기"><span class="step-num">+100</span></button>
+      <div class="chip-btns" id="chipBtns" role="group" aria-label="칩 단위로 베팅 금액 더하기 (만원·10만·50만·100만원칩)"></div>
+      <div class="step-row" role="group" aria-label="베팅 금액 조절">
+        <button class="step" type="button" data-dir="-1" data-mult="10" aria-label="100,000원 줄이기"><span class="step-num">−100,000</span></button>
+        <button class="step" type="button" data-dir="-1" data-mult="1" aria-label="10,000원 줄이기"><span class="step-num">−10,000</span></button>
+        <div class="step-amt"><b id="raiseAmt">0</b><i>원</i></div>
+        <button class="step" type="button" data-dir="1" data-mult="1" aria-label="10,000원 늘리기"><span class="step-num">+10,000</span></button>
+        <button class="step" type="button" data-dir="1" data-mult="10" aria-label="100,000원 늘리기"><span class="step-num">+100,000</span></button>
       </div>
-      <input class="raise-slider" id="raiseSlider" type="range" min="0" max="100" step="1" value="0"
-             aria-label="레이즈 금액" />
+      <input class="raise-slider" id="raiseSlider" type="range" min="0" max="100" step="10000" value="0"
+             aria-label="베팅 금액" />
     </div>
     <div class="main-row">
       <button class="act fold" id="btnFold" type="button">폴드</button>
@@ -185,17 +186,17 @@
       <div class="spec-head">
         <span class="spec-tag">👁 관전 중 <i>파산</i></span>
         <span class="spec-note" id="specNote">상대 패를 보면서 다음 핸드를 기다려요</span>
-        <span class="spec-bank">🏦 통장 <b id="specBank">0</b></span>
+        <span class="spec-bank">🏦 통장 <b id="specBank">0</b>원</span>
       </div>
       <div class="spec-cash" id="specCash">
-        <input class="spec-input" id="specAmount" type="text" inputmode="numeric" maxlength="9"
-               placeholder="꺼낼 금액" aria-label="통장에서 꺼낼 금액" autocomplete="off">
-        <div class="spec-pct" role="group" aria-label="금액 비율">
+        <input class="spec-input" id="specAmount" type="text" inputmode="numeric" maxlength="12"
+               placeholder="환전할 원 (만원 단위)" aria-label="통장에서 환전할 금액" autocomplete="off">
+        <div class="spec-pct" id="specPct" role="group" aria-label="금액 비율">
           <button type="button" data-spec-pct="25">25%</button>
           <button type="button" data-spec-pct="50">50%</button>
           <button type="button" data-spec-pct="100">전액</button>
         </div>
-        <button class="spec-out" id="specWithdraw" type="button">💵 통장에서 꺼내기</button>
+        <button class="spec-out" id="specWithdraw" type="button">💱 통장에서 환전해 다시 참여</button>
       </div>
       <div class="spec-alt" id="specAlt" hidden>
         <button type="button" id="specQuick">⚡ 빠른 8인 대전</button>
@@ -306,34 +307,23 @@
           <span class="cc-tag" id="chipsTag">연습</span>
         </div>
         <div class="cc-split">
-          <div class="cc-half wallet">
-            <span class="cc-half-lbl">지갑 <i>게임에 쓰는 칩</i></span>
-            <div class="cc-amount"><b id="chipsValue">2,000</b><span>칩</span></div>
-          </div>
           <div class="cc-half bank">
-            <span class="cc-half-lbl">통장 <i>안전 보관</i></span>
-            <div class="cc-amount"><b id="bankValue">0</b><span>칩</span></div>
+            <span class="cc-half-lbl">통장 <i>원화 · 안전 보관</i></span>
+            <div class="cc-amount"><b id="bankValue">0</b><span>원</span></div>
+          </div>
+          <div class="cc-half wallet">
+            <span class="cc-half-lbl">지갑 <i>베팅할 4종류 칩</i></span>
+            <div class="cc-amount"><b id="chipsValue">0</b><span>원</span></div>
           </div>
         </div>
-        <div class="cc-bank">
-          <div class="cc-bank-row">
-            <input class="cc-bank-input" id="bankAmount" type="text" inputmode="numeric" maxlength="9"
-                   placeholder="금액" aria-label="통장 입출금 금액" autocomplete="off">
-            <div class="cc-bank-quick" role="group" aria-label="금액 비율">
-              <button type="button" data-bank-pct="25">25%</button>
-              <button type="button" data-bank-pct="50">50%</button>
-              <button type="button" data-bank-pct="100">전액</button>
-            </div>
-          </div>
-          <div class="cc-bank-btns">
-            <button class="cc-bank-btn in" id="bankDeposit" type="button">🏦 통장에 넣기</button>
-            <button class="cc-bank-btn out" id="bankWithdraw" type="button">💵 통장에서 빼기</button>
-          </div>
-          <p class="cc-bank-note" id="bankNote">통장에 넣은 칩은 게임에 걸리지 않아요</p>
+        <div class="cc-exchange">
+          <div class="wallet-chips" id="walletChips" aria-label="보유 칩 (만원칩 · 10만원칩 · 50만원칩 · 100만원칩)"></div>
+          <button class="cc-exchange-btn" id="btnExchange" type="button">💱 환전소</button>
+          <p class="cc-bank-note" id="bankNote">통장의 원을 4종류 칩으로 바꿔 베팅하세요</p>
         </div>
         <div class="cc-today">
           <span class="cc-rate" id="ccRate">오늘 —</span>
-          <span class="cc-base" id="ccBase">기준 —칩</span>
+          <span class="cc-base" id="ccBase">기준 —원</span>
           <span class="cc-spent" id="ccSpent" hidden></span>
         </div>
         <div class="cc-shop">
@@ -456,6 +446,7 @@
     <!-- 하단 유틸 바 -->
     <div class="home-bottom">
       <nav class="util-bar" id="utilBar" aria-label="편의 기능">
+        <button class="pill exchange-pill" id="homeExchange" type="button">💱 환전소</button>
         <button class="pill coupon-pill" id="homeCoupons" type="button">🎟 쿠폰함<i class="cp-dot" id="couponDot" hidden></i></button>
         <a class="pill seotda-pill" id="homeSeotda" href="https://kaybo0526.github.io/pickle--/seotda/" title="섯다 놀러가기">
           <svg class="sd-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -475,7 +466,7 @@
         <button class="pill util-key" type="button" id="homeAchBar">🏅 업적 <b>0/40</b></button>
         <button class="pill util-key event-pill" type="button" id="homeEvent">🎉 이벤트<i class="ev-dot" id="evDot" hidden></i></button>
         <button class="pill" type="button" id="homeHistoryList">📜 최근 10핸드</button>
-        <button class="pill ver-pill" type="button" id="verChip" title="📋 패치 노트">📋 <b id="verChipText">v7.5.0</b></button>
+        <button class="pill ver-pill" type="button" id="verChip" title="📋 패치 노트">📋 <b id="verChipText">v8.0.0</b></button>
       </nav>
 
       <div class="invite" id="inviteBar">
@@ -520,11 +511,11 @@
       <div class="stack-info" id="stackInfo">지갑에 있는 칩 전부를 들고 테이블에 앉아요 · AI도 같은 금액으로 시작</div>
     </div>
     <div class="field">
-      <div class="field-label">블라인드 <span class="hint">SB / BB</span></div>
+      <div class="field-label">블라인드 <span class="hint">SB / BB · 만원 단위</span></div>
       <div class="seg" id="blindSeg" role="group" aria-label="블라인드">
-        <button type="button" data-v="10">10 / 20</button>
-        <button type="button" data-v="25">25 / 50</button>
-        <button type="button" data-v="50">50 / 100</button>
+        <button type="button" data-v="10000">1만 / 2만</button>
+        <button type="button" data-v="20000">2만 / 4만</button>
+        <button type="button" data-v="50000">5만 / 10만</button>
       </div>
     </div>
     <div class="field">
@@ -549,7 +540,7 @@
         <button type="button" data-v="fast">빠르게</button>
       </div>
     </div>
-    <p class="sheet-note">가상 칩으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 파산하면 칩이 자동으로 채워지지 않아요 — 통장에서 꺼내거나 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어오세요.<span class="build-chip" id="buildChip"></span></p>
+    <p class="sheet-note">가상 칩(만원·10만·50만·100만원칩)으로만 즐기는 게임이에요. 실제 돈은 오가지 않습니다. 파산하면 칩이 자동으로 채워지지 않아요 — 💱 환전소에서 통장의 원을 칩으로 바꾸거나 쿠폰·⚡ 빠른 8인 대전으로 모아 보세요.<span class="build-chip" id="buildChip"></span></p>
     <div class="sheet-actions">
       <button class="btn ghost" type="button" id="btnOpenGuide">튜토리얼 보기</button>
       <button class="btn primary" type="button" id="btnStart">게임 시작</button>
@@ -645,7 +636,7 @@
       <h2>🎟 쿠폰함</h2>
       <button class="icon-x" type="button" data-close="couponModal" aria-label="닫기">✕</button>
     </div>
-    <p class="sheet-note">친구에게 받은 쿠폰 코드를 입력하면 칩·상점 해금·사진 이모티콘으로 바꿀 수 있어요. 한 쿠폰은 한 번만 사용할 수 있습니다.</p>
+    <p class="sheet-note">친구에게 받은 쿠폰 코드를 입력하면 <b>통장(원)</b>·상점 해금·사진 이모티콘으로 바꿀 수 있어요. 5천칩 쿠폰은 <b>10,000원</b>이 통장으로 들어옵니다. 한 쿠폰은 한 번만 사용할 수 있습니다.</p>
     <form id="couponForm" autocomplete="off">
       <div class="coupon-row">
         <input class="coupon-input" id="couponCode" type="text" placeholder="쿠폰 코드 입력" maxlength="20"
@@ -653,20 +644,32 @@
         <button class="btn primary coupon-submit" id="btnCouponUse" type="submit">등록</button>
       </div>
       <p class="coupon-msg" id="couponMsg"></p>
-      <div class="coupon-balance"><span>내 보유 칩</span><b id="couponBalance">2,000</b></div>
+      <div class="coupon-balance"><span>통장 잔액 (원)</span><b id="couponBalance">0</b></div>
       <div class="coupon-used-title">사용한 쿠폰</div>
       <div class="coupon-used" id="couponUsed"></div>
     </form>
   </div>
 </div>
 
+<!-- ===== 💱 환전소 (통장 원 ↔ 4종류 칩) ===== -->
+<div class="modal" id="exchangeModal" hidden>
+  <div class="sheet exchange">
+    <div class="sheet-head">
+      <h2>💱 환전소 <span class="head-sub">통장(원) ↔ 4종류 칩</span></h2>
+      <button class="icon-x" type="button" data-close="exchangeModal" aria-label="닫기">✕</button>
+    </div>
+    <div class="ex-summary" id="exSummary"></div>
+    <div class="ex-body" id="exBody"></div>
+  </div>
+</div>
+
 <!-- ===== 칩 부족 안내 (무료 리필 없음) ===== -->
 <div class="modal" id="refillModal" hidden>
   <div class="sheet result">
-    <h2>지갑 칩이 부족해요!</h2>
-    <p class="result-text" id="needChipsText">파산하면 칩이 자동으로 채워지지 않아요.<br>통장에서 꺼내거나 쿠폰·⚡ 빠른 8인 대전으로 칩을 벌어오세요.</p>
+    <h2>지갑에 플레이할 칩이 없어요!</h2>
+    <p class="result-text" id="needChipsText">게임에 앉으려면 💱 환전소에서 통장의 원을 4종류 칩(만원·10만·50만·100만원칩)으로 바꿔야 해요.<br>쿠폰·⚡ 빠른 8인 대전으로 돈을 모을 수도 있어요.</p>
     <div class="sheet-actions">
-      <button class="btn primary wide" type="button" id="btnGoBank">🏦 통장에서 꺼내기</button>
+      <button class="btn primary wide" type="button" id="btnGoBank">💱 환전소 가기</button>
       <button class="btn ghost wide" type="button" id="btnGoQuick">⚡ 빠른 8인 대전</button>
       <button class="btn ghost wide" type="button" id="btnGoCoupon">🎟 쿠폰 입력</button>
       <button class="btn ghost wide" type="button" id="btnGoHome">홈으로</button>
@@ -700,13 +703,13 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
-<script src="./engine.js?v=20261217d"></script>
-<script src="./app.js?v=20261217d"></script>
-<script src="./qr.js?v=20261217d"></script>
-<script src="./online.js?v=20261217d"></script>
-<script src="./meta-catalog.js?v=20261217d"></script>
-<script src="./meta-core.js?v=20261217d"></script>
-<script src="./meta-ui.js?v=20261217d"></script>
-<script src="./update.js?v=20261217d"></script>
+<script src="./engine.js?v=20261217e"></script>
+<script src="./app.js?v=20261217e"></script>
+<script src="./qr.js?v=20261217e"></script>
+<script src="./online.js?v=20261217e"></script>
+<script src="./meta-catalog.js?v=20261217e"></script>
+<script src="./meta-core.js?v=20261217e"></script>
+<script src="./meta-ui.js?v=20261217e"></script>
+<script src="./update.js?v=20261217e"></script>
 </body>
 </html>

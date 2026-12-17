@@ -72,7 +72,7 @@ b{font-weight:800}
 body.on-home .leave-pill{display:none}
 @media (min-width:760px){ .leave-pill{font-size:12.5px; padding:8px 14px 8px 11px} }
 @media (max-width:430px){ .brand-name{font-size:13.5px} }
-.my-chips{display:flex; align-items:center; gap:5px; font-size:11px; Color:var(--muted); background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.06); padding:4px 9px; border-radius:999px}
+.my-chips{display:flex; align-items:center; gap:4px; font-size:11px; color:var(--muted); background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.06); padding:4px 8px; border-radius:999px}
 .my-chips b{color:var(--gold); font-size:12px}
 .tools{display:flex; gap:5px; width:100%; order:3}
 @media (min-width:760px){
@@ -1972,3 +1972,132 @@ body.spectating .helper{display:none}
 .chat-msg .cm-body.cm-emote{padding:3px; line-height:0; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); border-radius:14px}
 .chat-msg.me .cm-body.cm-emote{background:rgba(239,203,131,.16); border-color:rgba(239,203,131,.36); border-radius:14px 14px 4px 14px}
 .chat-msg .cm-body.cm-emote .cm-pic{display:block; width:64px; height:64px; border-radius:11px; object-fit:cover; background:#0d1a13}
+
+/* ============================================================
+   v8 — 원화 통장 · 4종 카지노 칩 · 환전소 (2026-12-17)
+   ============================================================ */
+/* 인라인 SVG 카지노 칩: 크기는 컨테이너가 정한다 */
+.pchip{display:block; width:100%; height:100%; filter:drop-shadow(0 2px 3px rgba(0,0,0,.45)); flex:0 0 auto}
+.my-chips i{font-style:normal; font-size:10px; color:var(--muted); font-weight:700}
+.pot-pill i{font-style:normal; font-size:9.5px; color:var(--muted); font-weight:700; margin-left:1px}
+
+/* 홈 자산 카드 — 보유 4종 칩 줄 */
+.cc-exchange{margin-top:9px; display:flex; flex-direction:column; gap:7px}
+.wallet-chips{display:grid; grid-template-columns:repeat(4,1fr); gap:5px}
+.wchip{
+  display:flex; align-items:center; justify-content:center; gap:4px; min-width:0;
+  padding:5px 3px 4px; border-radius:11px;
+  background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.08);
+}
+.wchip .pchip{width:30px; height:30px}
+.wchip b{font-size:10.5px; font-weight:900; color:#f4e7c6; font-variant-numeric:tabular-nums; letter-spacing:-.3px}
+.wchip.zero{opacity:.62}
+.wchip.zero .pchip{filter:saturate(.8) drop-shadow(0 1px 2px rgba(0,0,0,.4))}
+.cc-exchange-btn{
+  height:38px; border-radius:11px; font-size:12.5px; font-weight:900; letter-spacing:-.2px;
+  color:#241a05; background:linear-gradient(180deg,#f4d592,#d5a950);
+  border:1px solid rgba(255,240,205,.62); box-shadow:0 3px 10px rgba(213,169,80,.22);
+  transition:filter .15s, transform .1s;
+}
+.cc-exchange-btn:active{transform:scale(.975)}
+.cc-exchange-btn:hover{filter:brightness(1.06)}
+.exchange-pill{color:#ffe4a6; border-color:rgba(239,203,131,.42); background:rgba(239,203,131,.12)}
+
+/* 베팅 칩 버튼 (만원·10만·50만·100만원칩) */
+.chip-btns{display:grid; grid-template-columns:repeat(4,1fr); gap:5px}
+.cbtn{
+  display:flex; align-items:center; justify-content:center; gap:4px; min-width:0;
+  height:38px; padding:0 3px; border-radius:11px;
+  background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.12);
+  transition:transform .1s, background .15s, border-color .15s;
+}
+.cbtn .cbtn-img{width:26px; height:26px}
+.cbtn .cbtn-tx{font-size:10.5px; font-weight:900; color:#f4e7c6; letter-spacing:-.3px; white-space:nowrap}
+.cbtn:active{transform:scale(.95); background:rgba(239,203,131,.2)}
+.cbtn.on{border-color:rgba(239,203,131,.5); background:rgba(239,203,131,.12)}
+.cbtn:disabled{opacity:.34; filter:grayscale(.45)}
+.cbtn.tone-red .cbtn-tx{color:#ffc9c1}
+.cbtn.tone-black .cbtn-tx{color:#f3dfa6}
+.cbtn.tone-purple .cbtn-tx{color:#dcc6ff}
+.cbtn.tone-gold .cbtn-tx{color:#ffd98f}
+@media (max-width:400px){
+  .cbtn{height:34px; gap:3px}
+  .cbtn .cbtn-img{width:22px; height:22px}
+  .cbtn .cbtn-tx{font-size:9.5px}
+  .wchip .pchip{width:26px; height:26px}
+  .wchip b{font-size:9.5px}
+}
+
+/* 💱 환전소 모달 */
+#exchangeModal .sheet.exchange{width:min(560px,100%); max-height:min(88vh,820px); overflow-y:auto; -webkit-overflow-scrolling:touch}
+.ex-summary{
+  display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:10px;
+  padding:10px; border-radius:14px;
+  background:linear-gradient(180deg,rgba(239,203,131,.09),rgba(255,255,255,.03));
+  border:1px solid rgba(239,203,131,.22);
+}
+.ex-sum-item{display:flex; flex-direction:column; gap:2px; min-width:0}
+.ex-sum-item span{font-size:9.5px; font-weight:800; color:#9fb2a6}
+.ex-sum-item b{font-size:13px; font-weight:900; color:#f6ead0; font-variant-numeric:tabular-nums; letter-spacing:-.4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.ex-sum-item.bank b{color:#bcd2ff}
+.ex-sum-item.total b{color:var(--gold)}
+.ex-wallet-chips{grid-column:1 / -1; display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-top:4px}
+.ex-have{display:flex; align-items:center; justify-content:center; gap:4px; padding:4px 3px; border-radius:10px; background:rgba(0,0,0,.25); border:1px solid rgba(255,255,255,.07)}
+.ex-have .pchip{width:28px; height:28px}
+.ex-have b{font-size:10.5px; font-weight:900; color:#f4e7c6; font-variant-numeric:tabular-nums}
+.ex-have.zero{opacity:.58}
+.ex-sec{margin:0 0 12px; padding:10px; border-radius:14px; background:rgba(255,255,255,.03); border:1px solid rgba(255,255,255,.07)}
+.ex-sec h3{margin:0 0 8px; font-size:12px; font-weight:900; color:#f0dfb8; display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+.ex-sec h3 span{font-size:9.5px; font-weight:700; color:#8ea396}
+.ex-row{
+  display:flex; align-items:center; gap:8px; padding:7px 8px; border-radius:11px;
+  background:rgba(0,0,0,.22); border:1px solid rgba(255,255,255,.07); margin-bottom:6px;
+}
+.ex-row:last-child{margin-bottom:0}
+.ex-row.empty{opacity:.58}
+.ex-chip{flex:0 0 auto; width:38px; height:38px}
+.ex-info{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px}
+.ex-info b{font-size:11.5px; font-weight:900; color:#f3f7f4; letter-spacing:-.2px}
+.ex-info i{font-style:normal; font-size:10px; color:#c7d8cc; font-variant-numeric:tabular-nums}
+.ex-info small{font-size:8.5px; color:#81968a}
+.ex-ctl{flex:0 0 auto; display:flex; align-items:center; gap:3px}
+.ex-dec,.ex-inc{
+  width:28px; height:30px; border-radius:8px; font-size:15px; font-weight:900; line-height:1;
+  background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.13); color:#f0e2c0;
+}
+.ex-in{
+  width:40px; height:30px; border-radius:8px; text-align:center; font-size:12px; font-weight:800;
+  background:rgba(0,0,0,.4); border:1px solid rgba(255,255,255,.14); color:#f3f7f4;
+  -moz-appearance:textfield;
+}
+.ex-in::-webkit-outer-spin-button,.ex-in::-webkit-inner-spin-button{-webkit-appearance:none; margin:0}
+.ex-in:focus{outline:none; border-color:rgba(239,203,131,.6)}
+.ex-go{
+  height:30px; padding:0 9px; border-radius:8px; font-size:10.5px; font-weight:900; white-space:nowrap;
+  border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.07); color:#f0e2c0;
+}
+.ex-go.buy{background:linear-gradient(180deg,#f4d592,#d5a950); color:#241a05; border-color:rgba(255,240,205,.55)}
+.ex-go.sell{background:linear-gradient(180deg,#2f7fbe,#1f5d8f); color:#f2f9ff; border-color:rgba(150,205,255,.45)}
+.ex-go.all{background:rgba(255,255,255,.07)}
+.ex-go:disabled{opacity:.36; filter:grayscale(.45)}
+.ex-go:active{transform:scale(.96)}
+.ex-sell-all{
+  width:100%; height:36px; margin-top:4px; border-radius:10px; font-size:11.5px; font-weight:900;
+  color:#f0fff7; background:linear-gradient(180deg,#3f9a6d,#256b4a); border:1px solid rgba(160,240,200,.42);
+}
+.ex-sell-all:disabled{opacity:.36; filter:grayscale(.5)}
+.ex-note{margin:0; font-size:9.5px; line-height:1.5; color:#86998d}
+@media (max-width:420px){
+  .ex-summary{grid-template-columns:1fr 1fr;}
+  .ex-sum-item.total{grid-column:1 / -1; flex-direction:row; align-items:baseline; justify-content:space-between;}
+  .ex-row{gap:6px; padding:6px 6px}
+  .ex-chip{width:32px; height:32px}
+  .ex-info b{font-size:10.5px}
+  .ex-info i{font-size:9px}
+  .ex-dec,.ex-inc{width:26px; height:28px}
+  .ex-in{width:34px; height:28px; font-size:11px}
+  .ex-go{height:28px; padding:0 7px; font-size:9.5px}
+  .ex-have .pchip{width:24px; height:24px}
+  .ex-have b{font-size:9.5px}
+}
+@media (min-width:760px){ .my-chips > span{display:none} .my-chips{gap:3px} }

@@ -157,6 +157,12 @@
     setTimeout(function () { onUser(saved || { uid: 'mock-' + Math.random().toString(36).slice(2, 8), email: 'practice@allowance.app', mock: true }); }, 30);
   }
 
+  /* v8 — 원화 통장 + 4종 칩: 방 블라인드는 만원(10,000원) 단위 */
+  var START_CHIP_VALUE = 300000;
+  var MIN_UNIT = 10000;
+  function normSb(v) { v = Number(v) || 0; return (v >= MIN_UNIT && v % MIN_UNIT === 0) ? v : 10000; }
+  function won(n) { return Number(n || 0).toLocaleString('ko-KR') + '원'; }
+
   function nickFromEmail(email) {
     var e = String(email || '').toLowerCase();
     return e.indexOf('@') > 0 ? e.split('@')[0] : e;
@@ -189,8 +195,9 @@
     O.chipsReady = false;
     O.profile = {
       nickname: nickname,
-      chips: bk0 ? bk0.chips : 2000,
-      bankChips: bb0 ? bb0.bankChips : 0,
+      chips: bk0 ? bk0.chips : START_CHIP_VALUE,
+      bank: bb0 ? bb0.bank : 0,
+      wonV: 2,
       handsPlayed: 0, handsWon: 0, refills: 0
     };
     if (MOCK || O.db) startLobbyWatch();
@@ -205,19 +212,32 @@
     var profPath = 'holdem_users/' + u.uid;
     O.backend.get(profPath).then(function (saved) {
       if (saved) {
+        var legacy = !(saved.wonV === 2) && typeof saved.bank !== 'number';
+        if (legacy) {
+          // v8 이전(칩 단위) 계정: 1칩 = 2원으로 통장(원)에 넣는다 (실서버 마이그레이션과 같은 규칙)
+          var oldChips = Math.max(0, Math.floor(Number(saved.chips) || 0));
+          var oldBank = Math.max(0, Math.floor(Number(saved.bankChips) || 0));
+          saved.bank = (oldChips + oldBank) * 2;
+          saved.chips = 0;
+          saved.wonV = 2;
+        }
         O.profile = Object.assign(O.profile, saved);
         if (!O.profile.nickname) O.profile.nickname = nickname;
-        if (typeof O.profile.bankChips !== 'number') O.profile.bankChips = 0;
+        if (typeof O.profile.bank !== 'number' || !isFinite(O.profile.bank)) O.profile.bank = 0;
+        if (typeof O.profile.chips !== 'number' || !isFinite(O.profile.chips)) O.profile.chips = 0;
+        O.profile.chips = O.profile.chips - (O.profile.chips % MIN_UNIT);
+        O.profile.bank = Math.max(0, Math.floor(O.profile.bank));
+        O.profile.wonV = 2;
         // 서버보다 로컬 백업이 더 최근이면(=저장이 늦었거나 실패) 백업 값을 살리고 다시 저장
         var bk = readChipsBackup();
-        if (bk && bk.chips !== Math.floor(O.profile.chips || 0) && bk.at > (Number(saved.updatedAt) || 0)) {
+        if (!legacy && bk && bk.chips !== Math.floor(O.profile.chips || 0) && bk.at > (Number(saved.updatedAt) || 0)) {
           O.profile.chips = bk.chips;
           queueChips(bk.chips);
         }
         var bb = readBankBackup();
-        if (bb && bb.bankChips !== Math.floor(O.profile.bankChips || 0) && bb.at > (Number(saved.bankUpdatedAt) || Number(saved.updatedAt) || 0)) {
-          O.profile.bankChips = bb.bankChips;
-          queueBank(bb.bankChips);
+        if (!legacy && bb && bb.bank !== Math.floor(O.profile.bank || 0) && bb.at > (Number(saved.bankUpdatedAt) || Number(saved.updatedAt) || 0)) {
+          O.profile.bank = bb.bank;
+          queueBank(bb.bank);
         }
       } else {
         return Promise.resolve(O.backend.merge(profPath, O.profile)).catch(function (err) { handleErr(err, '계정 정보 저장'); });
@@ -235,17 +255,25 @@
       O.profileUnsub = O.backend.watch(profPath, function (data) {
         if (!data) return;
         var next = Object.assign({}, data);
+        // v8 이전(칩 단위) 스냅샷이 먼저 오면 원화로 바꿔 읽는다
+        if (!(next.wonV === 2) && typeof next.bank !== 'number') {
+          var oc = Math.max(0, Math.floor(Number(next.chips) || 0));
+          var ob = Math.max(0, Math.floor(Number(next.bankChips) || 0));
+          next.bank = (oc + ob) * 2; next.chips = 0; next.wonV = 2;
+        }
         // 아직 서버에 닿지 않은 내 칩·통장 잔고가 있으면 스냅샷의 예전 값으로 되돌리지 않는다
         if (O.chipsDirty || O.pendingChips != null) delete next.chips;
-        if (O.bankDirty || O.pendingBank != null) delete next.bankChips;
+        if (O.bankDirty || O.pendingBank != null) delete next.bank;
         // 내가 더 최신 값을 이미 써 놓았으면, 늦게 도착한 옛 스냅샷의 칩으로 되돌리지 않는다
         if (next.chips != null && O.chipsSavedAt && Number(data.updatedAt || 0) < O.chipsSavedAt) delete next.chips;
         var prev = O.profile || {};
         O.profile = Object.assign({
           nickname: nickname,
-          chips: (typeof prev.chips === 'number') ? prev.chips : 2000,
-          bankChips: (typeof prev.bankChips === 'number') ? prev.bankChips : 0
+          chips: (typeof prev.chips === 'number') ? prev.chips : START_CHIP_VALUE,
+          bank: (typeof prev.bank === 'number') ? prev.bank : 0,
+          wonV: 2
         }, next);
+        O.profile.wonV = 2;
         paintAccount();
       }, function () { /* 권한 없음 → 로컬 값 유지 */ });
     } catch (e) { /* ignore */ }
@@ -1034,10 +1062,10 @@
     var nameEl = $('roomName');
     var name = (nameEl && nameEl.value.trim()) || (nick() + '의 방');
     var maxPlayers = O.newRoomCount || 8;
-    var sb = O.newRoomSb || 10;
-    // 방도 고정 바이인이 아니라 내 지갑 칩 전체로 입장한다 (통장에 넣은 칩은 안 걸린다)
+    var sb = normSb(O.newRoomSb || 10000);
+    // 방도 고정 바이인이 아니라 내 지갑 칩 전체로 입장한다 (통장은 안 걸린다)
     var myChips = Math.max(0, Math.floor((O.profile && O.profile.chips) || 0));
-    if (myChips <= 0) { O.error = '지갑 칩이 없어요. 통장에서 꺼내거나 쿠폰·⚡ 빠른 8인 대전으로 칩을 마련한 뒤 다시 시도해 주세요.'; paintOnline(); return; }
+    if (myChips < MIN_UNIT) { O.error = '지갑에 플레이할 칩이 없어요. 💱 환전소에서 통장의 원을 칩으로 바꾼 뒤 다시 시도해 주세요.'; paintOnline(); return; }
     var stack = myChips;
     var wantNearby = O.newRoomNearby !== false;
     O.busy = true; O.error = ''; paintOnline();
@@ -1110,7 +1138,7 @@
     var code = String(codeArg || (el && el.value) || '').trim().toUpperCase();
     if (code.length !== 6) { O.error = '방 코드는 6자리예요.'; paintOnline(); return; }
     var myChips = Math.max(0, Math.floor((O.profile && O.profile.chips) || 0));
-    if (myChips <= 0) { O.error = '지갑 칩이 없어요. 통장에서 꺼내거나 쿠폰·⚡ 빠른 8인 대전으로 칩을 마련한 뒤 다시 시도해 주세요.'; paintOnline(); return; }
+    if (myChips < MIN_UNIT) { O.error = '지갑에 플레이할 칩이 없어요. 💱 환전소에서 통장의 원을 칩으로 바꾼 뒤 다시 시도해 주세요.'; paintOnline(); return; }
     O.busy = true; O.error = ''; paintOnline();
     O.roomId = code;
     (async function () {
@@ -1336,7 +1364,8 @@
       if (playing && src && typeof src.totalBet === 'number') chips += Number(src.totalBet || 0);
       return { name: s.name || '플레이어', isBot: !!s.isBot, uid: s.uid || null, chips: Math.max(0, chips), decor: s.decor || null };
     });
-    var st = H.createTableFromSeats(defs, { sb: room.sb || 10, bb: room.bb || (room.sb || 10) * 2 });
+    var rsb = normSb(room.sb);
+    var st = H.createTableFromSeats(defs, { sb: rsb, bb: (Number(room.bb) >= MIN_UNIT * 2 ? Number(room.bb) : rsb * 2) });
     st.button = defs.length - 1;
     attachDecor(st, defs);
     var myAt = -1;
@@ -1383,7 +1412,8 @@
     var defs = seats.map(function (s) {
       return { name: s.name, isBot: !!s.isBot, uid: s.uid || null, chips: s.chips || O.room.stack, decor: s.decor || null };
     });
-    O.engine = H.createTableFromSeats(defs, { sb: O.room.sb, bb: O.room.bb });
+    var osb = normSb(O.room.sb);
+    O.engine = H.createTableFromSeats(defs, { sb: osb, bb: (Number(O.room.bb) >= MIN_UNIT * 2 ? Number(O.room.bb) : osb * 2) });
     O.engine.button = defs.length - 1;
     attachDecor(O.engine, defs);
     var atMe = O.engine.seats.map(function (s) { return s.uid; }).indexOf(O.uid);
@@ -1578,9 +1608,9 @@
     if (rejoined.length) {
       App.setMySeat(O.mySeat);
       if (rejoined.indexOf(nick()) >= 0 || (myRoomSeatObj() && rejoined.indexOf(myRoomSeatObj().name) >= 0)) {
-        toast('통장에서 꺼낸 칩으로 이번 핸드부터 다시 참여해요');
+        toast('통장에서 환전한 칩으로 이번 핸드부터 다시 참여해요');
       } else {
-        toast(rejoined.join('·') + '님이 통장에서 칩을 꺼내 다시 참여해요');
+        toast(rejoined.join('·') + '님이 통장에서 환전해 다시 참여해요');
       }
     }
     // 방장이 직접 파산했을 때 — 통장에서 꺼낸 칩을 엔진 좌석에 앉힌다
@@ -2467,17 +2497,18 @@
       body.innerHTML =
         '<div class="hero"><div class="av">' + esc(firstChar(p && p.nickname)) + '</div>' +
         '<div class="meta"><b>@' + esc(p ? p.nickname : nick()) + '</b><span>' + (MOCK ? '연습 모드' : 'allowance.app 계정') + '</span></div></div>' +
-        '<div class="stat-row"><div class="stat"><b>' + money(p ? p.chips : 0) + '</b><span>보유 칩</span></div>' +
+        '<div class="stat-row"><div class="stat"><b>' + money(p ? p.chips : 0) + '</b><span>지갑 칩(원)</span></div>' +
+        '<div class="stat"><b>' + money(p ? (p.bank || 0) : 0) + '</b><span>통장(원)</span></div>' +
         '<div class="stat"><b>' + (p && p.handsPlayed || 0) + '</b><span>플레이</span></div>' +
         '<div class="stat"><b>' + (p && p.handsWon || 0) + '</b><span>우승</span></div></div>' +
-        ((p && p.chips <= 0) ? '<div class="warn">보유 칩이 0이에요. 쿠폰을 쓰거나 ⚡ 빠른 8인 대전에서 칩을 벌어온 뒤 다시 시작해 주세요.</div>' : '') +
+        ((p && p.chips < 10000 && (p.bank || 0) < 10000) ? '<div class="warn">지갑에 플레이할 칩이 없어요. 홈의 💱 환전소에서 통장의 원을 칩으로 바꾸거나, 쿠폰·⚡ 빠른 8인 대전으로 모아 보세요.</div>' : '') +
         '<div class="field-mini">닉네임 <span style="color:#8ea396">방·테이블에서 이 이름으로 보여요</span></div>' +
         '<div class="row"><input class="input" id="nickInput" maxlength="12" value="' + esc(p ? p.nickname : nick()) + '">' +
         '<button class="btn ghost" data-act="save-nick">저장</button></div>' +
         '<button class="btn primary block" data-act="enter-online">온라인 방 열기</button>' +
         rulesBlock +
         '<button class="btn ghost block" data-act="signout">로그아웃</button>' +
-        '<div class="note">닉네임은 2~12자로 바꿀 수 있고, 이미 들어간 방에는 다음 입장부터 적용돼요. 칩은 온라인 방에서 쓰이고, 실제 돈은 오가지 않아요.</div>';
+        '<div class="note">닉네임은 2~12자로 바꿀 수 있고, 이미 들어간 방에는 다음 입장부터 적용돼요. 지갑의 칩(만원·10만·50만·100만원칩)은 온라인 방에서 베팅에 쓰이고, 실제 돈은 오가지 않아요.</div>';
       return;
     }
     var head = O.sdk === 'failed'
@@ -2527,7 +2558,7 @@
     var data = Object.assign({ nickname: nick() }, O.profile, { updatedAt: Date.now() });
     // 프로필(서버의 내 칩)을 읽기 전에는 칩·통장 값을 덮어쓰지 않는다 (2,000 초기화 방지)
     //  닉네임·전적 같은 다른 항목만 저장하고, 칩은 읽은 뒤 flushChips 로 보낸다.
-    if (!O.chipsReady) { delete data.chips; delete data.bankChips; }
+    if (!O.chipsReady) { delete data.chips; delete data.bank; }
     // Firestore / 모의 서버 공통 경로 (연습 모드에서도 전적이 저장된다)
     if (O.backend && O.backend.merge) {
       return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, data))
@@ -2564,7 +2595,7 @@
     if (!O.uid || !O.backend || !O.user) { O.chipsDirty = false; return Promise.resolve(); }
     var at = Date.now();
     // 백엔드 공통(merge) — Firestore 는 doc.set(merge), 모의 서버는 POST /merge
-    return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, { nickname: nick(), chips: n, updatedAt: at }))
+    return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, { nickname: nick(), chips: n, wonV: 2, updatedAt: at }))
       .then(function () { O.chipsDirty = false; O.chipsSavedAt = at; O.chipsReady = true; })
       .catch(function (err) {
         // 쓰지 못했으면 값을 되살려 잠시 뒤 다시 보낸다 (스냅샷이 예전 값으로 덮어쓰지도 않게)
@@ -2595,7 +2626,7 @@
     var n = O.pendingBank;
     O.pendingBank = null;
     if (!O.uid || !O.backend || !O.user) { O.bankDirty = false; return Promise.resolve(); }
-    return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, { bankChips: n, bankUpdatedAt: Date.now() }))
+    return Promise.resolve(O.backend.merge('holdem_users/' + O.uid, { bank: n, wonV: 2, bankUpdatedAt: Date.now() }))
       .then(function () { O.bankDirty = false; })
       .catch(function (err) {
         if (O.pendingBank == null) O.pendingBank = n;
@@ -2619,8 +2650,8 @@
   function readBankBackup() {
     try {
       var v = JSON.parse(localStorage.getItem('holdem_bank_backup') || 'null');
-      if (!v || !isFinite(Number(v.bankChips))) return null;
-      return { bankChips: Math.max(0, Math.floor(Number(v.bankChips))), at: Number(v.at) || 0 };
+      if (!v || !isFinite(Number(v.bank))) return null;
+      return { bank: Math.max(0, Math.floor(Number(v.bank))), at: Number(v.at) || 0 };
     } catch (e) { return null; }
   }
 
@@ -2717,16 +2748,17 @@
   function lobbyHtml() {
     var p = O.profile || {};
     var count = O.newRoomCount || 8;
-    var sb = O.newRoomSb || 10;
+    var sb = normSb(O.newRoomSb || 10000);
     var counts = [2, 3, 4, 5, 6, 7, 8].map(function (n) {
       return '<button type="button" data-act="count" data-v="' + n + '" class="' + (n === count ? 'sel' : '') + '">' + n + '</button>';
     }).join('');
-    var blinds = [10, 25, 50].map(function (v) {
-      return '<button type="button" data-act="blind" data-v="' + v + '" class="' + (v === sb ? 'sel' : '') + '">' + v + ' / ' + (v * 2) + '</button>';
+    var blinds = [10000, 20000, 50000].map(function (v) {
+      var lb = function (x) { return x >= 10000 ? (x / 10000) + '만' : String(x); };
+      return '<button type="button" data-act="blind" data-v="' + v + '" class="' + (v === sb ? 'sel' : '') + '">' + lb(v) + ' / ' + lb(v * 2) + '</button>';
     }).join('');
     var nearOn = O.newRoomNearby !== false;
     return '<div class="hero"><div class="av">' + esc(firstChar(p.nickname)) + '</div>' +
-      '<div class="meta"><b>@' + esc(p.nickname || nick()) + '</b><span>보유 칩 ' + money(p.chips || 0) + (O.rulesNeeded ? ' · 저장 안 됨' : ' · 동기화됨') +
+      '<div class="meta"><b>@' + esc(p.nickname || nick()) + '</b><span>지갑 칩 ' + won(p.chips || 0) + ' · 통장 ' + won(p.bank || 0) + (O.rulesNeeded ? ' · 저장 안 됨' : ' · 동기화됨') +
       (O.net === 'retry' ? ' · 연결 재시도 중…' : '') + '</span></div></div>' +
       (O.error ? '<div class="warn">' + esc(O.error) + '</div>' : '') +
       '<div class="seg-card"><h3>방 만들기 <span>최대 8명 · 방장이 진행</span></h3>' +
@@ -2826,7 +2858,7 @@
 
   function addBot() {
     if (!O.isHost || !O.room) return;
-    var stack = O.room.stack || 2000;
+    var stack = O.room.stack || START_CHIP_VALUE;
     var maxPlayers = O.room.maxPlayers || 8;
     var usedNames = (O.room.seats || []).map(function (s) { return s.name; });
     var pool = H.AI_NAMES.filter(function (n) { return usedNames.indexOf(n) < 0; });

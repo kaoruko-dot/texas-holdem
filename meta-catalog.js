@@ -15,13 +15,13 @@
   CAT.RARITY_ORDER = ['common', 'advanced', 'rare', 'legend'];
 
   /* ---------------- 아바타 ---------------- */
-  /* free · req(업적/보스/챕터 조건) · price(칩) · gem(보석) · gacha(상자 한정) */
+  /* free · req(업적/보스/챕터 조건) · price(원) · gem(보석) · gacha(상자 한정) */
   CAT.AVATARS = [
     { id: 'a0', e: '♠', name: '새내기', free: true },
     { id: 'a1', e: '🐯', name: '호랑이', req: 'win1' },
     { id: 'a2', e: '🦊', name: '여우', req: 'hands10' },
-    { id: 'a3', e: '😎', name: '쿨가이', price: 50000 },
-    { id: 'a4', e: '🎩', name: '신사', price: 200000 },
+    { id: 'a3', e: '😎', name: '쿨가이', price: 100000 },
+    { id: 'a4', e: '🎩', name: '신사', price: 400000 },
     { id: 'a5', e: '🕶️', name: '하이롤러', req: 'streak3' },
     { id: 'a6', e: '🔥', name: '불꽃', req: 'streak5' },
     { id: 'a7', e: '🍀', name: '행운아', ch: 1 },
@@ -49,8 +49,8 @@
     { id: 'f2', name: '은빛', req: 'win5' },
     { id: 'f3', name: '황금', req: 'streak3' },
     { id: 'f4', name: '에메랄드', ch: 1 },
-    { id: 'f5', name: '사파이어', price: 250000 },
-    { id: 'f6', name: '샴페인 골드', price: 500000 },
+    { id: 'f5', name: '사파이어', price: 500000 },
+    { id: 'f6', name: '샴페인 골드', price: 1000000 },
     { id: 'f7', name: '핏빛', req: 'boss3' },
     { id: 'f8', name: '무쇠', req: 'hands50' },
     { id: 'f9', name: '전설의 광휘', ch: 4 },
@@ -80,9 +80,9 @@
     { id: 't7', name: '상자의 지배자', req: 'box20' },
     { id: 't8', name: '라운지의 주인', ch: 1 },
     { id: 't9', name: '승부사', ch: 2 },
-    { id: 'tp1', name: '하이롤러', price: 50000 },
-    { id: 'tp2', name: '밤의 승부사', price: 300000 },
-    { id: 'tp3', name: '카드의 신', price: 1000000 },
+    { id: 'tp1', name: '하이롤러', price: 100000 },
+    { id: 'tp2', name: '밤의 승부사', price: 600000 },
+    { id: 'tp3', name: '카드의 신', price: 2000000 },
     { id: 'tg1', name: '보석 수집가', gem: 40 },
     { id: 'tg2', name: '샴페인 소사이어티', gem: 90 },
     { id: 'bt1', name: '행운아', gacha: true, rarity: 'common' },
@@ -105,14 +105,14 @@
     ,{ id: 'tr7', name: '로열 플러시', achOnly: true, req: 'royal1', desc: '♠ 로열 스트레이트 플러시 완성' }
     ,{ id: 'tr8', name: '폴드의 미학', achOnly: true, req: 'tight', desc: '🧘 30핸드 이상 · 프리플랍/플랍 폴드율 55% 이상 (타이트 운영)' }
     /* v7.3 — 🏷️ 상점 판매 칭호 8종 (칭호 상자에서도 나온다) */
-    ,{ id: 'ts1', name: '운명을 거스르는 자', price: 1000000, note: '역전의 손끝' }
-    ,{ id: 'ts2', name: '패를 읽는 자', price: 100000, note: '상대의 손을 읽는 눈' }
-    ,{ id: 'ts3', name: '피도 눈물도 없는', price: 350000, note: '테이블의 냉혈한' }
-    ,{ id: 'ts4', name: '테이블의 포식자', price: 100000, note: '칩을 삼키는 자' }
-    ,{ id: 'ts5', name: '무표정의 사신', price: 350000, note: '표정 없는 승부사' }
-    ,{ id: 'ts6', name: '마지막 한 장의 기적', price: 350000, note: '리버의 기적을 부르는 자' }
-    ,{ id: 'ts7', name: '심리전의 제왕', price: 100000, note: '베팅으로 사람을 흔든다' }
-    ,{ id: 'ts8', name: '판을 뒤집는 자', price: 1000000, note: '한 판으로 모든 것을 바꾼다' }
+    ,{ id: 'ts1', name: '운명을 거스르는 자', price: 2000000, note: '역전의 손끝' }
+    ,{ id: 'ts2', name: '패를 읽는 자', price: 200000, note: '상대의 손을 읽는 눈' }
+    ,{ id: 'ts3', name: '피도 눈물도 없는', price: 700000, note: '테이블의 냉혈한' }
+    ,{ id: 'ts4', name: '테이블의 포식자', price: 200000, note: '칩을 삼키는 자' }
+    ,{ id: 'ts5', name: '무표정의 사신', price: 700000, note: '표정 없는 승부사' }
+    ,{ id: 'ts6', name: '마지막 한 장의 기적', price: 700000, note: '리버의 기적을 부르는 자' }
+    ,{ id: 'ts7', name: '심리전의 제왕', price: 200000, note: '베팅으로 사람을 흔든다' }
+    ,{ id: 'ts8', name: '판을 뒤집는 자', price: 2000000, note: '한 판으로 모든 것을 바꾼다' }
     /* v7.3 — 🥚 칭호 상자 전용 이스터에그 6종 (상점 미판매 · 상자에서만) */
     ,{ id: 'te1', name: '오늘도 기부천사', egg: true, note: '오늘도 정성껏 기부했습니다' }
     ,{ id: 'te2', name: '손이 운다', egg: true, note: '패가 안 풀려 손이 저절로 운다' }
@@ -126,12 +126,12 @@
   /* 홈 배경 · 프로필 카드 · 테이블 펠트에 함께 적용된다 */
   CAT.BACKDROPS = [
     { id: 'b0', name: '기본 펠트', free: true, note: '다크 에메랄드 라운지' },
-    { id: 'bp1', name: '미드나잇 오로라', price: 50000, note: '심야의 초록빛 오로라' },
-    { id: 'bp2', name: '샴페인 라운지', price: 120000, note: '금빛 조명이 흐르는 라운지' },
-    { id: 'bp3', name: '네온 마카오', price: 250000, note: '마젠타·시안 네온 격자' },
-    { id: 'bp4', name: '심해 에메랄드', price: 400000, note: '빛이 스며드는 깊은 바다' },
-    { id: 'bp5', name: '우주 성운', price: 650000, note: '별과 성운이 흐르는 우주' },
-    { id: 'bp6', name: '황실의 전각', price: 1000000, note: '흑금 전각과 금빛 문양' },
+    { id: 'bp1', name: '미드나잇 오로라', price: 100000, note: '심야의 초록빛 오로라' },
+    { id: 'bp2', name: '샴페인 라운지', price: 240000, note: '금빛 조명이 흐르는 라운지' },
+    { id: 'bp3', name: '네온 마카오', price: 500000, note: '마젠타·시안 네온 격자' },
+    { id: 'bp4', name: '심해 에메랄드', price: 800000, note: '빛이 스며드는 깊은 바다' },
+    { id: 'bp5', name: '우주 성운', price: 1300000, note: '별과 성운이 흐르는 우주' },
+    { id: 'bp6', name: '황실의 전각', price: 2000000, note: '흑금 전각과 금빛 문양' },
     { id: 'bg1', name: '여명의 수정', gem: 80, note: '보랏빛 수정이 빛나는 새벽' },
     { id: 'bg2', name: '보석 정원', gem: 180, note: '보석이 꽃으로 피어난 정원' },
     { id: 'bb1', name: '별빛 펠트', gacha: true, rarity: 'common', note: '별가루가 내리는 초록 펠트' },
@@ -161,27 +161,27 @@
     /* v7.x — 🖼️ 사진 이모티콘 20종 (쿠폰 해금 전용 · 오늘의 특가·상자 풀에는 나오지 않는다)
      *  · couponOnly: 상점 해금 쿠폰(UNLOCK_COUPONS[meme20])을 입력해야 구매 가능
      *  · coupon: 이모티콘 1종을 즉시 지급하는 고유 쿠폰 코드
-     *  · 흰 글씨 9종 1,500,000칩 / 노란 글씨 11종 2,500,000칩 */
-    { id: 'm01', e: '🖼️', name: '우마이', img: 'assets/emotes/m01.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UMAI-73' },
-    { id: 'm02', e: '🖼️', name: '묻고 더블로 가!', img: 'assets/emotes/m02.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DOUBLE-48' },
-    { id: 'm03', e: '🖼️', name: '나이쨔', img: 'assets/emotes/m03.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-NAICHA-64' },
-    { id: 'm04', e: '🖼️', name: '고민되네', img: 'assets/emotes/m04.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-GOMIN-19' },
-    { id: 'm05', e: '🖼️', name: '다이', img: 'assets/emotes/m05.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DAI-52' },
-    { id: 'm06', e: '🖼️', name: '우우~', img: 'assets/emotes/m06.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UUU-37' },
-    { id: 'm07', e: '🖼️', name: '안해', img: 'assets/emotes/m07.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-ANHAE-85' },
-    { id: 'm08', e: '🖼️', name: '이거지', img: 'assets/emotes/m08.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-IGEOJI-41' },
-    { id: 'm09', e: '🖼️', name: '콜', img: 'assets/emotes/m09.webp', price: 1500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-CALL-67' },
-    { id: 'm10', e: '🖼️', name: '(불구경)', img: 'assets/emotes/m10.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-BUL-93' },
-    { id: 'm11', e: '🖼️', name: '(화남)', img: 'assets/emotes/m11.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-HWANAM-58' },
-    { id: 'm12', e: '🖼️', name: '(꿀잠)', img: 'assets/emotes/m12.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-KKULJAM-20' },
-    { id: 'm13', e: '🖼️', name: '(멘붕)', img: 'assets/emotes/m13.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-MENBUNG-14' },
-    { id: 'm14', e: '🖼️', name: '(동공지진)', img: 'assets/emotes/m14.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DONGGONG-79' },
-    { id: 'm15', e: '🖼️', name: '(기억삭제)', img: 'assets/emotes/m15.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DELETE-31' },
-    { id: 'm16', e: '🖼️', name: '(언짢)', img: 'assets/emotes/m16.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UNJJAM-46' },
-    { id: 'm17', e: '🖼️', name: '(두두등장)', img: 'assets/emotes/m17.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DUDU-82' },
-    { id: 'm18', e: '🖼️', name: '(표정관리)', img: 'assets/emotes/m18.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-POKJUNG-55' },
-    { id: 'm19', e: '🖼️', name: '(의심)', img: 'assets/emotes/m19.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UISIM-28' },
-    { id: 'm20', e: '🖼️', name: '(쪼는 중)', img: 'assets/emotes/m20.webp', price: 2500000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-JJOLE-70' }
+     *  · 흰 글씨 9종 3,000,000원 / 노란 글씨 11종 5,000,000원 */
+    { id: 'm01', e: '🖼️', name: '우마이', img: 'assets/emotes/m01.webp', price: 3000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UMAI-73' },
+    { id: 'm02', e: '🖼️', name: '묻고 더블로 가!', img: 'assets/emotes/m02.webp', price: 3000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DOUBLE-48' },
+    { id: 'm03', e: '🖼️', name: '나이쨔', img: 'assets/emotes/m03.webp', price: 3000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-NAICHA-64' },
+    { id: 'm04', e: '🖼️', name: '고민되네', img: 'assets/emotes/m04.webp', price: 3000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-GOMIN-19' },
+    { id: 'm05', e: '🖼️', name: '다이', img: 'assets/emotes/m05.webp', price: 3000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DAI-52' },
+    { id: 'm06', e: '🖼️', name: '우우~', img: 'assets/emotes/m06.webp', price: 3000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UUU-37' },
+    { id: 'm07', e: '🖼️', name: '안해', img: 'assets/emotes/m07.webp', price: 3000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-ANHAE-85' },
+    { id: 'm08', e: '🖼️', name: '이거지', img: 'assets/emotes/m08.webp', price: 3000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-IGEOJI-41' },
+    { id: 'm09', e: '🖼️', name: '콜', img: 'assets/emotes/m09.webp', price: 3000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-CALL-67' },
+    { id: 'm10', e: '🖼️', name: '(불구경)', img: 'assets/emotes/m10.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-BUL-93' },
+    { id: 'm11', e: '🖼️', name: '(화남)', img: 'assets/emotes/m11.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-HWANAM-58' },
+    { id: 'm12', e: '🖼️', name: '(꿀잠)', img: 'assets/emotes/m12.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-KKULJAM-20' },
+    { id: 'm13', e: '🖼️', name: '(멘붕)', img: 'assets/emotes/m13.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-MENBUNG-14' },
+    { id: 'm14', e: '🖼️', name: '(동공지진)', img: 'assets/emotes/m14.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DONGGONG-79' },
+    { id: 'm15', e: '🖼️', name: '(기억삭제)', img: 'assets/emotes/m15.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DELETE-31' },
+    { id: 'm16', e: '🖼️', name: '(언짢)', img: 'assets/emotes/m16.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UNJJAM-46' },
+    { id: 'm17', e: '🖼️', name: '(두두등장)', img: 'assets/emotes/m17.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-DUDU-82' },
+    { id: 'm18', e: '🖼️', name: '(표정관리)', img: 'assets/emotes/m18.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-POKJUNG-55' },
+    { id: 'm19', e: '🖼️', name: '(의심)', img: 'assets/emotes/m19.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-UISIM-28' },
+    { id: 'm20', e: '🖼️', name: '(쪼는 중)', img: 'assets/emotes/m20.webp', price: 5000000, couponOnly: true, unlockPack: 'meme20', coupon: 'MEME-JJOLE-70' }
   ];
 
   /* ---------------- 상점 해금 쿠폰 (v7.x) ----------------
@@ -211,28 +211,28 @@
      · 일반/희귀/고급 — 등급표(tier) 가중치로 칭호를 뽑는다
      · 이스터에그(egg) 칭호는 세 상자 모두에 낮은 확률로 들어 있고, 당첨되면 전용 연출이 뜬다
      · achOnly(업적 해금) 칭호는 어떤 상자에도 넣지 않는다 (CAT.TITLE_BOXES 에 등장하지 않음)
-     · v7.4.1 (2026-12-17) 가격 조정 — 일반 50,000 · 희귀 100,000 · 고급 500,000칩 */
+     · v7.4.1 (2026-12-17) 가격 조정 — 일반 50,000 · 희귀 100,000 · 고급 500,000칩 → v8 원화 ×2: 100,000 · 200,000 · 1,000,000원 */
   CAT.TITLE_BOXES = [
     {
-      id: 'tb1', name: '일반 칭호상자', ic: '🏷️', price: 50000, tone: 'common',
-      note: '기본·10만칩 칭호 위주 · 이스터에그 아주 낮음',
+      id: 'tb1', name: '일반 칭호상자', ic: '🏷️', price: 100000, tone: 'common',
+      note: '기본·20만원 칭호 위주 · 이스터에그 아주 낮음',
       weights: { free: 30, low: 52, mid: 15, high: 2, egg: 1 },
       refund: { free: 5, low: 15, mid: 40, high: 120, egg: 200 },
-      table: '기본 칭호 30% · 10만칩 칭호 52% · 35만칩 칭호 15% · 100만칩 칭호 2% · 🥚 이스터에그 1%'
+      table: '기본 칭호 30% · 20만원 칭호 52% · 70만원 칭호 15% · 200만원 칭호 2% · 🥚 이스터에그 1%'
     },
     {
-      id: 'tb2', name: '희귀 칭호상자', ic: '🎖️', price: 100000, tone: 'advanced',
-      note: '기본~100만칩 (100만칩은 극히 낮음) · 이스터에그 낮음',
+      id: 'tb2', name: '희귀 칭호상자', ic: '🎖️', price: 200000, tone: 'advanced',
+      note: '기본~200만원 (200만원은 극히 낮음) · 이스터에그 낮음',
       weights: { free: 12, low: 48, mid: 33, high: 4, egg: 3 },
       refund: { free: 8, low: 25, mid: 60, high: 180, egg: 260 },
-      table: '기본 칭호 12% · 10만칩 칭호 48% · 35만칩 칭호 33% · 100만칩 칭호 4% · 🥚 이스터에그 3%'
+      table: '기본 칭호 12% · 20만원 칭호 48% · 70만원 칭호 33% · 200만원 칭호 4% · 🥚 이스터에그 3%'
     },
     {
-      id: 'tb3', name: '고급 칭호상자', ic: '👑', price: 500000, tone: 'legend',
-      note: '35만칩 ~ 100만칩 · 이스터에그 조금 높음',
+      id: 'tb3', name: '고급 칭호상자', ic: '👑', price: 1000000, tone: 'legend',
+      note: '70만원 ~ 200만원 · 이스터에그 조금 높음',
       weights: { free: 0, low: 0, mid: 55, high: 39, egg: 6 },
       refund: { free: 0, low: 0, mid: 90, high: 260, egg: 320 },
-      table: '35만칩 칭호 55% · 100만칩 칭호 39% · 🥚 이스터에그 6%'
+      table: '70만원 칭호 55% · 200만원 칭호 39% · 🥚 이스터에그 6%'
     }
   ];
 
@@ -240,19 +240,19 @@
   /* 확률표는 등급별 가중치(0~100). 같은 등급 안에서 아이템은 균등 추첨. */
   CAT.BOXES = [
     {
-      id: 'box1', name: '일반 상자', ic: '🎁', price: 50000, tone: 'common',
+      id: 'box1', name: '일반 상자', ic: '🎁', price: 100000, tone: 'common',
       note: '가볍게 한 번 · 일반 등급 위주',
       odds: { common: 62, advanced: 25, rare: 9, legend: 4 },
       gemChance: 18, gemAmount: [10, 40], chipBack: [0.15, 0.6]
     },
     {
-      id: 'box2', name: '고급 상자', ic: '🎀', price: 250000, tone: 'advanced',
+      id: 'box2', name: '고급 상자', ic: '🎀', price: 500000, tone: 'advanced',
       note: '고급 이상 확률 2배 · 5연차는 고급 1개 보장',
       odds: { common: 34, advanced: 44, rare: 17, legend: 5 },
       gemChance: 32, gemAmount: [25, 90], chipBack: [0.25, 0.9]
     },
     {
-      id: 'box3', name: '전설 상자', ic: '👑', price: 1000000, tone: 'legend',
+      id: 'box3', name: '전설 상자', ic: '👑', price: 2000000, tone: 'legend',
       note: '전설 확률 최고 · 5연차는 희귀 1개 보장',
       odds: { common: 12, advanced: 40, rare: 32, legend: 16 },
       gemChance: 55, gemAmount: [60, 220], chipBack: [0.3, 1.2]
@@ -276,118 +276,118 @@
     {
       n: 1, name: '첫 테이블', tone: 'c1', ic: '🃏',
       note: '테이블에 앉아 첫 패를 받아 보세요',
-      gems: 40, chips: 50000, reward: { fr: 'f4', ti: 't8', av: 'a7' },
+      gems: 40, chips: 100000, reward: { fr: 'f4', ti: 't8', av: 'a7' },
       list: [
-        { id: 'p1', ic: '🃏', name: '첫 핸드', desc: '핸드를 1번 플레이', stat: 'hands', goal: 1, gems: 5, chips: 2000 },
-        { id: 'p10', ic: '🎴', name: '테이블 적응', desc: '핸드를 10번 플레이', stat: 'hands', goal: 10, gems: 8, chips: 5000 },
-        { id: 'p50', ic: '🕰️', name: '라운지 단골', desc: '핸드를 50번 플레이', stat: 'hands', goal: 50, gems: 15, chips: 20000 },
-        { id: 'w1', ic: '🏅', name: '첫 승리', desc: '핸드에서 1번 이기기', stat: 'wins', goal: 1, gems: 8, chips: 3000 },
-        { id: 'w5', ic: '🎖️', name: '다섯 번의 승리', desc: '핸드에서 5번 이기기', stat: 'wins', goal: 5, gems: 12, chips: 10000 },
-        { id: 'sd1', ic: '🔍', name: '쇼다운 승', desc: '쇼다운까지 가서 이기기', stat: 'sdWins', goal: 1, gems: 10, chips: 5000 }
+        { id: 'p1', ic: '🃏', name: '첫 핸드', desc: '핸드를 1번 플레이', stat: 'hands', goal: 1, gems: 5, chips: 10000 },
+        { id: 'p10', ic: '🎴', name: '테이블 적응', desc: '핸드를 10번 플레이', stat: 'hands', goal: 10, gems: 8, chips: 10000 },
+        { id: 'p50', ic: '🕰️', name: '라운지 단골', desc: '핸드를 50번 플레이', stat: 'hands', goal: 50, gems: 15, chips: 40000 },
+        { id: 'w1', ic: '🏅', name: '첫 승리', desc: '핸드에서 1번 이기기', stat: 'wins', goal: 1, gems: 8, chips: 6000 },
+        { id: 'w5', ic: '🎖️', name: '다섯 번의 승리', desc: '핸드에서 5번 이기기', stat: 'wins', goal: 5, gems: 12, chips: 20000 },
+        { id: 'sd1', ic: '🔍', name: '쇼다운 승', desc: '쇼다운까지 가서 이기기', stat: 'sdWins', goal: 1, gems: 10, chips: 10000 }
       ]
     },
     {
       n: 2, name: '승부사', tone: 'c2', ic: '🔥',
       note: '연승과 올인, 큰 팟에 도전해 보세요',
-      gems: 70, chips: 150000, reward: { fr: 'f6', ti: 't9' },
+      gems: 70, chips: 300000, reward: { fr: 'f6', ti: 't9' },
       list: [
-        { id: 's3', ic: '📈', name: '3연승', desc: '3판 연속 우승', stat: 'bestStreak', goal: 3, gems: 12, chips: 15000 },
-        { id: 's5', ic: '🚀', name: '5연승', desc: '5판 연속 우승', stat: 'bestStreak', goal: 5, gems: 20, chips: 40000 },
-        { id: 'ai1', ic: '💥', name: '올인 승리', desc: '올인으로 1번 이기기', stat: 'allinWins', goal: 1, gems: 12, chips: 15000 },
-        { id: 'ai5', ic: '⚡', name: '올인 5승', desc: '올인으로 5번 이기기', stat: 'allinWins', goal: 5, gems: 25, chips: 60000 },
-        { id: 'big1', ic: '💰', name: '큰손', desc: '한 판에 50,000칩 이상 먹기', stat: 'maxWin', goal: 50000, gems: 20, chips: 30000 },
-        { id: 'fold5', ic: '🃏', name: '블러프의 기술', desc: '상대를 폴드시켜 5번 이기기', stat: 'foldWins', goal: 5, gems: 12, chips: 20000 }
+        { id: 's3', ic: '📈', name: '3연승', desc: '3판 연속 우승', stat: 'bestStreak', goal: 3, gems: 12, chips: 30000 },
+        { id: 's5', ic: '🚀', name: '5연승', desc: '5판 연속 우승', stat: 'bestStreak', goal: 5, gems: 20, chips: 80000 },
+        { id: 'ai1', ic: '💥', name: '올인 승리', desc: '올인으로 1번 이기기', stat: 'allinWins', goal: 1, gems: 12, chips: 30000 },
+        { id: 'ai5', ic: '⚡', name: '올인 5승', desc: '올인으로 5번 이기기', stat: 'allinWins', goal: 5, gems: 25, chips: 120000 },
+        { id: 'big1', ic: '💰', name: '큰손', desc: '한 판에 100,000원 이상 먹기', stat: 'maxWin', goal: 100000, gems: 20, chips: 60000 },
+        { id: 'fold5', ic: '🃏', name: '블러프의 기술', desc: '상대를 폴드시켜 5번 이기기', stat: 'foldWins', goal: 5, gems: 12, chips: 40000 }
       ]
     },
     {
       n: 3, name: '족보 장인', tone: 'c3', ic: '♠',
       note: '홀덤의 10개 족보를 하나씩 완성해 보세요',
-      gems: 120, chips: 400000, reward: { fr: 'f7', ti: 't3' },
+      gems: 120, chips: 800000, reward: { fr: 'f7', ti: 't3' },
       list: [
-        { id: 'pair', ic: '🂢', name: '원 페어', desc: '원 페어로 3번 이기기', stat: 'cat1', goal: 3, gems: 8, chips: 15000 },
-        { id: 'twopair', ic: '🂣', name: '투 페어', desc: '투 페어로 3번 이기기', stat: 'cat2', goal: 3, gems: 10, chips: 20000 },
-        { id: 'trips', ic: '🂤', name: '트리플', desc: '트리플로 2번 이기기', stat: 'cat3', goal: 2, gems: 12, chips: 30000 },
-        { id: 'straight', ic: '🂥', name: '스트레이트', desc: '스트레이트로 2번 이기기', stat: 'cat4', goal: 2, gems: 16, chips: 40000 },
-        { id: 'flush', ic: '🂦', name: '플러시', desc: '플러시로 2번 이기기', stat: 'cat5', goal: 2, gems: 18, chips: 50000 },
-        { id: 'fullhouse', ic: '🂧', name: '풀 하우스', desc: '풀 하우스로 1번 이기기', stat: 'cat6', goal: 1, gems: 22, chips: 60000 },
-        { id: 'quads', ic: '🂨', name: '포카드', desc: '포카드로 1번 이기기', stat: 'cat7', goal: 1, gems: 28, chips: 80000 },
-        { id: 'royal', ic: '👑', name: '로열 플러시', desc: '로열 스트레이트 플러시로 이기기', stat: 'cat9', goal: 1, gems: 40, chips: 150000 }
+        { id: 'pair', ic: '🂢', name: '원 페어', desc: '원 페어로 3번 이기기', stat: 'cat1', goal: 3, gems: 8, chips: 30000 },
+        { id: 'twopair', ic: '🂣', name: '투 페어', desc: '투 페어로 3번 이기기', stat: 'cat2', goal: 3, gems: 10, chips: 40000 },
+        { id: 'trips', ic: '🂤', name: '트리플', desc: '트리플로 2번 이기기', stat: 'cat3', goal: 2, gems: 12, chips: 60000 },
+        { id: 'straight', ic: '🂥', name: '스트레이트', desc: '스트레이트로 2번 이기기', stat: 'cat4', goal: 2, gems: 16, chips: 80000 },
+        { id: 'flush', ic: '🂦', name: '플러시', desc: '플러시로 2번 이기기', stat: 'cat5', goal: 2, gems: 18, chips: 100000 },
+        { id: 'fullhouse', ic: '🂧', name: '풀 하우스', desc: '풀 하우스로 1번 이기기', stat: 'cat6', goal: 1, gems: 22, chips: 120000 },
+        { id: 'quads', ic: '🂨', name: '포카드', desc: '포카드로 1번 이기기', stat: 'cat7', goal: 1, gems: 28, chips: 160000 },
+        { id: 'royal', ic: '👑', name: '로열 플러시', desc: '로열 스트레이트 플러시로 이기기', stat: 'cat9', goal: 1, gems: 40, chips: 300000 }
       ]
     },
     {
       n: 4, name: '보스 · 전설', tone: 'c4', ic: '🦈',
       note: '보스를 꺾고 라운지의 전설이 되어 보세요',
-      gems: 300, chips: 1000000, reward: { fr: 'f9', av: 'a10', ti: 't5' },
+      gems: 300, chips: 2000000, reward: { fr: 'f9', av: 'a10', ti: 't5' },
       list: [
-        { id: 'b1', ic: '🎯', name: '첫 관문', desc: '1:1 보스전 1단계 클리어', stat: 'bossWins', goal: 1, gems: 15, chips: 20000 },
-        { id: 'b3', ic: '🛡️', name: '보스 헌터', desc: '보스 3단계 클리어', stat: 'bossMax', goal: 3, gems: 30, chips: 100000 },
-        { id: 'b6', ic: '🏆', name: '전설 격파', desc: '보스 6단계 클리어', stat: 'bossMax', goal: 6, gems: 80, chips: 400000 },
-        { id: 'box10', ic: '🎁', name: '상자 수집가', desc: '상자를 10번 열기', stat: 'boxes', goal: 10, gems: 25, chips: 60000 },
-        { id: 'friend3', ic: '👥', name: '라운지 친구', desc: '친구 3명 등록', stat: 'friends', goal: 3, gems: 15, chips: 30000 },
-        { id: 'rich1m', ic: '💎', name: '백만장자', desc: '총 자산 1,000,000칩 달성', stat: 'assets', goal: 1000000, gems: 50, chips: 0 }
+        { id: 'b1', ic: '🎯', name: '첫 관문', desc: '1:1 보스전 1단계 클리어', stat: 'bossWins', goal: 1, gems: 15, chips: 40000 },
+        { id: 'b3', ic: '🛡️', name: '보스 헌터', desc: '보스 3단계 클리어', stat: 'bossMax', goal: 3, gems: 30, chips: 200000 },
+        { id: 'b6', ic: '🏆', name: '전설 격파', desc: '보스 6단계 클리어', stat: 'bossMax', goal: 6, gems: 80, chips: 800000 },
+        { id: 'box10', ic: '🎁', name: '상자 수집가', desc: '상자를 10번 열기', stat: 'boxes', goal: 10, gems: 25, chips: 120000 },
+        { id: 'friend3', ic: '👥', name: '라운지 친구', desc: '친구 3명 등록', stat: 'friends', goal: 3, gems: 15, chips: 60000 },
+        { id: 'rich1m', ic: '💎', name: '백만장자', desc: '총 자산 2,000,000원 달성', stat: 'assets', goal: 2000000, gems: 50, chips: 0 }
       ]
     },
     {
       n: 5, name: '라운지 이벤트', tone: 'c5', ic: '🎉',
       note: '오늘의 이벤트 · 족보 퀴즈 · 럭키 카드에 참여해 보세요',
-      gems: 200, chips: 800000, reward: { fr: 'f11', ti: 't15', av: 'a18' },
+      gems: 200, chips: 1600000, reward: { fr: 'f11', ti: 't15', av: 'a18' },
       list: [
-        { id: 'ev1', ic: '🎉', name: '첫 이벤트 보상', desc: '오늘의 이벤트 보상을 1번 받기', stat: 'evClaims', goal: 1, gems: 10, chips: 20000 },
-        { id: 'ev10', ic: '🎪', name: '이벤트 단골', desc: '이벤트 보상을 10번 받기', stat: 'evClaims', goal: 10, gems: 30, chips: 80000 },
-        { id: 'q10', ic: '🎓', name: '족보 우등생', desc: '족보 퀴즈에서 10문제 맞히기', stat: 'quizRight', goal: 10, gems: 12, chips: 15000 },
-        { id: 'q50', ic: '📚', name: '족보 박사', desc: '족보 퀴즈에서 50문제 맞히기', stat: 'quizRight', goal: 50, gems: 35, chips: 120000 },
-        { id: 'lk7', ic: '🎴', name: '럭키 카드', desc: '럭키 카드를 7번 뽑기', stat: 'luckyPicks', goal: 7, gems: 15, chips: 30000 },
-        { id: 'rv1', ic: '🌊', name: '리버 대역전', desc: '리버에서 뒤집어 1번 이기기', stat: 'riverWins', goal: 1, gems: 12, chips: 25000 },
-        { id: 'rv10', ic: '🌊', name: '역전의 명수', desc: '리버 역전승 10번', stat: 'riverWins', goal: 10, gems: 30, chips: 100000 },
-        { id: 'bl1', ic: '🎭', name: '블러프의 순간', desc: '원 페어 이하로 쇼다운 승리 1번', stat: 'bluffWins', goal: 1, gems: 10, chips: 20000 },
-        { id: 'bl10', ic: '🃏', name: '거쉬운 얼굴', desc: '블러프 승리 10번', stat: 'bluffWins', goal: 10, gems: 30, chips: 90000 },
-        { id: 'bp5', ic: '💰', name: '빅 팟 사냥', desc: '25,000칩 이상 팟을 5번 쟁탈', stat: 'bigPots', goal: 5, gems: 20, chips: 60000 },
-        { id: 'pp3', ic: '🃏', name: '포켓 페어', desc: '포켓 페어로 3번 이기기', stat: 'pocketWins', goal: 3, gems: 12, chips: 30000 },
-        { id: 'tag1', ic: '🏷️', name: '나의 성향', desc: '20핸드를 채우고 플레이 성향 얻기', stat: 'tagged', goal: 1, gems: 10, chips: 20000 },
-        { id: 'fold20', ic: '🧊', name: '냉정한 폴드', desc: '폴드로 침치기 20번', stat: 'folds', goal: 20, gems: 12, chips: 25000 },
-        { id: 'st10', ic: '🔥', name: '10연승', desc: '10판 연속 우승', stat: 'bestStreak', goal: 10, gems: 50, chips: 300000 }
+        { id: 'ev1', ic: '🎉', name: '첫 이벤트 보상', desc: '오늘의 이벤트 보상을 1번 받기', stat: 'evClaims', goal: 1, gems: 10, chips: 40000 },
+        { id: 'ev10', ic: '🎪', name: '이벤트 단골', desc: '이벤트 보상을 10번 받기', stat: 'evClaims', goal: 10, gems: 30, chips: 160000 },
+        { id: 'q10', ic: '🎓', name: '족보 우등생', desc: '족보 퀴즈에서 10문제 맞히기', stat: 'quizRight', goal: 10, gems: 12, chips: 30000 },
+        { id: 'q50', ic: '📚', name: '족보 박사', desc: '족보 퀴즈에서 50문제 맞히기', stat: 'quizRight', goal: 50, gems: 35, chips: 240000 },
+        { id: 'lk7', ic: '🎴', name: '럭키 카드', desc: '럭키 카드를 7번 뽑기', stat: 'luckyPicks', goal: 7, gems: 15, chips: 60000 },
+        { id: 'rv1', ic: '🌊', name: '리버 대역전', desc: '리버에서 뒤집어 1번 이기기', stat: 'riverWins', goal: 1, gems: 12, chips: 50000 },
+        { id: 'rv10', ic: '🌊', name: '역전의 명수', desc: '리버 역전승 10번', stat: 'riverWins', goal: 10, gems: 30, chips: 200000 },
+        { id: 'bl1', ic: '🎭', name: '블러프의 순간', desc: '원 페어 이하로 쇼다운 승리 1번', stat: 'bluffWins', goal: 1, gems: 10, chips: 40000 },
+        { id: 'bl10', ic: '🃏', name: '거쉬운 얼굴', desc: '블러프 승리 10번', stat: 'bluffWins', goal: 10, gems: 30, chips: 180000 },
+        { id: 'bp5', ic: '💰', name: '빅 팟 사냥', desc: '50,000원 이상 팟을 5번 쟁탈', stat: 'bigPots', goal: 5, gems: 20, chips: 120000 },
+        { id: 'pp3', ic: '🃏', name: '포켓 페어', desc: '포켓 페어로 3번 이기기', stat: 'pocketWins', goal: 3, gems: 12, chips: 60000 },
+        { id: 'tag1', ic: '🏷️', name: '나의 성향', desc: '20핸드를 채우고 플레이 성향 얻기', stat: 'tagged', goal: 1, gems: 10, chips: 40000 },
+        { id: 'fold20', ic: '🧊', name: '냉정한 폴드', desc: '폴드로 침치기 20번', stat: 'folds', goal: 20, gems: 12, chips: 50000 },
+        { id: 'st10', ic: '🔥', name: '10연승', desc: '10판 연속 우승', stat: 'bestStreak', goal: 10, gems: 50, chips: 600000 }
       ]
     }
   ];
 
   /* ---------------- 1:1 보스전 ---------------- */
-  /* entry: 입장료(칩) · bb: 빅블라인드 · style: 엔진 AI 성향 */
+  /* entry: 입장료(원) · sb/bb: 블라인드(원, 만원 단위) · style: 엔진 AI 성향 */
   CAT.BOSSES = [
     {
-      lv: 1, name: '루키', ic: '🎯', tone: 'b1', entry: 5000, bb: 100,
+      lv: 1, name: '루키', ic: '🎯', tone: 'b1', entry: 100000, sb: 10000, bb: 20000,
       style: { key: 'rookie', label: '공격적', aggr: 0.72, bluff: 0.16, tight: 0.0, callThresh: -0.04 },
       tag: '첫 테이블의 루키', note: '무턱대고 베팅하는 편 — 좋은 패에 콜하면 이겨요',
-      gems: 25, chips: 20000, reward: { ti: 't14', fr: '' }
+      gems: 25, chips: 40000, reward: { ti: 't14', fr: '' }
     },
     {
-      lv: 2, name: '그라인더', ic: '🧊', tone: 'b2', entry: 20000, bb: 400,
+      lv: 2, name: '그라인더', ic: '🧊', tone: 'b2', entry: 300000, sb: 10000, bb: 20000,
       style: { key: 'grinder', label: '신중', aggr: 0.34, bluff: 0.06, tight: 0.12, callThresh: 0.06 },
       tag: '지치지 않는 신중파', note: '아무 패로도 들어오지 않아요 — 블러프로 흔들어 보세요',
-      gems: 40, chips: 60000, reward: { av: 'a9', ti: '' }
+      gems: 40, chips: 120000, reward: { av: 'a9', ti: '' }
     },
     {
-      lv: 3, name: '블러퍼', ic: '🎭', tone: 'b3', entry: 60000, bb: 1200,
+      lv: 3, name: '블러퍼', ic: '🎭', tone: 'b3', entry: 600000, sb: 20000, bb: 40000,
       style: { key: 'bluffer', label: '블러프', aggr: 0.68, bluff: 0.32, tight: 0.06, callThresh: -0.02 },
       tag: '얼굴에 거짓말을 쓰는 자', note: '큰 베팅의 절반은 블러프 — 쉽게 접지 마세요',
-      gems: 70, chips: 180000, reward: { fr: 'f7', ti: '' }
+      gems: 70, chips: 360000, reward: { fr: 'f7', ti: '' }
     },
     {
-      lv: 4, name: '카르텔', ic: '🕴️', tone: 'b4', entry: 200000, bb: 4000,
+      lv: 4, name: '카르텔', ic: '🕴️', tone: 'b4', entry: 1000000, sb: 50000, bb: 100000,
       style: { key: 'cartel', label: '계산', aggr: 0.52, bluff: 0.12, tight: 0.08, callThresh: 0.03 },
       tag: '확률로 사람을 이기는 자', note: '배당과 승률을 정확히 계산해요 — 팟 오즈를 지키세요',
-      gems: 110, chips: 500000, reward: { av: 'a8', ti: '' }
+      gems: 110, chips: 1000000, reward: { av: 'a8', ti: '' }
     },
     {
-      lv: 5, name: '하이롤러', ic: '🥂', tone: 'b5', entry: 600000, bb: 12000,
+      lv: 5, name: '하이롤러', ic: '🥂', tone: 'b5', entry: 2000000, sb: 100000, bb: 200000,
       style: { key: 'highroller', label: '압박', aggr: 0.82, bluff: 0.26, tight: 0.05, callThresh: -0.08 },
       tag: '칩을 두려워하지 않는 자', note: '계속 압박해 옵니다 — 강한 패를 기다렸다 받아치세요',
-      gems: 180, chips: 1500000, reward: { fr: 'f10', ti: '' }
+      gems: 180, chips: 3000000, reward: { fr: 'f10', ti: '' }
     },
     {
-      lv: 6, name: '전설의 샤크', ic: '🦈', tone: 'b6', entry: 2000000, bb: 40000,
+      lv: 6, name: '전설의 샤크', ic: '🦈', tone: 'b6', entry: 5000000, sb: 200000, bb: 400000,
       style: { key: 'shark', label: '냉혹', aggr: 0.7, bluff: 0.22, tight: 0.1, callThresh: 0.0 },
       tag: '라운지의 마지막 문지기', note: '성향을 바꿔 가며 덤벼요 — 한 번의 실수도 놓치지 않아요',
-      gems: 300, chips: 4000000, reward: { av: 'a17', fr: 'bf5', ti: 't5' }
+      gems: 300, chips: 8000000, reward: { av: 'a17', fr: 'bf5', ti: 't5' }
     }
   ];
 
@@ -415,61 +415,61 @@
   CAT.EVENTS = [
     {
       id: 'river', ic: '🌊', name: '리버 대역전', kind: 'river', goal: 1, unit: '회', tone: 'epic',
-      chips: 40000, gems: 20,
+      chips: 80000, gems: 20,
       desc: '리버 카드로 판을 뒤집어 이기기',
       tip: '턴까지 상대에게 뒤지고 있다가 리버에서 내 패가 완성되어 이긴 판만 인정돼요.'
     },
     {
       id: 'bluff', ic: '🎭', name: '블러프의 순간', kind: 'bluff', goal: 2, unit: '회', tone: 'cool',
-      chips: 30000, gems: 15,
+      chips: 60000, gems: 15,
       desc: '원 페어 이하의 약한 패로 쇼다운 승리',
       tip: '쇼다운까지 가서 하이카드·원 페어로 이기면 블러프 성공이에요.'
     },
     {
       id: 'bigpot', ic: '💰', name: '빅 팟 사냥', kind: 'bigpot', goal: 1, unit: '회', tone: 'gold',
-      chips: 35000, gems: 18,
-      desc: '한 판에 25,000칩 이상 팟을 가져가기',
+      chips: 70000, gems: 18,
+      desc: '한 판에 50,000원 이상 팟을 가져가기',
       tip: '블라인드가 큰 테이블이나 큰 베팅이 오가면 쉽게 넘어요.'
     },
     {
       id: 'streak', ic: '🔥', name: '연승 피버', kind: 'streak', goal: 3, unit: '연승', tone: 'fire',
-      chips: 45000, gems: 22,
+      chips: 90000, gems: 22,
       desc: '3연승 달성하기',
       tip: '오늘 이벤트 화면을 열었을 때부터의 연승이 아니라, 지금 내 연승 기록이에요.'
     },
     {
       id: 'allin', ic: '⚡', name: '올인 더블업', kind: 'allin', goal: 2, unit: '회', tone: 'fire',
-      chips: 30000, gems: 15,
+      chips: 60000, gems: 15,
       desc: '올인으로 2번 이기기',
       tip: '올인한 판에서 이기면 하나씩 쌓여요.'
     },
     {
       id: 'pocket', ic: '🃏', name: '포켓 페어', kind: 'pocket', goal: 2, unit: '회', tone: 'deal',
-      chips: 25000, gems: 12,
+      chips: 50000, gems: 12,
       desc: '포켓 페어(같은 숫자 두 장)로 2번 이기기',
       tip: 'AA·KK처럼 같은 숫자 두 장으로 시작해 이기면 됩니다.'
     },
     {
       id: 'showdown', ic: '🔍', name: '쇼다운 명승부', kind: 'sd', goal: 3, unit: '회', tone: 'deal',
-      chips: 32000, gems: 16,
+      chips: 64000, gems: 16,
       desc: '쇼다운까지 가서 3번 이기기',
       tip: '폴드 승리는 세지 않아요 — 끝까지 까보고 이겨야 해요.'
     },
     {
       id: 'shortallin', ic: '🦈', name: '숏스택의 기적', kind: 'shortallin', goal: 1, unit: '회', tone: 'epic',
-      chips: 50000, gems: 25,
+      chips: 100000, gems: 25,
       desc: '내 스택이 테이블 평균보다 적은 채로 올인해 이기기',
       tip: '칩이 적을 때 올인해서 이겨야 짜릿하죠.'
     },
     {
       id: 'steady', ic: '🧊', name: '냉정한 판단', kind: 'fold', goal: 4, unit: '회', tone: 'cool',
-      chips: 15000, gems: 8,
+      chips: 30000, gems: 8,
       desc: '오늘 4번 폴드해서 칩 지키기',
       tip: '버리는 것도 실력 — 좋지 않은 패는 접어 두세요.'
     },
     {
       id: 'firstwin', ic: '🌅', name: '오늘의 첫 승', kind: 'firstwin', goal: 1, unit: '승', tone: 'gold',
-      chips: 12000, gems: 6,
+      chips: 24000, gems: 6,
       desc: '오늘 첫 승리를 챙기기',
       tip: '하루를 여는 단 한 번의 승리 — 이벤트 화면에 들어와도 돼요.'
     }
@@ -478,7 +478,7 @@
   /* 🌙 시간대 이벤트 — 매일 21:00~24:00 (한국 시간) 에만 열리는 보너스 카드 */
   CAT.EV_NIGHT = {
     id: 'night', ic: '🌙', name: '미드나잇 라운지', kind: 'night', goal: 2, unit: '승', tone: 'night',
-    chips: 60000, gems: 30,
+    chips: 120000, gems: 30,
     desc: '밤 9시 ~ 12시 사이에 2승',
     tip: '라운지 조명이 가장 낮아지는 시간 — 이 시간의 승리만 집계돼요.',
     from: 21, to: 24
@@ -486,12 +486,12 @@
 
   /* 🂠 럭키 카드 — 하루 1번, 4장 중 하나를 골라 보상을 뽑는다 (홀덤 감성의 미니 뽑기) */
   CAT.LUCKY = [
-    { w: 40, chips: 10000, label: '10,000칩' },
-    { w: 25, chips: 20000, label: '20,000칩' },
-    { w: 15, chips: 40000, label: '40,000칩' },
+    { w: 40, chips: 20000, label: '20,000원' },
+    { w: 25, chips: 40000, label: '40,000원' },
+    { w: 15, chips: 80000, label: '80,000원' },
     { w: 10, gems: 3, label: '💎 3' },
     { w: 7, gems: 8, label: '💎 8' },
-    { w: 3, chips: 100000, gems: 5, label: '💰 100,000칩 + 💎 5' }
+    { w: 3, chips: 200000, gems: 5, label: '💰 200,000원 + 💎 5' }
   ];
 
   /* 🎓 족보 퀴즈 — 하루 5문제 · 7장(홀 2 + 보드 5) 중 최고의 5장 족보 맞히기 */

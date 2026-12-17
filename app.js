@@ -14,7 +14,7 @@
   var S = {
     table: null,
     mySeat: 0,
-    count: 6, stack: 2000, sb: 10, bb: 20,
+    count: 6, stack: 300000, sb: 10000, bb: 20000,
     helperOn: true,
     anim: true,
     tempoKey: 'normal',   // 진행 속도: slow | normal | fast
@@ -96,7 +96,11 @@
         var o = JSON.parse(raw);
         if (o.count) S.count = o.count;
         if (o.stack) S.stack = o.stack;
-        if (o.sb) { S.sb = o.sb; S.bb = o.sb * 2; }
+        if (o.sb) {
+          var sbv = Number(o.sb) || 10000;
+          if (sbv < 10000 || sbv % 10000 !== 0) sbv = 10000;     // v8 — 만원 단위 블라인드
+          S.sb = sbv; S.bb = sbv * 2;
+        }
         if (typeof o.helperOn === 'boolean') S.helperOn = o.helperOn;
         if (typeof o.anim === 'boolean') S.anim = o.anim;
         if (typeof o.turnLimitOn === 'boolean') S.turnLimitOn = o.turnLimitOn;
@@ -525,8 +529,8 @@
   }
 
   /* ---------------- ⚡ 빠른 8인 대전 정산 ---------------- */
-  // 규칙: 들어가면 잔고와 상관없이 항상 2,000칩으로 시작하고,
-  //       테이블에서 (2,000칩 - 남은 칩)만큼 잃어도 내 잔고는 그대로, 번 만큼만 적립된다.
+  // 규칙: 들어가면 잔고와 상관없이 항상 2,000원으로 시작하고,
+  //       테이블에서 (2,000원 - 남은 칩)만큼 잃어도 내 잔고는 그대로, 번 만큼만 적립된다.
   function resetQuick() {
     repairQuickWallet(S.table);   // 어떤 이유로 잔고가 줄었어도 기준점 + 적립분으로 되돌리고 접는다
     S.quick = false;
@@ -577,7 +581,7 @@
     if (!st || !st.seats) return 0;
     var me = st.seats[mySeatIdx()];
     if (!me) return 0;
-    var gain = Math.max(0, tableStack(me) - quickStackOf(st));
+    var gain = Math.floor(Math.max(0, tableStack(me) - quickStackOf(st)) / MIN_UNIT) * MIN_UNIT;
     var credited = quickCreditedOf(st);
     var d = gain - credited;
     if (!d) { repairQuickWallet(st); return 0; }
@@ -1072,7 +1076,7 @@
     syncWallet(st);                 // 베팅·쇼다운으로 내 칩이 바뀔 때마다 즉시 자산에 반영
 
     // 내 칩
-    $('myChips').innerHTML = '<span>내 칩</span><b>' + money(st.seats[mySeatIdx()].chips) + '</b>';
+    $('myChips').innerHTML = '<span>칩</span><b>' + money(st.seats[mySeatIdx()].chips) + '</b><i>원</i>';
 
     // 파산 → 관전자 모드 (내 좌석은 카드를 받지 않고, 상대 패가 앞면으로 보인다)
     S.spectate = isSpectating();
@@ -1254,7 +1258,7 @@
       ref.badge.classList.toggle('show', !!btxt && !(st.phase === 'showdown' || st.phase === 'handover'));
       ref.bet.textContent = '🪙 ' + money(seat.bet);
       ref.el.classList.toggle('has-bet', seat.bet > 0 && !(st.phase === 'showdown' || st.phase === 'handover'));
-      ref.win.textContent = '👑 +' + money(seat.winAmount);
+      ref.win.textContent = '👑 +' + money(seat.winAmount) + '원';
       ref.win.classList.toggle('show', seat.winAmount > 0 && !seqLive);
       // 공개된 좌석의 최종 조합 배지 (예: '투 페어 · A·Q') — 중도 입장 대기 좌석은 안내 배지
       var combo = '';
@@ -1293,6 +1297,28 @@
       }
     } else {
       S.lastTotalBet = st.seats.map(function (s) { return s.totalBet || 0; });
+    }
+
+    // 참가자(친구) 화면에서도 방장 화면처럼 액션 배지·칩 이동과 함께 효과음을 들려준다 (v8 · 섯다 v2.20.0 방식)
+    //  · 서버 상태를 받아 그리는 참가자(isHost=false)만 — 방장은 자기 행동 때 이미 효과음을 낸다
+    if (S.mode === 'online' && window.Online && window.Online.O && window.Online.O.user && window.Online.O.isHost === false) {
+      var gActSig = st.handNo + '|' + st.phase + '|' + st.seats.map(function (s) { return (s.lastAction || '·') + (s.folded ? 'f' : '') + (s.allIn ? 'a' : ''); }).join(',');
+      if (S._guestActSig && S._guestActSig !== gActSig) {
+        if (S._guestHandNo && S._guestHandNo !== st.handNo) { sfx('deal'); }
+        else if (S._guestPhase !== 'showdown' && (st.phase === 'showdown' || st.phase === 'handover')) { sfx('showdown'); }
+        else {
+          var changedAct = null;
+          st.seats.forEach(function (s, i) {
+            var key = st.handNo + '|' + (s.lastAction || '') + (s.folded ? 'f' : '') + (s.allIn ? 'a' : '');
+            if (S._guestSeatAct && S._guestSeatAct[i] !== key && s.lastAction) changedAct = s.lastAction;
+          });
+          if (changedAct) sfx(changedAct === 'allin' ? 'allin' : changedAct === 'fold' ? 'fold' : changedAct === 'check' ? 'check' : (changedAct === 'bet' || changedAct === 'raise') ? 'raise' : 'call');
+        }
+      }
+      S._guestActSig = gActSig;
+      S._guestHandNo = st.handNo;
+      S._guestPhase = st.phase;
+      S._guestSeatAct = st.seats.map(function (s) { return st.handNo + '|' + (s.lastAction || '') + (s.folded ? 'f' : '') + (s.allIn ? 'a' : ''); });
     }
 
     renderActions();
@@ -1937,52 +1963,139 @@
   }
 
   function myChipBalance() {
-    var O = onlineState();
-    if (O && O.user && O.profile) return Math.max(0, O.profile.chips || 0);
-    return guestChips();
+    return walletChips();
   }
 
-  /* ---------------- 내 칩 자산 (지갑) ---------------- */
-  // 로그인: holdem_users/{uid}.chips · 비로그인: localStorage['holdem_chips']
-  var WALLET_KEY = 'holdem_chips';
+  /* =========================================================
+     💱 원화 통장 + 4종류 칩 (v8 · 2026-12-17 개편)
+     ---------------------------------------------------------
+     · 모든 돈의 단위는 원(₩)이다. 기존 계정의 칩은 1칩 = 2원으로 일괄 환전했다.
+     · 통장(bank): 원화 잔액. 게임에 걸리지 않고 안전하게 보관된다.
+     · 지갑(wallet): 환전소에서 통장의 원을 바꾼 4종류 칩의 합계 금액.
+         만원칩(10,000) · 10만원칩(100,000) · 50만원칩(500,000) · 100만원칩(1,000,000)
+     · 지갑 금액은 항상 만원(10,000원) 단위로 유지된다. 게임 정산에서 만원 미만의
+       잔돈이 생기면 자동으로 통장(원)으로 보낸다.
+     ========================================================= */
+  var MIN_UNIT = 10000;
+  var CHIP_TYPES = [
+    { key: 'c1', v: 10000, name: '만원칩', short: '1만', tone: 'red',
+      body: '#c0392b', deep: '#8f2318', edge: '#f7efe0', ring: '#f7efe0', center: '#fbf4e6', ink: '#9b2418', text: '1만' },
+    { key: 'c10', v: 100000, name: '10만원칩', short: '10만', tone: 'black',
+      body: '#15191e', deep: '#0b0e11', edge: '#e6bf63', ring: '#e6bf63', center: '#f6e8c0', ink: '#1a1a1a', text: '10만' },
+    { key: 'c50', v: 500000, name: '50만원칩', short: '50만', tone: 'purple',
+      body: '#5b2a86', deep: '#3d1a5e', edge: '#ecdeff', ring: '#d8bdff', center: '#f4ecff', ink: '#48217a', text: '50만' },
+    { key: 'c100', v: 1000000, name: '100만원칩', short: '100만', tone: 'gold',
+      body: '#6e1423', deep: '#4a0c17', edge: '#f1d58a', ring: '#d9b45c', center: '#fbf1d2', ink: '#6e1423', text: '100만' }
+  ];
+  var START_CHIP_VALUE = 300000;    // 신규 계정·비로그인 시작 칩 (300,000원 = 10만원칩 3장)
+  var QUICK_STACK = 300000;         // ⚡ 빠른 8인 대전은 잔고와 상관없이 항상 300,000원으로 시작
+  var WALLET_KEY = 'holdem_chips_won';     // 비로그인 지갑(원)
+  var BANK_KEY = 'holdem_bank_won';        // 비로그인 통장(원)
   var WALLET_BACKUP_KEY = 'holdem_chips_backup';   // 로그인 계정용 로컬 백업 { chips, at }
-  var BANK_KEY = 'holdem_bank';                    // 통장(보관 칩) — 비로그인
-  var BANK_BACKUP_KEY = 'holdem_bank_backup';      // 로그인 계정용 통장 로컬 백업
-  var START_CHIPS = 2000;      // 신규(처음 한 번) 받는 칩 — 파산해도 자동으로 다시 들어오지 않는다
-  var QUICK_STACK = 2000;      // ⚡ 빠른 8인 대전은 잔고와 상관없이 항상 2,000칩으로 시작
-  var walletMem = null;        // 저장소를 읽지 못해도 2,000으로 되돌아가지 않게 하는 마지막 지갑 값
+  var BANK_BACKUP_KEY = 'holdem_bank_backup';      // 로그인 계정용 통장 로컬 백업 { bank, at }
+  var walletMem = null;
   var bankMem = null;
 
+  function wonFmt(n) { return money(n) + '원'; }
+  function snapUnit(n) { n = Math.floor(Number(n) || 0); return n - (n % MIN_UNIT); }
+
+  /* 금액(원) → 4종류 칩 개수 [만원, 10만, 50만, 100만] (큰 칩부터 그리디) */
+  function breakdownChips(won) {
+    var left = Math.max(0, snapUnit(won));
+    var out = [0, 0, 0, 0];
+    for (var i = CHIP_TYPES.length - 1; i >= 0; i--) {
+      var v = CHIP_TYPES[i].v;
+      out[i] = Math.floor(left / v);
+      left -= out[i] * v;
+    }
+    return out;
+  }
+  function chipsValueOf(counts) {
+    var v = 0;
+    for (var i = 0; i < CHIP_TYPES.length; i++) v += Math.max(0, Math.floor(Number(counts && counts[i]) || 0)) * CHIP_TYPES[i].v;
+    return v;
+  }
+  /* 홈·환전소에서 보여 주는 보유 칩 개수 */
+  function chipCounts() { return breakdownChips(walletChips()); }
+
+  /* ---- 4종 칩 디자인 (실제 카지노 홀덤 칩: 엣지 스팟 · 안쪽 링 · 중앙 액면가) ---- */
+  function chipSvg(i, cls) {
+    var t = CHIP_TYPES[i];
+    if (!t) return '';
+    var fs = i === 3 ? 9.6 : (i === 2 ? 11.2 : 12.2);
+    return '<svg class="pchip ' + (cls || '') + '" viewBox="0 0 64 64" role="img" aria-label="' + t.name + '" focusable="false">' +
+      '<circle cx="32" cy="32" r="30" fill="' + t.deep + '"/>' +
+      '<circle cx="32" cy="32" r="29.4" fill="' + t.body + '"/>' +
+      '<circle cx="32" cy="32" r="27.3" fill="none" stroke="' + t.edge + '" stroke-width="6.2" pathLength="120" stroke-dasharray="7 8"/>' +
+      '<circle cx="32" cy="32" r="22.6" fill="' + t.deep + '"/>' +
+      '<circle cx="32" cy="32" r="21.6" fill="none" stroke="' + t.ring + '" stroke-width="1.5"/>' +
+      '<circle cx="32" cy="32" r="18.4" fill="' + t.center + '"/>' +
+      '<circle cx="32" cy="32" r="18.4" fill="none" stroke="' + t.body + '" stroke-width="1.1" opacity=".55"/>' +
+      '<text x="32" y="' + (fs > 11 ? 36.2 : 35.6) + '" text-anchor="middle" font-size="' + fs + '" font-weight="800" font-family="-apple-system,BlinkMacSystemFont,Pretendard,Apple SD Gothic Neo,sans-serif" fill="' + t.ink + '" letter-spacing="-.4">' + t.text + '</text>' +
+      '<path d="M32 8.4l1.8 2.6-1.8 2.6-1.8-2.6z" fill="' + t.edge + '" opacity=".9"/>' +
+      '</svg>';
+  }
+
+  /* ---- 비로그인(기기 저장) ---- */
   function guestChips() {
     var raw = null;
     try { raw = localStorage.getItem(WALLET_KEY); } catch (e) { raw = null; }
     if (raw == null || raw === '' || !isFinite(Number(raw))) {
-      // 저장값을 읽지 못했다고 2,000으로 되돌리지 않는다 — 이번 판에서 알고 있는 값을 그대로 쓴다
-      return walletMem == null ? START_CHIPS : Math.max(0, Math.floor(walletMem));
+      // 예전(v7) 비로그인 저장값이 있으면 1원 = 2원으로 통장으로 옮긴다
+      var oldC = null, oldB = null;
+      try { oldC = localStorage.getItem('holdem_chips'); oldB = localStorage.getItem('holdem_bank'); } catch (e2) { /* ignore */ }
+      if (oldC != null || oldB != null) {
+        var bank0 = ((Number(oldC) || 0) + (Number(oldB) || 0)) * 2;
+        try { localStorage.setItem(BANK_KEY, String(bank0)); localStorage.setItem(WALLET_KEY, '0'); } catch (e3) { /* ignore */ }
+        bankMem = bank0; walletMem = 0;
+        return 0;
+      }
+      return walletMem == null ? START_CHIP_VALUE : Math.max(0, Math.floor(walletMem));
     }
-    walletMem = Math.max(0, Math.floor(Number(raw)));
+    walletMem = snapUnit(Number(raw));
     return walletMem;
   }
 
   function guestSetChips(n) {
-    walletMem = Math.max(0, Math.floor(Number(n) || 0));
+    n = Math.max(0, Math.floor(Number(n) || 0));
+    var chips = snapUnit(n);
+    var odd = n - chips;
+    walletMem = chips;
     try { localStorage.setItem(WALLET_KEY, String(walletMem)); } catch (e) { /* ignore */ }
+    if (odd > 0) guestSetBank(guestBank() + odd);       // 만원 미만 잔돈은 통장(원)으로 자동 환산
     return walletMem;
   }
 
-  // 로그인 상태의 로컬 백업 — 서버 저장이 늦거나 실패해도 다음 접속에 마지막 자산을 되살린다
+  // 로그인 상태의 로컬 백업 — 서버 저장이 늦거나 실패해도 다음 접속에 마지막 값을 되살린다
   function writeChipsBackup(n) {
     try { localStorage.setItem(WALLET_BACKUP_KEY, JSON.stringify({ chips: Math.max(0, Math.floor(n || 0)), at: Date.now() })); } catch (e) { /* ignore */ }
+  }
+
+  /* 예전(v7) 프로필 → 원화 프로필 변환 (서버 마이그레이션 전에도 화면이 맞도록 메모리에서 처리) */
+  function profileIsLegacy(p) {
+    return !!p && p.wonV !== 2 && typeof p.bank !== 'number';
+  }
+  function syncProfileWon(p) {
+    if (!p) return p;
+    if (profileIsLegacy(p)) {
+      var oldChips = Math.max(0, Math.floor(Number(p.chips) || 0));
+      var oldBank = Math.max(0, Math.floor(Number(p.bankChips) || 0));
+      p.bank = (oldChips + oldBank) * 2;
+      p.chips = 0;
+      p.wonV = 2;
+    }
+    if (typeof p.chips !== 'number' || !isFinite(p.chips)) p.chips = 0;
+    if (typeof p.bank !== 'number' || !isFinite(p.bank)) p.bank = 0;
+    p.chips = snapUnit(p.chips);
+    p.bank = Math.max(0, Math.floor(p.bank));
+    return p;
   }
 
   function walletChips() {
     var O = onlineState();
     if (O && O.user && O.profile) {
-      var v = O.profile.chips;
-      if (typeof v === 'number' && isFinite(v)) return Math.max(0, Math.floor(v));
-      // 프로필을 아직 못 읽었으면 마지막으로 저장해 둔 내 지갑 값을 쓴다 (2,000 으로 떨어지지 않게)
-      var bk = readChipsBackup();
-      return bk ? bk.chips : START_CHIPS;
+      syncProfileWon(O.profile);
+      return Math.max(0, Math.floor(O.profile.chips || 0));
     }
     return guestChips();
   }
@@ -1991,13 +2104,18 @@
     n = Math.max(0, Math.floor(Number(n) || 0));
     var O = onlineState();
     if (O && O.user && O.profile) {
-      writeChipsBackup(n);
-      if (Math.floor(O.profile.chips || 0) !== n) {
-        O.profile.chips = n;
-        if (window.Online && window.Online.queueChips) window.Online.queueChips(n);
-        else if (window.Online && window.Online.saveProfile) window.Online.saveProfile({ chips: n });
+      syncProfileWon(O.profile);
+      var chips = snapUnit(n);
+      var odd = n - chips;
+      writeChipsBackup(chips);
+      if (odd > 0) bankSet(bankChips() + odd);       // 만원 미만 잔돈은 통장으로 자동 환산
+      if (Math.floor(O.profile.chips || 0) !== chips) {
+        O.profile.chips = chips;
+        O.profile.wonV = 2;
+        if (window.Online && window.Online.queueChips) window.Online.queueChips(chips);
+        else if (window.Online && window.Online.saveProfile) window.Online.saveProfile({ chips: chips });
       }
-      return n;
+      return chips;
     }
     return guestSetChips(n);
   }
@@ -2031,9 +2149,8 @@
     }
   }
 
-  /* ---------------- 통장(보관 칩) ---------------- */
-  // 로그인: holdem_users/{uid}.bankChips · 비로그인: localStorage['holdem_bank']
-  //  통장에 넣은 칩은 테이블에 걸리지 않으므로, 한 판에 전 재산을 잃는 일을 막을 수 있다.
+  /* ---------------- 통장(원화) ---------------- */
+  // 로그인: holdem_users/{uid}.bank (원) · 비로그인: localStorage['holdem_bank_won']
   function guestBank() {
     var raw = null;
     try { raw = localStorage.getItem(BANK_KEY); } catch (e) { raw = null; }
@@ -2051,12 +2168,15 @@
   }
 
   function writeBankBackup(n) {
-    try { localStorage.setItem(BANK_BACKUP_KEY, JSON.stringify({ bankChips: Math.max(0, Math.floor(n || 0)), at: Date.now() })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(BANK_BACKUP_KEY, JSON.stringify({ bank: Math.max(0, Math.floor(n || 0)), at: Date.now() })); } catch (e) { /* ignore */ }
   }
 
   function bankChips() {
     var O = onlineState();
-    if (O && O.user && O.profile) return Math.max(0, Math.floor(O.profile.bankChips || 0));
+    if (O && O.user && O.profile) {
+      syncProfileWon(O.profile);
+      return Math.max(0, Math.floor(O.profile.bank || 0));
+    }
     return guestBank();
   }
 
@@ -2064,11 +2184,13 @@
     n = Math.max(0, Math.floor(Number(n) || 0));
     var O = onlineState();
     if (O && O.user && O.profile) {
+      syncProfileWon(O.profile);
       writeBankBackup(n);
-      if (Math.floor(O.profile.bankChips || 0) !== n) {
-        O.profile.bankChips = n;
+      if (Math.floor(O.profile.bank || 0) !== n) {
+        O.profile.bank = n;
+        O.profile.wonV = 2;
         if (window.Online && window.Online.queueBank) window.Online.queueBank(n);
-        else if (window.Online && window.Online.saveProfile) window.Online.saveProfile({ bankChips: n });
+        else if (window.Online && window.Online.saveProfile) window.Online.saveProfile({ bank: n });
       }
       return n;
     }
@@ -2080,42 +2202,166 @@
     return bankSet(bankChips() + Math.round(delta));
   }
 
-  // 전체 자산 = 지갑 + 통장
+  /* 보상·환급(원)은 통장으로 — 예전 walletAdd 자리를 대신한다 */
+  function rewardWon(delta) { return bankAdd(delta); }
+
+  // 전체 자산 = 지갑 칩 + 통장(원)
   function totalAssets() { return walletChips() + bankChips(); }
 
-  // 통장 입금/출금 — { ok, msg, amount, wallet, bank }
+  /* ---------------- 💱 환전소: 통장(원) ↔ 4종류 칩 ---------------- */
+  // 칩 사기: 통장에서 count×단가 원을 빼고 그 칩을 count장 산다
+  function exchangeBuy(idx, count) {
+    var t = CHIP_TYPES[idx];
+    count = Math.floor(Number(count) || 0);
+    if (!t) return { ok: false, msg: '없는 칩이에요.' };
+    if (count <= 0) return { ok: false, msg: '바꿀 칩 개수를 1장 이상 넣어 주세요.' };
+    var cost = t.v * count;
+    var bank = bankChips();
+    if (bank < cost) return { ok: false, msg: '통장이 부족해요 — ' + t.name + ' ' + count + '장에 ' + money(cost) + '원이 필요해요 (통장 ' + money(bank) + '원)' };
+    bankSet(bank - cost);
+    walletSet(walletChips() + cost);
+    flushWallet();
+    paintHome();
+    if ($('exchangeModal') && !$('exchangeModal').hidden) paintExchange();
+    return { ok: true, idx: idx, count: count, cost: cost, bank: bankChips(), wallet: walletChips(), counts: chipCounts(),
+      msg: '💱 통장 ' + money(cost) + '원 → ' + t.name + ' ' + count + '장으로 바꿨어요' };
+  }
+
+  // 칩 팔기: 가진 칩 count장을 통장(원)으로 되돌린다
+  function exchangeSell(idx, count) {
+    var t = CHIP_TYPES[idx];
+    count = Math.floor(Number(count) || 0);
+    if (!t) return { ok: false, msg: '없는 칩이에요.' };
+    if (count <= 0) return { ok: false, msg: '되돌릴 칩 개수를 1장 이상 넣어 주세요.' };
+    var have = breakdownChips(walletChips())[idx] || 0;
+    if (have < count) return { ok: false, msg: t.name + '이 ' + have + '장뿐이에요.' };
+    var won = t.v * count;
+    walletSet(walletChips() - won);
+    bankSet(bankChips() + won);
+    flushWallet();
+    paintHome();
+    if ($('exchangeModal') && !$('exchangeModal').hidden) paintExchange();
+    return { ok: true, idx: idx, count: count, won: won, bank: bankChips(), wallet: walletChips(), counts: chipCounts(),
+      msg: '💱 ' + t.name + ' ' + count + '장 → 통장 ' + money(won) + '원으로 되돌렸어요' };
+  }
+
+  function exchangeSellAll() {
+    var counts = chipCounts();
+    var totalWon = 0, n = 0;
+    for (var i = 0; i < CHIP_TYPES.length; i++) { if (counts[i] > 0) { totalWon += counts[i] * CHIP_TYPES[i].v; n += counts[i]; } }
+    if (!n) return { ok: false, msg: '되돌릴 칩이 없어요.' };
+    walletSet(0);
+    bankSet(bankChips() + totalWon);
+    flushWallet();
+    paintHome();
+    if ($('exchangeModal') && !$('exchangeModal').hidden) paintExchange();
+    return { ok: true, count: n, won: totalWon, bank: bankChips(), wallet: walletChips(), counts: chipCounts(),
+      msg: '💱 칩 ' + n + '장을 모두 통장 ' + money(totalWon) + '원으로 되돌렸어요' };
+  }
+
+  function exchangeInfo() {
+    var counts = chipCounts();
+    return { bank: bankChips(), wallet: walletChips(), total: totalAssets(), counts: counts, chips: CHIP_TYPES };
+  }
+
+  // 통장 ↔ 지갑 이동 (칩 환전의 옛 이름 호환) — 만원(10,000원) 단위
   function bankMove(dir, amountRaw) {
     var amount = Math.floor(Number(String(amountRaw == null ? '' : amountRaw).replace(/[^0-9]/g, '')) || 0);
+    amount = snapUnit(amount);
     var wallet = walletChips(), bank = bankChips();
-    if (!amount) return { ok: false, msg: '옮길 금액을 입력해 주세요.' };
+    if (!amount) return { ok: false, msg: '옮길 금액을 만원(10,000원) 이상으로 입력해 주세요.' };
     if (dir === 'in') {
-      if (wallet <= 0) return { ok: false, msg: '지갑에 옮길 칩이 없어요.' };
-      if (amount > wallet) return { ok: false, msg: '지갑에는 ' + money(wallet) + '칩까지 넣을 수 있어요.' };
+      if (wallet <= 0) return { ok: false, msg: '지갑에 환전할 칩이 없어요.' };
+      if (amount > wallet) return { ok: false, msg: '지갑에는 ' + money(wallet) + '원까지 있어요.' };
       walletSet(wallet - amount);
       bankSet(bank + amount);
-      if (S.quick) S.quickBaseWallet = Math.max(0, (S.quickBaseWallet || 0) - amount);  // 빠른 대전 중 통장 이체
+      if (S.quick) S.quickBaseWallet = Math.max(0, (S.quickBaseWallet || 0) - amount);
       flushWallet();
-      return { ok: true, amount: amount, wallet: wallet - amount, bank: bank + amount, msg: '🏦 통장에 ' + money(amount) + '칩을 넣었어요' };
+      return { ok: true, amount: amount, wallet: wallet - amount, bank: bank + amount, msg: '🏦 통장에 ' + money(amount) + '원을 넣었어요' };
     }
     if (bank <= 0) return { ok: false, msg: '통장이 비어 있어요.' };
-    if (amount > bank) return { ok: false, msg: '통장에는 ' + money(bank) + '칩까지 있어요.' };
+    if (amount > bank) return { ok: false, msg: '통장에는 ' + money(bank) + '원까지 있어요.' };
     bankSet(bank - amount);
     walletSet(wallet + amount);
-    if (S.quick) S.quickBaseWallet = (S.quickBaseWallet || 0) + amount;              // 빠른 대전 중 통장 이체
+    if (S.quick) S.quickBaseWallet = (S.quickBaseWallet || 0) + amount;
     flushWallet();
-    return { ok: true, amount: amount, wallet: wallet + amount, bank: bank - amount, msg: '💵 통장에서 ' + money(amount) + '칩을 꺼냈어요' };
+    return { ok: true, amount: amount, wallet: wallet + amount, bank: bank - amount, msg: '💵 통장에서 ' + money(amount) + '원을 꺼내 칩으로 바꿨어요' };
   }
 
-  // 로그인 계정의 로컬 통장 백업 (online.js 가 읽는다)
-  function readBankBackup() {
-    try {
-      var v = JSON.parse(localStorage.getItem(BANK_BACKUP_KEY) || 'null');
-      if (!v || !isFinite(Number(v.bankChips))) return null;
-      return { bankChips: Math.max(0, Math.floor(Number(v.bankChips))), at: Number(v.at) || 0 };
-    } catch (e) { return null; }
+  /* ---------------- 💱 환전소 모달 ---------------- */
+  function exchangeBuyRowHtml(i, counts) {
+    var t = CHIP_TYPES[i];
+    var can = Math.floor(bankChips() / t.v);
+    return '<div class="ex-row" data-ex-row="' + i + '">' +
+      '<span class="ex-chip">' + chipSvg(i) + '</span>' +
+      '<span class="ex-info"><b>' + t.name + '</b><i>' + money(t.v) + '원</i>' +
+        '<small>통장으로 최대 ' + can + '장</small></span>' +
+      '<span class="ex-ctl"><button type="button" class="ex-dec" data-ex-dec="' + i + '" aria-label="한 장 줄이기">−</button>' +
+        '<input class="ex-in" id="exBuy' + i + '" type="number" inputmode="numeric" min="0" step="1" value="1" aria-label="' + t.name + ' 바꿀 개수">' +
+        '<button type="button" class="ex-inc" data-ex-inc="' + i + '" aria-label="한 장 늘리기">+</button>' +
+        '<button type="button" class="ex-go buy" data-ex-buy="' + i + '">환전</button></span></div>';
+  }
+  function exchangeSellRowHtml(i, counts) {
+    var t = CHIP_TYPES[i];
+    var have = counts ? counts[i] : 0;
+    return '<div class="ex-row' + (have ? '' : ' empty') + '" data-ex-row="' + i + '">' +
+      '<span class="ex-chip">' + chipSvg(i) + '</span>' +
+      '<span class="ex-info"><b>' + t.name + '</b><i>' + money(have) + '장 · ' + money(have * t.v) + '원</i>' +
+        '<small>가진 칩</small></span>' +
+      '<span class="ex-ctl"><button type="button" class="ex-go sell" data-ex-sell="' + i + '"' + (have ? '' : ' disabled') + '>1장 되돌리기</button>' +
+        '<button type="button" class="ex-go all" data-ex-sellall="' + i + '"' + (have ? '' : ' disabled') + '>전부</button></span></div>';
   }
 
-  /* ---------------- 통장 입출금 UI ---------------- */
+  function paintExchange() {
+    var info = exchangeInfo();
+    var sum = $('exSummary');
+    if (sum) {
+      sum.innerHTML =
+        '<div class="ex-sum-item bank"><span>🏦 통장</span><b>' + money(info.bank) + '원</b></div>' +
+        '<div class="ex-sum-item wallet"><span>🪙 지갑 칩</span><b>' + money(info.wallet) + '원</b></div>' +
+        '<div class="ex-sum-item total"><span>총 자산</span><b>' + money(info.total) + '원</b></div>' +
+        '<div class="ex-wallet-chips">' + CHIP_TYPES.map(function (t, i) {
+          return '<span class="ex-have' + (info.counts[i] ? '' : ' zero') + '">' + chipSvg(i) + '<b>×' + info.counts[i] + '</b></span>';
+        }).join('') + '</div>';
+    }
+    var body = $('exBody');
+    if (!body) return;
+    body.innerHTML =
+      '<section class="ex-sec"><h3>🏦 통장 → 칩 <span>통장의 원으로 4종류 칩을 삽니다</span></h3>' +
+        [0, 1, 2, 3].map(function (i) { return exchangeBuyRowHtml(i, info.counts); }).join('') +
+      '</section>' +
+      '<section class="ex-sec"><h3>🪙 칩 → 통장 <span>가진 칩을 원으로 되돌립니다</span></h3>' +
+        [0, 1, 2, 3].map(function (i) { return exchangeSellRowHtml(i, info.counts); }).join('') +
+        '<button type="button" class="ex-sell-all" id="exSellAll"' + (info.wallet > 0 ? '' : ' disabled') + '>모든 칩을 통장으로 되돌리기</button>' +
+      '</section>' +
+      '<p class="ex-note">※ 칩은 액면가 그대로 통장과 오갑니다. 실제 돈은 오가지 않는 가상 칩이에요. 게임에서는 4종류 칩을 만원(10,000원) 단위로 베팅하고, 만원 미만 잔돈은 자동으로 통장(원)에 들어갑니다.</p>';
+  }
+
+  function openExchange() {
+    paintExchange();
+    openModal('exchangeModal');
+  }
+
+  function exCountVal(i) {
+    var el = $('exBuy' + i);
+    return Math.max(0, Math.floor(Number(el && el.value) || 0));
+  }
+  function exSetCount(i, n) {
+    var el = $('exBuy' + i);
+    if (el) el.value = String(Math.max(0, Math.floor(Number(n) || 0)));
+  }
+  function exDoBuy(i) {
+    var res = exchangeBuy(i, exCountVal(i));
+    toast(res.msg);
+    if (res.ok) exSetCount(i, 1);
+  }
+  function exDoSell(i, all) {
+    var have = chipCounts()[i] || 0;
+    var res = exchangeSell(i, all ? have : 1);
+    toast(res.msg);
+  }
+
+  /* ---------------- 통장 입출금 UI (옛 함수 호환) ---------------- */
   function setBankInput(v) {
     var el = $('bankAmount');
     if (el) el.value = v ? money(v) : '';
@@ -2133,8 +2379,6 @@
     if (res.ok) {
       setBankInput(0);
       paintHome();
-      var bv = $('bankValue');
-      if (bv) { bv.classList.remove('bump'); void bv.offsetWidth; bv.classList.add('bump'); }
     } else if (note) {
       note.textContent = res.msg;
       note.classList.add('bad');
@@ -2143,16 +2387,17 @@
 
   /* ---------------- 쿠폰 ---------------- */
   // 사용할 수 있는 쿠폰 코드 — 대소문자·공백은 무시한다
+  // v8 — 쿠폰 보상은 원(₩)이며 통장으로 들어간다. 예전 5,000원 쿠폰 6종 = 10,000원
   var COUPONS = {
-    'WELCOME': 2000,
-    'CHUNSAM777': 5000,
-    'LUCKY2026': 3000,
-    'HOLDEM10000': 10000,
-    'ROYAL5000': 5000,
-    'FLUSH5000': 5000,
-    'ALLIN5000': 5000,
-    'WINTER5000': 5000,
-    'ACE5000': 5000
+    'WELCOME': 4000,
+    'CHUNSAM777': 10000,
+    'LUCKY2026': 6000,
+    'HOLDEM10000': 20000,
+    'ROYAL5000': 10000,
+    'FLUSH5000': 10000,
+    'ALLIN5000': 10000,
+    'WINTER5000': 10000,
+    'ACE5000': 10000
   };
   var USED_COUPON_KEY = 'holdem_used_coupons';
 
@@ -2256,25 +2501,16 @@
     }
     var amount = COUPONS[code];
     addUsedCoupon(code);
-    var next;
-    if (S.quick) {
-      // 빠른 대전: 지갑에 바로 넣고 기준점도 올린다 (테이블 칩에 또 넣으면 수익으로 두 번 적립된다)
-      next = walletAdd(amount);
-      S.quickBaseWallet = (S.quickBaseWallet || 0) + amount;
-    } else if (S.table && S.mode !== 'online' && S.table.handNo > 0 && S.table.seats[mySeatIdx()]) {
-      // 연습·온라인: 테이블 위 내 칩에 넣고 정산으로 지갑에 반영한다 (지갑과 따로 더하면 두 번 들어간다)
-      S.table.seats[mySeatIdx()].chips = (S.table.seats[mySeatIdx()].chips || 0) + amount;
-      render();
-      next = walletChips();
-    } else {
-      next = walletAdd(amount);
-    }
+    // v8 — 쿠폰 보상은 전액 통장(원)으로 들어간다 (5천칩 쿠폰 → 10,000원)
+    var next = bankAdd(amount);
     paintHome();
-    return { ok: true, amount: amount, code: code, balance: next, msg: '🎉 ' + money(amount) + ' 칩을 받았어요!' };
+    if ($('exchangeModal') && !$('exchangeModal').hidden) paintExchange();
+    return { ok: true, amount: amount, code: code, balance: next, bank: bankChips(),
+      msg: '🎉 통장에 ' + money(amount) + '원을 받았어요! 💱 환전소에서 칩으로 바꿔 보세요' };
   }
 
   function paintCouponBox() {
-    setText('couponBalance', money(walletChips()));
+    setText('couponBalance', money(bankChips()));
     var list = usedCoupons();
     var box = $('couponUsed');
     if (box) {
@@ -2467,19 +2703,25 @@
       bv2.classList.toggle('long', String(money(bank)).length >= 7);
       bv2.classList.toggle('xlong', String(money(bank)).length >= 9);
     }
+    var wcEl = $('walletChips');
+    if (wcEl) {
+      var cc = chipCounts();
+      wcEl.innerHTML = CHIP_TYPES.map(function (t, i) {
+        return '<span class="wchip' + (cc[i] ? '' : ' zero') + '" title="' + t.name + ' ' + cc[i] + '장 · ' + money(t.v) + '원">' +
+          chipSvg(i) + '<b>×' + cc[i] + '</b></span>';
+      }).join('');
+    }
     setText('chipsRecord', rec.wins + '승 ' + Math.max(0, rec.hands - rec.wins) + '패');
-    setText('chipsManageText', bal <= 0 ? '칩 얻기' : (u ? '칩 관리' : '계정 연동'));
-    var bd = $('bankDeposit'), bw = $('bankWithdraw');
-    if (bd) bd.disabled = bal <= 0;
-    if (bw) bw.disabled = bank <= 0;
+    setText('chipsManageText', bal <= 0 ? '환전소 가기' : (u ? '내 지갑·계정' : '계정 연동'));
     var note = $('bankNote');
     if (note) {
       note.classList.remove('bad');
       note.textContent = bank > 0
-        ? '통장의 ' + money(bank) + '칩은 게임에 걸리지 않아요'
-        : '통장에 넣은 칩은 게임에 걸리지 않아요';
+        ? '통장의 ' + money(bank) + '원은 게임에 걸리지 않아요 · 💱 환전소에서 칩으로 바꿔 베팅하세요'
+        : '지갑 칩 ' + money(bal) + '원으로 베팅해요 · 💱 환전소에서 통장의 원을 칩으로 바꿀 수 있어요';
     }
-    setText('stackInfo', '지갑에 있는 ' + money(bal) + '칩 전부를 들고 테이블에 앉아요 · AI도 같은 금액으로 시작');
+    setText('stackInfo', '지갑에 있는 칩 ' + money(bal) + '원 전부를 들고 테이블에 앉아요 · AI도 같은 금액으로 시작');
+    if ($('exchangeModal') && !$('exchangeModal').hidden) paintExchange();
 
     var inRoom = !!(O && O.room);
     var soloLive = !!(S.table && S.table.handNo > 0 && S.mode !== 'online');
@@ -2494,7 +2736,7 @@
     } else {
       setText('quickTag', '손해 없음');
       setText('quickTitle', '빠른 8인 대전');
-      setText('quickSub', '2,000칩 시작 · 딴 만큼만 적립');
+      setText('quickSub', '30만원 시작 · 딴 만큼만 지갑에 적립');
     }
     setText('soloSub', S.matchHands > 0 ? ('2~8명 AI와 ' + S.matchHands + '판 매치') : '2~8명 AI와 자유롭게 연습');
 
@@ -2648,22 +2890,29 @@
     if (slider) {
       slider.min = String(la.minTo);
       slider.max = String(Math.max(la.minTo, la.maxTo));
-      slider.step = '1';
+      slider.step = String(MIN_UNIT);
       if (Number(slider.value) !== S.raiseValue) slider.value = String(S.raiseValue);
       slider.disabled = !la.canRaise;
       var pct = la.maxTo > la.minTo ? ((S.raiseValue - la.minTo) / (la.maxTo - la.minTo)) * 100 : 100;
       slider.style.setProperty('--pct', Math.max(0, Math.min(100, pct)).toFixed(1) + '%');
-      slider.setAttribute('aria-valuetext', money(S.raiseValue) + ' 칩');
+      slider.setAttribute('aria-valuetext', money(S.raiseValue) + '원');
     }
 
-    // 스텝 버튼: 최소 베팅 단위(BB) 기준 라벨 · 한계에서 비활성
+    // 스텝 버튼: 만원(10,000원) 단위 라벨 · 한계에서 비활성
     Array.prototype.forEach.call($('raiseBox').querySelectorAll('[data-dir]'), function (b) {
       var dir = Number(b.dataset.dir) < 0 ? -1 : 1;
       var amt = Math.min(stepUnit * (Number(b.dataset.mult) || 1), Math.max(1, la.maxTo - la.minTo));
       var num = b.querySelector('.step-num');
       if (num) num.textContent = (dir > 0 ? '+' : '−') + money(amt);
-      b.setAttribute('aria-label', money(amt) + ' 칩 ' + (dir > 0 ? '늘리기' : '줄이기'));
+      b.setAttribute('aria-label', money(amt) + '원 ' + (dir > 0 ? '늘리기' : '줄이기'));
       b.disabled = !la.canRaise || (dir < 0 ? S.raiseValue <= la.minTo : S.raiseValue >= la.maxTo);
+    });
+
+    // 칩 버튼(만원·10만·50만·100만원칩): 누르면 그 칩 한 장을 베팅 금액에 더한다
+    Array.prototype.forEach.call($('raiseBox').querySelectorAll('[data-chip]'), function (b) {
+      b.disabled = !la.canRaise || S.raiseValue >= la.maxTo;
+      var on = la.canRaise && (S.raiseValue >= Number(b.dataset.chip));
+      b.classList.toggle('on', on);
     });
 
     // 퀵 프리셋: 비활성 표시 + 지금 고른 금액이면 활성 하이라이트
@@ -2675,10 +2924,10 @@
     });
   }
 
-  // 스텝 한 칸 = 최소 베팅 단위(빅 블라인드), 레이즈 가능 범위보다 크면 범위에 맞춤
+  // 최소 베팅 단위 = 만원칩(10,000원). 레이즈 가능 범위가 그보다 좁으면 범위에 맞춤
   function raiseUnit(la, st) {
     var span = Math.max(1, la.maxTo - la.minTo);
-    return Math.max(1, Math.min(st.bb || 1, span));
+    return Math.max(1, Math.min(MIN_UNIT, span));
   }
 
   function setRaiseValue(v) {
@@ -2748,7 +2997,18 @@
     else if (kind === 'half') target = st.currentBet + Math.round((pot + la.toCall) * 0.5);
     else if (kind === 'pot') target = st.currentBet + Math.round(pot + la.toCall);
     else if (kind === 'allin') target = la.maxTo;
-    return Math.max(la.minTo, Math.min(la.maxTo, Math.round(target / st.bb) * st.bb));
+    return Math.max(la.minTo, Math.min(la.maxTo, Math.round(target / MIN_UNIT) * MIN_UNIT));
+  }
+
+  // 칩 버튼(만원·10만·50만·100만칩) — 지금 올리려는 금액에 그 칩 한 장을 더한다
+  function addChipToRaise(val) {
+    var st = S.table; if (!st) return;
+    if (st.toAct !== mySeatIdx() || st.phase === 'showdown' || st.phase === 'handover') return;
+    var la = H.legal(st, mySeatIdx());
+    if (!la.canRaise) return;
+    var base = (S.raiseValue && isFinite(S.raiseValue)) ? S.raiseValue : la.minTo;
+    setRaiseValue(base + Number(val || 0));
+    sfx('chip');
   }
 
   function computeQuick(kind) {
@@ -2776,20 +3036,20 @@
     return meBustedNow();
   }
 
-  // 'waiting'(다음 핸드 대기) | 'cash'(통장에 칩 있음) | 'wallet'(지갑 칩으로 재참여 가능) | 'empty'
+  // 'waiting'(다음 핸드 대기) | 'cash'(통장에 환전할 원이 있음) | 'wallet'(지갑 칩으로 재참여 가능) | 'empty'
   function specPhase() {
     if (S.rejoinChips > 0) return 'waiting';
-    if (bankChips() > 0) return 'cash';
-    if (walletChips() > 0) return 'wallet';
+    if (walletChips() >= MIN_UNIT) return 'wallet';
+    if (bankChips() >= MIN_UNIT) return 'cash';
     return 'empty';
   }
 
   function spectateHint() {
     var phase = specPhase();
-    if (phase === 'waiting') return { txt: '통장에서 ' + money(S.rejoinChips) + '칩을 꺼냈어요 · 다음 핸드부터 다시 참여합니다', good: true };
-    if (phase === 'empty') return { txt: '통장도 비었어요 · ⚡ 빠른 8인 대전이나 쿠폰으로 칩을 모아 보세요', good: false };
-    if (phase === 'wallet') return { txt: '지갑에 ' + money(walletChips()) + '칩이 있어요 · 다음 핸드부터 다시 참여할 수 있어요', good: false };
-    return { txt: '상대 패를 보면서 기다려요 · 통장에서 꺼내면 다음 핸드부터 다시 참여해요', good: false };
+    if (phase === 'waiting') return { txt: '환전한 ' + money(S.rejoinChips) + '원으로 다음 핸드부터 다시 참여합니다', good: true };
+    if (phase === 'empty') return { txt: '통장·지갑이 비었어요 · ⚡ 빠른 8인 대전이나 쿠폰으로 돈을 모아 보세요', good: false };
+    if (phase === 'wallet') return { txt: '지갑에 칩 ' + money(walletChips()) + '원이 있어요 · 다음 핸드부터 다시 참여할 수 있어요', good: true };
+    return { txt: '상대 패를 보면서 기다려요 · 통장의 원을 환전하면 다음 핸드부터 다시 참여해요', good: false };
   }
 
   function paintSpectatorBar() {
@@ -2808,15 +3068,18 @@
       if (note.textContent !== hint.txt) note.textContent = hint.txt;
       note.classList.toggle('good', hint.good);
     }
-    var cash = $('specCash'), alt = $('specAlt'), out = $('specWithdraw');
+    var cash = $('specCash'), alt = $('specAlt'), out = $('specWithdraw'), pctBox = $('specPct');
     if (cash) {
-      cash.hidden = !(phase === 'cash' || phase === 'wallet');
-      cash.classList.toggle('nobank', phase === 'wallet');
+      cash.hidden = phase !== 'cash' && phase !== 'wallet';
+      cash.classList.toggle('nobank', phase !== 'cash');
     }
+    if (pctBox) pctBox.hidden = phase !== 'cash';
+    var specIn = $('specAmount');
+    if (specIn) specIn.hidden = phase !== 'cash';
     if (alt) alt.hidden = phase !== 'empty';
     if (out) {
-      out.disabled = phase === 'waiting';
-      var label = phase === 'wallet' ? '💵 지갑 칩으로 다시 참여' : '💵 통장에서 꺼내기';
+      out.disabled = phase === 'waiting' || phase === 'empty';
+      var label = phase === 'wallet' ? '🪙 지갑 칩으로 다시 참여' : '💱 통장에서 환전해 다시 참여';
       if (out.textContent !== label) out.textContent = label;
     }
   }
@@ -2829,22 +3092,24 @@
     if (S.mode === 'online' && window.Online && window.Online.requestRejoin) {
       try { window.Online.requestRejoin(amount); } catch (e) { /* ignore */ }
     }
-    toast((fromWallet ? '지갑에서 ' : '통장에서 ') + money(amount) + '칩을 꺼냈어요 · 다음 핸드부터 다시 참여합니다');
+    toast((fromWallet ? '지갑 칩 ' : '통장에서 환전한 ') + money(amount) + '원으로 다음 핸드부터 다시 참여합니다');
     paintSpectatorBar();
     return true;
   }
 
-  // 관전 컨트롤 바의 꺼내기: 통장이 있으면 통장에서, 비었으면 지갑 칩으로
+  // 관전 컨트롤 바의 재참여: 통장의 원을 칩으로 환전해(만원 단위) 다음 핸드 스택으로 넣는다
   function spectateCashOut(amount) {
+    if (walletChips() >= MIN_UNIT) return requestRejoin(walletChips(), true);
     var bank = bankChips();
-    if (bank > 0) {
-      var res = bankMove('out', Math.min(amount || bank, bank));
+    if (bank >= MIN_UNIT) {
+      var want = snapUnit(Math.min(amount || bank, bank));
+      if (want < MIN_UNIT) { toast('통장에서 만원(10,000원) 이상 환전해야 참여할 수 있어요'); return false; }
+      var res = bankMove('out', want);
       if (!res.ok) { toast(res.msg); return false; }
       paintHome();
       return requestRejoin(res.amount, false);
     }
-    if (walletChips() > 0) return requestRejoin(walletChips(), true);
-    toast('칩이 없어요 · ⚡ 빠른 8인 대전이나 쿠폰으로 칩을 모아 보세요');
+    toast('돈이 없어요 · ⚡ 빠른 8인 대전이나 쿠폰으로 모아 보세요');
     return false;
   }
 
@@ -2871,7 +3136,7 @@
   }
 
   /* ---------------- 게임 흐름 ---------------- */
-  // opts.quick = true 이면 ⚡ 빠른 8인 대전 (2,000칩 고정 시작 · 수익만 적립)
+  // opts.quick = true 이면 ⚡ 빠른 8인 대전 (2,000원 고정 시작 · 수익만 적립)
   function startGame(opts) {
     opts = opts || {};
     /* ⛔ 관리자 지령으로 정지된 계정은 새 게임을 시작할 수 없다 */
@@ -2894,7 +3159,7 @@
     var buy;
     var quickBase = 0;
     if (quick) {
-      // 잔고와 무관하게 항상 2,000칩 — 0칩이어도 들어갈 수 있다
+      // 잔고와 무관하게 항상 2,000원 — 0원이어도 들어갈 수 있다
       S.quick = true;
       S.quickBaseWallet = walletChips();
       S.quickCreditedGain = 0;
@@ -2908,7 +3173,7 @@
       // 일반 게임(연습·온라인)은 고정 바이인이 아니라 내 지갑 칩 전체를 들고 테이블에 앉는다.
       //  · 통장에 넣어 둔 칩은 게임에 걸리지 않는다(= 잃지 않는다)
       var bal = walletChips();
-      if (bal <= 0) { openNeedChips(); return; }
+      if (bal < MIN_UNIT) { openNeedChips(); return; }
       buy = bal;
       S.stack = buy;
     }
@@ -2957,10 +3222,10 @@
         if (!s.isHuman && s.chips <= 0) s.chips = st.stack || S.stack;
       });
     }
-    // 관전 중 통장에서 꺼낸 칩이 있으면 이번 핸드부터 다시 앉는다
+    // 관전 중 통장에서 환전한 칩이 있으면 이번 핸드부터 다시 앉는다
     var rejoined = applyRejoin(st);
     if (rejoined) {
-      toast('통장에서 꺼낸 ' + money(rejoined) + '칩으로 이번 핸드부터 다시 참여해요');
+      toast('통장에서 환전한 ' + money(rejoined) + '원으로 이번 핸드부터 다시 참여해요');
       paintSpectatorBar();
     }
     // 파산해도 나가지 않고 관전자 모드 — 남은 플레이어끼리 계속 진행한다
@@ -2991,9 +3256,9 @@
     S.mySeat = 0;
     S.actionHandler = null;
     S.matchDone = false;
-    S.boss = { lv: Number(o.lv) || 1, name: String(o.name || '보스'), entry: entry, bb: Number(o.bb) || Math.floor(entry / 50) };
-    var bb = Math.max(2, Math.floor(S.boss.bb));
-    var sb = Math.max(1, Math.floor(bb / 2));
+    S.boss = { lv: Number(o.lv) || 1, name: String(o.name || '보스'), entry: entry, bb: Number(o.bb) || 0 };
+    var bb = Math.max(MIN_UNIT * 2, Math.floor(S.boss.bb));
+    var sb = Math.max(MIN_UNIT, Math.floor(Number(o.sb) || bb / 2));
     S.sb = sb; S.bb = bb;
     S.count = 2;
     var st = H.createTableFromSeats([
@@ -3100,7 +3365,7 @@
     setText('matchSub', {
       hands: hands + '판을 모두 마쳤어요',
       sweep: '상대를 모두 물리쳤어요',
-      bust: '칩을 모두 잃어 매치가 끝났어요'
+      bust: '돈을 모두 잃어 매치가 끝났어요'
     }[reason] || (hands + '판 매치가 끝났어요'));
 
     var hero = $('matchHero');
@@ -3108,13 +3373,13 @@
       hero.className = 'res-hero' + (champ.me ? ' mine' : '');
       hero.innerHTML = '<div class="res-crown">' + (champ.me ? '🏆' : '👑') + '</div>' +
         '<div class="res-winner">' + esc(champ.name) + (champ.me ? '<b class="match-champ">우승!</b>' : '') + '</div>' +
-        '<div class="res-prize">' + money(champ.chips) + ' 칩</div>' +
-        '<div class="res-split">최종 보유 칩 · ' + (champ.net >= 0 ? '+' : '-') + money(Math.abs(champ.net)) + ' 손익</div>';
+        '<div class="res-prize">' + money(champ.chips) + ' 원</div>' +
+        '<div class="res-split">최종 보유 금액 · ' + (champ.net >= 0 ? '+' : '-') + money(Math.abs(champ.net)) + ' 손익</div>';
     }
 
     var box = $('matchRanks');
     if (box) {
-      box.innerHTML = '<div class="res-rhead"><span>순위</span><span>플레이어</span><span>최종 칩</span><span>손익</span></div>' +
+      box.innerHTML = '<div class="res-rhead"><span>순위</span><span>플레이어</span><span>최종 금액</span><span>손익</span></div>' +
         rows.map(function (r, k) {
           var cls = r.net > 0 ? 'plus' : (r.net < 0 ? 'minus' : 'zero');
           return '<div class="res-row' + (r.me ? ' me' : '') + (k === 0 ? ' won' : '') + '">' +
@@ -3131,7 +3396,7 @@
     if (meEl && meRow) {
       var rank = rows.indexOf(meRow) + 1;
       meEl.innerHTML = '내 최종 순위 <b>' + rank + '위</b> · ' + money(hands) + '판 합산 <b>' +
-        netTxt(meRow.net) + '칩</b> · <b>' + meRow.wins + '승</b>';
+        netTxt(meRow.net) + '원</b> · <b>' + meRow.wins + '승</b>';
     }
     var again = $('btnMatchAgain');
     if (again) again.textContent = matchLimit() > 0 ? ('다시 ' + matchLimit() + '판 하기') : '한 판 더 하기';
@@ -3225,10 +3490,10 @@
       var potTotal = (res.pots || []).reduce(function (a, p) { return a + (p.amount || 0); }, 0);
       hero.innerHTML = '<div class="res-crown">👑</div>' +
         '<div class="res-winner">' + esc(seatName(top.i)) + ' <b>승리!</b></div>' +
-        '<div class="res-prize">' + (topNet > 0 ? '+' : '') + money(topNet) + ' 칩</div>' +
+        '<div class="res-prize">' + (topNet > 0 ? '+' : '') + money(topNet) + ' 원</div>' +
         (winList.length > 1 ? '<div class="res-split">공동 승리 ' + winList.length + '명 · ' + winList.map(function (w) { return esc(seatName(w.i)); }).join(' · ') + '</div>' : '') +
         (handName ? '<div class="res-handname">' + (topStrong ? '🔥 ' : '') + esc(handName) + '</div>' : '') +
-        (potTotal && potTotal !== topNet ? '<div class="res-pot">이번 판 팟 ' + money(potTotal) + ' 칩</div>' : '');
+        (potTotal && potTotal !== topNet ? '<div class="res-pot">이번 판 팟 ' + money(potTotal) + ' 원</div>' : '');
     } else {
       hero.innerHTML = '<div class="res-crown">🃏</div><div class="res-winner">핸드 종료</div>';
     }
@@ -3239,7 +3504,7 @@
     var iWon = !!winSet[mySeatIdx()];
     banner.className = 'res-banner ' + (iWon ? 'win' : myNet < 0 ? 'lose' : 'even');
     banner.innerHTML = iWon
-      ? '🎉 <b>내가 이겼어요!</b> ' + netTxt(myNet) + ' 칩 획득'
+      ? '🎉 <b>내가 이겼어요!</b> ' + netTxt(myNet) + ' 원 획득'
       : myNet < 0
         ? '😢 아쉬워요 · 내 손익 <b>' + netTxt(myNet) + '</b>'
         : '이번 판은 본전이에요 · <b>' + netTxt(myNet) + '</b>';
@@ -3293,13 +3558,13 @@
     if (hold) {
       hold.hidden = S.mode === 'online';
       hold.textContent = S.boss
-        ? (foeOut ? '보스 칩을 모두 가져왔어요 · 결과와 보상을 확인해 보세요'
-          : (broke ? '내 칩을 모두 잃었어요 · 결과를 확인해 보세요'
+        ? (foeOut ? '보스 스택을 모두 가져왔어요 · 결과와 보상을 확인해 보세요'
+          : (broke ? '내 스택을 모두 잃었어요 · 결과를 확인해 보세요'
             : '보스전 진행 중 · 다음 핸드를 누르면 계속해요'))
         : ((matchLimit() > 0 && st.handNo >= matchLimit())
           ? '매치 마지막 판이에요 · 최종 결과를 확인해 보세요'
-          : (broke ? '파산했어요 · 다음 핸드부터 관전 모드로 상대 패를 볼 수 있어요 ↕ 통장에서 꺼내면 다시 참여해요'
-            : (S.quick ? '빠른 대전 · 번 만큼만 내 잔고에 적립돼요'
+          : (broke ? '파산했어요 · 다음 핸드부터 관전 모드로 상대 패를 볼 수 있어요 ↕ 통장의 원을 환전하면 다시 참여해요'
+            : (S.quick ? '빠른 대전 · 번 만큼만 통장에 적립돼요'
               : '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요')));
     }
   }
@@ -3668,7 +3933,7 @@
   }
   function openRefill() { openNeedChips(); }      // 예전 이름 호환
 
-  // 칩 부족 안내 → ⚡ 빠른 8인 대전으로 바로 (0칩이어도 2,000칩으로 시작)
+  // 칩 부족 안내 → ⚡ 빠른 8인 대전으로 바로 (0원이어도 2,000원으로 시작)
   function goQuickFromNeedChips() {
     closeModal('refillModal');
     var O = onlineState();
@@ -3863,7 +4128,7 @@
     $('homeOnline').addEventListener('click', function () { openOnlineLobby('create'); });
     // 홈: 코드로 방 입장
     $('homeJoin').addEventListener('click', function () { openOnlineLobby('join'); });
-    // 홈: 빠른 8인 대전 (2,000칩 고정 시작 · 수익만 적립) / 이어하기
+    // 홈: 빠른 8인 대전 (2,000원 고정 시작 · 수익만 적립) / 이어하기
     $('homeQuick').addEventListener('click', function () {
       var O = onlineState();
       if (O && O.room) {
@@ -3876,12 +4141,36 @@
       if (S.table && S.table.handNo > 0 && S.mode !== 'online') { render(); return; }
       S.count = 8; syncSegs(); saveSettings(); startGame({ quick: true });
     });
-    // 홈: 칩 관리 / 칩 얻기 / 계정 연동
+    // 홈: 칩 관리 / 환전소 / 계정 연동
     $('chipsManage').addEventListener('click', function () {
+      if (walletChips() < MIN_UNIT && bankChips() >= MIN_UNIT) { openExchange(); return; }
       if (walletChips() <= 0) { openNeedChips(); return; }
       if (window.Online) window.Online.openAccount();
       else toast('계정 기능을 불러오지 못했어요.');
     });
+    // 💱 환전소 열기 (홈 자산 카드 · 하단 유틸 바)
+    var exBtn = $('btnExchange');
+    if (exBtn) exBtn.addEventListener('click', openExchange);
+    var exPill = $('homeExchange');
+    if (exPill) exPill.addEventListener('click', openExchange);
+    var exModal = $('exchangeModal');
+    if (exModal) {
+      exModal.addEventListener('click', function (e) {
+        var b;
+        if ((b = e.target.closest('[data-ex-buy]'))) { exDoBuy(Number(b.dataset.exBuy)); return; }
+        if ((b = e.target.closest('[data-ex-inc]'))) { var i1 = Number(b.dataset.exInc); exSetCount(i1, exCountVal(i1) + 1); return; }
+        if ((b = e.target.closest('[data-ex-dec]'))) { var i2 = Number(b.dataset.exDec); exSetCount(i2, Math.max(0, exCountVal(i2) - 1)); return; }
+        if ((b = e.target.closest('[data-ex-sell]'))) { exDoSell(Number(b.dataset.exSell), false); return; }
+        if ((b = e.target.closest('[data-ex-sellall]'))) { exDoSell(Number(b.dataset.exSellall), true); return; }
+        if (e.target.closest('#exSellAll')) { var r = exchangeSellAll(); toast(r.msg); return; }
+      });
+      exModal.addEventListener('input', function (e) {
+        var t = e.target;
+        if (!t || !t.classList || !t.classList.contains('ex-in')) return;
+        var v = String(t.value || '').replace(/[^0-9]/g, '');
+        if (v !== t.value) t.value = v;
+      });
+    }
     // 통장 입금 / 출금
     var bdBtn = $('bankDeposit');
     if (bdBtn) bdBtn.addEventListener('click', function () { doBankMove('in'); });
@@ -3895,20 +4184,20 @@
         var el = $('specAmount');
         var want = Math.floor(Number(String((el && el.value) || '').replace(/[^0-9]/g, '')) || 0);
         var bank = bankChips();
-        if (bank > 0 && want > 0 && want > bank) { toast('통장에는 ' + money(bank) + '칩까지 있어요'); return; }
-        spectateCashOut(bank > 0 ? (want || bank) : 0);
+        if (bank > 0 && want > 0 && want > bank) { toast('통장에는 ' + money(bank) + '원까지 있어요'); return; }
+        spectateCashOut(walletChips() >= MIN_UNIT ? 0 : (want || bank));
         if (el) el.value = '';
       });
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-spec-pct]'), function (b) {
       b.addEventListener('click', function () {
         var pct = Number(b.dataset.specPct) || 100;
-        var base = bankChips() > 0 ? bankChips() : walletChips();
-        var v = Math.floor((base * pct) / 100);
+        var base = bankChips();
+        var v = snapUnit(Math.floor((base * pct) / 100));
         var el = $('specAmount');
         if (el) el.value = v ? money(v) : '';
         var note = $('specNote');
-        if (note) note.textContent = base > 0 ? ('통장 ' + money(base) + '칩의 ' + pct + '% = ' + money(v) + '칩') : '통장이 비어 있어요';
+        if (note) note.textContent = base >= MIN_UNIT ? ('통장 ' + money(base) + '원의 ' + pct + '% = ' + money(v) + '원 환전') : '통장에 환전할 원이 부족해요 (최소 10,000원)';
       });
     });
     var specAmt = $('specAmount');
@@ -3967,7 +4256,7 @@
         if (note) {
           note.classList.remove('bad');
           note.textContent = base > 0
-            ? ((walletChips() > 0 ? '지갑 ' : '통장 ') + money(base) + '칩의 ' + pct + '% = ' + money(v) + '칩')
+            ? ((walletChips() > 0 ? '지갑 ' : '통장 ') + money(base) + '칩의 ' + pct + '% = ' + money(v) + '원')
             : '지갑과 통장이 모두 비어 있어요';
         }
       });
@@ -4132,7 +4421,7 @@
       });
     });
     // 배경(오버레이) 탭으로 닫기 — 결과·리필 창은 '다음 핸드'로만 닫힌다
-    ['settingsModal', 'guideModal', 'ranksModal', 'leaveModal', 'onlineModal', 'authModal', 'couponModal', 'qrModal'].forEach(function (id) {
+    ['settingsModal', 'guideModal', 'ranksModal', 'leaveModal', 'onlineModal', 'authModal', 'couponModal', 'qrModal', 'exchangeModal'].forEach(function (id) {
       var m = $(id);
       if (!m) return;
       m.addEventListener('click', function (e) { if (e.target === m) closeModal(id); });
@@ -4140,7 +4429,7 @@
     // Esc 로 닫기 (위에 열려 있는 창부터)
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape' && e.key !== 'Esc') return;
-      var order = ['qrModal', 'couponModal', 'authModal', 'onlineModal', 'ranksModal', 'guideModal', 'leaveModal', 'settingsModal'];
+      var order = ['qrModal', 'couponModal', 'exchangeModal', 'authModal', 'onlineModal', 'ranksModal', 'guideModal', 'leaveModal', 'settingsModal'];
       for (var i = 0; i < order.length; i++) {
         var m = $(order[i]);
         if (m && !m.hidden) { closeModal(order[i]); return; }
@@ -4240,6 +4529,8 @@
       });
     }
     $('raiseBox').addEventListener('click', function (e) {
+      var cb = e.target.closest('[data-chip]');
+      if (cb) { if (!cb.disabled) addChipToRaise(Number(cb.dataset.chip)); return; }
       var b = e.target.closest('[data-q]'); if (!b) return;
       computeQuick(b.dataset.q);
     });
@@ -4254,7 +4545,7 @@
     var mAgain = $('btnMatchAgain');
     if (mAgain) {
       mAgain.addEventListener('click', function () {
-        // 빠른 대전은 같은 규칙(2,000칩 시작 · 수익만 적립)으로 새 매치를 연다
+        // 빠른 대전은 같은 규칙(2,000원 시작 · 수익만 적립)으로 새 매치를 연다
         var wasQuick = S.quick;
         closeModal('matchModal');
         S.matchDone = false;
@@ -4289,13 +4580,11 @@
       goBank.addEventListener('click', function () {
         closeModal('refillModal');
         openHome();
-        if (bankChips() > 0) {
-          setBankInput(bankChips());
-          toast('통장에서 꺼낼 금액을 확인하고 [통장에서 빼기]를 눌러 주세요');
-          var el = $('bankAmount');
-          if (el) { try { el.focus(); el.select(); } catch (e) { /* ignore */ } }
+        if (bankChips() >= MIN_UNIT) {
+          openExchange();
+          toast('💱 환전소에서 통장의 원을 칩으로 바꿔 보세요');
         } else {
-          toast('통장도 비어 있어요 · 쿠푼이나 ⚡ 빠른 8인 대전으로 칩을 모아 보세요');
+          toast('통장도 비어 있어요 · 🎟 쿠폰이나 ⚡ 빠른 8인 대전으로 모아 보세요');
         }
       });
     }
@@ -4336,6 +4625,14 @@
     bind();
     syncSegs();
     setPanelTab('analysis');
+    // 베팅 칩 버튼 — 실제 카지노 칩 디자인(만원·10만·50만·100만원칩) 4종
+    var cbtnBox = $('chipBtns');
+    if (cbtnBox) {
+      cbtnBox.innerHTML = CHIP_TYPES.map(function (t, i) {
+        return '<button type="button" class="cbtn tone-' + t.tone + '" data-chip="' + t.v + '" aria-label="' + t.name + ' 더하기 (' + money(t.v) + '원)">' +
+          chipSvg(i, 'cbtn-img') + '<span class="cbtn-tx">+' + t.short + '</span></button>';
+      }).join('');
+    }
 
     // 테스트/디버그 훅
     window.__holdem = {
@@ -4362,8 +4659,10 @@
         };
       },
       getStats: function () { return S.stats; },
-      bank: function () { return { wallet: walletChips(), bank: bankChips(), total: totalAssets() }; },
+      bank: function () { return { wallet: walletChips(), bank: bankChips(), total: totalAssets(), counts: chipCounts() }; },
       bankMove: bankMove,
+      exchangeInfo: exchangeInfo, exchangeBuy: exchangeBuy, exchangeSell: exchangeSell, exchangeSellAll: exchangeSellAll,
+      openExchange: openExchange, chipCounts: chipCounts, chipSvg: chipSvg, CHIP_TYPES: CHIP_TYPES, MIN_UNIT: MIN_UNIT,
       get prevHand() { return S.prevHand; },
       get spotlight() {
         var el = document.getElementById('sdSpot');
@@ -4448,7 +4747,10 @@
       startBossGame: startBossGame, bossCheck: bossCheck, finishBoss: finishBoss,
       get boss() { return S.boss; },
       walletChips: walletChips, walletAdd: walletAdd, walletSet: walletSet,
-      bankChips: bankChips, bankMove: bankMove, totalAssets: totalAssets, bankSet: bankSet,
+      bankChips: bankChips, bankMove: bankMove, totalAssets: totalAssets, bankSet: bankSet, bankAdd: bankAdd, rewardWon: rewardWon,
+      exchangeInfo: exchangeInfo, exchangeBuy: exchangeBuy, exchangeSell: exchangeSell, exchangeSellAll: exchangeSellAll,
+      openExchange: openExchange, paintExchange: paintExchange, chipCounts: chipCounts, chipSvg: chipSvg,
+      breakdownChips: breakdownChips, CHIP_TYPES: CHIP_TYPES, MIN_UNIT: MIN_UNIT,
       repairQuickWallet: repairQuickWallet,
       settleStep: settleStep, communityVisible: communityVisible, endRunout: endRunout,
       isRunout: function (st) { return runoutSituation(st || S.table); },

@@ -174,11 +174,11 @@
       rateEl.textContent = '오늘 ' + txt;
       rateEl.classList.toggle('up', up);
       rateEl.classList.toggle('down', down);
-      rateEl.title = '오늘 손익 ' + (t.net >= 0 ? '+' : '−') + money(Math.abs(t.net)) + '칩';
+      rateEl.title = '오늘 손익 ' + (t.net >= 0 ? '+' : '−') + money(Math.abs(t.net)) + '원';
     }
-    if (baseEl) baseEl.textContent = '기준 ' + money(t.base) + '칩';
+    if (baseEl) baseEl.textContent = '기준 ' + money(t.base) + '원';
     if (spentEl) {
-      spentEl.textContent = t.spent > 0 ? '소비 ' + money(t.spent) + '칩' : '';
+      spentEl.textContent = t.spent > 0 ? '소비 ' + money(t.spent) + '원' : '';
       spentEl.hidden = !(t.spent > 0);
     }
     var g = HM.gems();
@@ -211,7 +211,7 @@
       var nextAch = null;
       HM.achList().forEach(function (a) { if (!nextAch && !a.done) nextAch = a; });
       goal.innerHTML =
-        '<div class="cg-row"><span>🦈 다음 보스</span><b>' + esc(nb.name) + ' · ' + money(nb.entry) + '칩</b></div>' +
+        '<div class="cg-row"><span>🦈 다음 보스</span><b>' + esc(nb.name) + ' · ' + money(nb.entry) + '원</b></div>' +
         '<div class="cg-bar"><i style="width:' + bpct + '%"></i></div>' +
         '<div class="cg-row ach"><span>🏅 ' + (nextAch ? esc(nextAch.name) : '모든 업적 달성') + '</span><b>' + pr.done + '/' + pr.total + '</b></div>' +
         '<div class="cg-bar ach"><i style="width:' + apct + '%"></i></div>' +
@@ -526,7 +526,7 @@
     if (it.gacha) return { key: 'gacha', label: (CAT.RARITY[it.rarity] || {}).name + ' 상자' };
     var pr = HM.priceNow(kind, it.id);
     if (it.gem) return { key: 'gem', label: '💎 ' + money(pr.gems), off: pr.off, base: pr.base };
-    if (it.price) return { key: 'price', label: money(pr.chips) + '칩', off: pr.off, base: pr.base };
+    if (it.price) return { key: 'price', label: money(pr.chips) + '원', off: pr.off, base: pr.base };
     if (it.req || it.ch) return HM.unlocked(it) ? { key: 'free', label: '받기' } : { key: 'lock', label: HM.reqText(it) };
     return { key: 'lock', label: '잠김' };
   }
@@ -611,7 +611,7 @@
   /* 되팔기 금액 표기 */
   function sellLabel(kind, it) {
     var v = HM.sellValue(kind, it.id);
-    return v.gems ? '💎' + money(v.gems) : money(v.chips) + '칩';
+    return v.gems ? '💎' + money(v.gems) : money(v.chips) + '원';
   }
 
   function shopCell(kind, it) {
@@ -621,13 +621,13 @@
     var offTag = (!owned && pr.off) ? '<em class="cos-off">' + pr.off + '% OFF</em>' : '';
     var priceLine = '';
     if (owned) {
-      priceLine = '<span class="ci-state">' + (st.key === 'on' ? '장착 중' : '보유') + '</span>';
+      priceLine = '<span class="ci-state">' + (HM.isGift && HM.isGift(kind, it.id) ? '🎁 지급템' : (st.key === 'on' ? '장착 중' : '보유')) + '</span>';
     } else if (st.key === 'locked') {
       priceLine = '<span class="ci-state">' + esc(st.label) + '</span>';
     } else if (it.gacha) {
       priceLine = '<span class="ci-state">' + esc(st.label) + '</span>';
     } else if (it.price) {
-      priceLine = '<span class="ci-state">' + (pr.off ? '<s>' + money(pr.base) + '</s> ' : '') + money(pr.chips) + '칩</span>';
+      priceLine = '<span class="ci-state">' + (pr.off ? '<s>' + money(pr.base) + '</s> ' : '') + money(pr.chips) + '원</span>';
     } else if (it.gem) {
       priceLine = '<span class="ci-state">' + (pr.off ? '<s>💎' + money(pr.base) + '</s> ' : '') + '💎' + money(pr.gems) + '</span>';
     } else {
@@ -637,7 +637,7 @@
     if (owned && HM.sellable(kind, it.id)) {
       sell = '<button class="sellchip" type="button" data-sell="' + kind + ':' + esc(it.id) + '">♻️ 되팔기 ' + sellLabel(kind, it) + '</button>';
     } else if (owned) {
-      sell = '<span class="sellchip off">상자 한정 · 되팔기 불가</span>';
+      sell = '<span class="sellchip off">' + (HM.isGift && HM.isGift(kind, it.id) ? '🎁 지급템 (되팔기 불가)' : '상자 한정 · 되팔기 불가') + '</span>';
     }
     return '<div class="cos-cell">' +
       '<button class="cos-item shop ' + st.key + '" type="button" data-mitem="' + esc(it.id) + '" data-kind="' + kind + '">' +
@@ -704,11 +704,11 @@
         return '<button class="shop-boxcard ' + b.tone + '" type="button" data-boxopen="' + b.id + '">' +
           '<span class="sb-ic">' + b.ic + '</span>' +
           '<b>' + esc(b.name) + '</b>' +
-          '<small>1회 ' + money(b.price) + '칩</small>' +
+          '<small>1회 ' + money(b.price) + '원</small>' +
           (free ? '<em class="sb-free">🎁 무료 열기</em>' : '<em class="sb-cool">무료 ' + fmtCoolText(left) + ' 뒤</em>') +
         '</button>';
       }).join('') + '</div>' +
-      '<p class="cos-hint">무료 상자는 일반 <b>3시간</b> · 고급 <b>24시간</b> · 전설 <b>5일</b>마다 한 번씩 칩 없이 열 수 있어요. 무료로 열면 칩 환급은 없고 꾸미기·💎만 나옵니다.</p>' +
+      '<p class="cos-hint">무료 상자는 일반 <b>3시간</b> · 고급 <b>24시간</b> · 전설 <b>5일</b>마다 한 번씩 돈 없이 열 수 있어요. 무료로 열면 원 환급은 없고 꾸미기·💎만 나옵니다.</p>' +
       '<div class="rowbtns narrow"><button class="btn primary" type="button" id="shopToBox">🎁 상자 뽑기 열기</button></div>' +
       '</div>' +
       /* 🏷️ 칭호 상자 3종 (v7.3) */
@@ -717,7 +717,7 @@
         return '<div class="shop-boxcard tbox-card ' + b.tone + '">' +
           '<span class="sb-ic">' + b.ic + '</span>' +
           '<b>' + esc(b.name) + '</b>' +
-          '<small>1회 ' + money(b.price) + '칩</small>' +
+          '<small>1회 ' + money(b.price) + '원</small>' +
           '<em class="tb-note">' + esc(b.note || '') + '</em>' +
           '<span class="tb-odds">' + esc(b.table || '') + '</span>' +
           '<button class="btn primary sm" type="button" data-tbox="' + b.id + '">🏷️ 열기</button>' +
@@ -758,13 +758,13 @@
       content = '<div class="cos-sec"><h3>😀 이모티콘 <span>보유 ' + owned.length + '종 · 게임 중 😀 버튼</span></h3>' +
         '<div class="cos-grid">' + forSale.map(function (e) { return shopCell('em', e); }).join('') + '</div>' +
         (forSale.length ? '' : '<p class="cos-hint">살 수 있는 이모티콘을 모두 모았어요.</p>') +
-        (picLocked ? '<p class="cos-hint em-lock-hint">🔒 <b>사진 이모티콘 20종</b>은 아직 상점에 없어요 — 🎟 <b>쿠폰함</b>에 상점 해금 쿠폰을 입력하면 20종이 열립니다. (흰 글씨 9종 1,500,000칩 · 노란 글씨 11종 2,500,000칩)</p>' : '') +
+        (picLocked ? '<p class="cos-hint em-lock-hint">🔒 <b>사진 이모티콘 20종</b>은 아직 상점에 없어요 — 🎟 <b>쿠폰함</b>에 상점 해금 쿠폰을 입력하면 20종이 열립니다. (흰 글씨 9종 1,500,000원 · 노란 글씨 11종 2,500,000원)</p>' : '') +
         '<p class="cos-hint">이모티콘은 장착하지 않고, 게임 중 테이블 아래 <b>😀</b> 버튼에서 골라 보냅니다. 상자 한정 이모티콘은 되팔 수 없어요.</p></div>';
     } else {
       var items = shopKindList(shopTab);
       var kindName = (SHOP_TABS.filter(function (t) { return t.k === shopTab; })[0] || {}).name || '';
       content = '<div class="cos-sec"><h3>' + (SHOP_TABS.filter(function (t) { return t.k === shopTab; })[0] || {}).ic + ' ' + kindName +
-        ' <span>칩·💎으로 사고, 안 쓰는 건 되팔기</span></h3>' +
+        ' <span>원·💎으로 사고, 안 쓰는 건 되팔기</span></h3>' +
         '<div class="cos-grid">' + items.map(function (it) { return shopCell(shopTab, it); }).join('') + '</div>' +
         '<p class="cos-hint">🎁 상자 한정은 상자에서만 나오고 팔지 않아요. 되팔면 <b>기준가의 50%</b>가 돌아오고, 장착 중이었다면 자동으로 기본으로 돌아갑니다.</p></div>';
     }
@@ -796,10 +796,10 @@
       var enough = w + b >= pr.chips;
       html = '<span class="cf-ico">🪙</span><span class="cf-txt"><b>' + esc(it.name || '') + '</b> <i>' + (CAT.KIND_LABEL[kind] || '') + '</i>' +
         (pr.off ? ' <em class="cos-off">' + pr.off + '% OFF</em>' : '') +
-        '<span>' + (pr.off ? '<s>' + money(pr.base) + '칩</s> → ' : '') + money(pr.chips) + '칩 · 영구 소장</span>' +
+        '<span>' + (pr.off ? '<s>' + money(pr.base) + '원</s> → ' : '') + money(pr.chips) + '원 · 영구 소장</span>' +
         '<span class="cf-mix">' + (enough
-          ? '지갑 ' + money(fromW) + '칩' + (fromB > 0 ? ' + 통장 ' + money(fromB) + '칩' : '') + ' 로 결제'
-          : '칩이 모자라요 · ' + money(pr.chips - w - b) + '칩 부족 (지갑 ' + money(w) + ' + 통장 ' + money(b) + ')') + '</span></span>' +
+          ? '지갑 ' + money(fromW) + '원' + (fromB > 0 ? ' + 통장 ' + money(fromB) + '원' : '') + ' 로 결제'
+          : '돈이 모자라요 · ' + money(pr.chips - w - b) + '원 부족 (지갑 ' + money(w) + ' + 통장 ' + money(b) + ')') + '</span></span>' +
         '<button class="cf-no" type="button" data-cf="no">취소</button>' +
         '<button class="cf-yes" type="button" data-cf="yes"' + (enough ? '' : ' disabled') + '>구매</button>';
     }
@@ -819,7 +819,7 @@
     var on = kind !== 'em' && HM.decor()[kind] === it.id;
     bar.hidden = false;
     bar.innerHTML = '<span class="cf-ico">♻️</span><span class="cf-txt"><b>' + esc(it.name || it.e || '') + '</b> <i>되팔기</i>' +
-      '<span>' + (v.gems ? '💎' + money(v.gems) + ' 보석' : money(v.chips) + '칩') + ' 환급 · 기준가의 50%</span>' +
+      '<span>' + (v.gems ? '💎' + money(v.gems) + ' 보석' : money(v.chips) + '원') + ' 환급 · 기준가의 50%</span>' +
       '<span class="cf-mix">' + (on ? '지금 장착 중 — 되팔면 기본으로 돌아갑니다' : '되판 뒤에는 다시 사야 해요') + '</span></span>' +
       '<button class="cf-no" type="button" data-cf="sell-no">취소</button>' +
       '<button class="cf-yes danger" type="button" data-cf="sell-yes">되팔기</button>';
@@ -864,7 +864,7 @@
       if (t.closest('[data-quizclaim]')) {
         var qc = HM.claimQuiz();
         if (qc.err) { toast(qc.err); HM.sfx('error'); return; }
-        toast('🎓 퀴즈 보상 — ' + money(qc.chips) + '칩' + (qc.gems ? ' · 💎' + qc.gems : '') + ' (정답 ' + qc.right + '/5)');
+        toast('🎓 퀴즈 보상 — ' + money(qc.chips) + '원' + (qc.gems ? ' · 💎' + qc.gems : '') + ' (정답 ' + qc.right + '/5)');
         paintEvent(); paintAssets(); paintTop(); renderEvDot();
         return;
       }
@@ -909,7 +909,7 @@
           var r0 = HM.sell(ps.kind, ps.id);
           hideSell();
           if (r0.err) { toast(r0.err); HM.sfx('error'); return; }
-          toast(ps.kind === 'em' ? '되팔았어요' : '되팔았어요 · ' + (r0.gems ? '💎' + money(r0.gems) : money(r0.chips) + '칩') + (r0.unequipped ? ' · 장착 해제' : ''));
+          toast(ps.kind === 'em' ? '되팔았어요' : '되팔았어요 · ' + (r0.gems ? '💎' + money(r0.gems) : money(r0.chips) + '원') + (r0.unequipped ? ' · 장착 해제' : ''));
           paintShop(); paintCos(); paintAssets(); paintRank(); paintPreview();
           return;
         }
@@ -1008,10 +1008,10 @@
       '<div class="bc-freebar">' + (free
         ? '<button class="bc-free" type="button" data-freebox="' + b.id + '">🎁 무료로 열기</button>'
         : '<span class="bc-free cool" data-freecool="' + b.id + '">🎁 무료 ' + fmtCool(left) + ' 뒤</span>') +
-        '<span class="bc-freehint">' + cool + '마다 1회 · 칩 없이</span></div>' +
+        '<span class="bc-freehint">' + cool + '마다 1회 · 무료</span></div>' +
       '<div class="bc-buy">' +
-        '<button class="bc-1" type="button" data-box="' + b.id + '" data-n="1">1회 · ' + money(b.price) + '칩</button>' +
-        '<button class="bc-5" type="button" data-box="' + b.id + '" data-n="5">5연차 · ' + money(b.price * 5) + '칩</button>' +
+        '<button class="bc-1" type="button" data-box="' + b.id + '" data-n="1">1회 · ' + money(b.price) + '원</button>' +
+        '<button class="bc-5" type="button" data-box="' + b.id + '" data-n="5">5연차 · ' + money(b.price * 5) + '원</button>' +
       '</div>' +
       '<p class="bc-note">' + (b.id === 'box1' ? '5연차는 고급 등급 1개 이상 보장' : b.id === 'box2' ? '5연차는 고급 등급 1개 이상 보장' : '5연차는 희귀 등급 1개 이상 보장') +
       ' · 중복은 등급별 💎 보석으로 환급</p>' +
@@ -1036,7 +1036,7 @@
               return '<span class="bx-it">' + (p.kind === 'av' || p.kind === 'em' ? esc(it.e) : esc(it.name)) + '</span>';
             }).join('') + '</div></div>';
         }).join('') + '</div>' +
-        '<p class="cos-hint">등급이 먼저 뽑히고, 그 등급의 꾸미기 중 하나가 나옵니다(이미 가진 것은 💎로 환급). 상자마다 보석·칩이 함께 나올 확률이 따로 있어요.</p>' +
+        '<p class="cos-hint">등급이 먼저 뽑히고, 그 등급의 꾸미기 중 하나가 나옵니다(이미 가진 것은 💎로 환급). 상자마다 보석·원(캐시백)이 함께 나올 확률이 따로 있어요.</p>' +
       '</div>';
   }
 
@@ -1129,7 +1129,7 @@
       }
       var extra = '';
       if (it.extra && it.extra.type === 'gem') extra = '<span class="bo-extra">+💎' + money(it.extra.amount) + '</span>';
-      if (it.extra && it.extra.type === 'chips') extra = '<span class="bo-extra">+' + money(it.extra.amount) + '칩</span>';
+      if (it.extra && it.extra.type === 'chips') extra = '<span class="bo-extra">+' + money(it.extra.amount) + '원</span>';
       return '<div class="bo-card ' + r + '" style="animation-delay:' + (i * 130) + 'ms">' +
         '<span class="bo-rar">' + CAT.RARITY[r].ic + ' ' + CAT.RARITY[r].name + '</span>' +
         '<span class="bo-art">' + art + '</span>' +
@@ -1137,7 +1137,7 @@
       '</div>';
     }).join('');
     host.innerHTML = '<div class="bo-wrap"><div class="bo-head"><b>' + esc(res.box.name) + ' · ' + res.count + '개</b>' +
-      '<span>' + (res.free ? '🎁 무료 열기' : money(res.price) + '칩 사용') + '</span></div>' +
+      '<span>' + (res.free ? '🎁 무료 열기' : money(res.price) + '원 사용') + '</span></div>' +
       '<div class="bo-list">' + cards + '</div>' +
       '<div class="bo-foot"><button class="bo-again" type="button" data-box="' + res.box.id + '" data-n="' + res.count + '">한 번 더</button>' +
       '<button class="bo-ok" type="button" data-bo-ok="1">확인</button></div></div>';
@@ -1184,7 +1184,7 @@
   }
   /* 🏷️ 칭호 상자 결과 — 일반은 담백하게, 이스터에그는 전용 연출로 */
   function tboxTierName(t) {
-    return ({ free: '기본 칭호', low: '10만칩 칭호', mid: '35만칩 칭호', high: '100만칩 칭호', egg: '이스터에그 칭호' })[t] || '칭호';
+    return ({ free: '기본 칭호', low: '20만원 칭호', mid: '70만원 칭호', high: '200만원 칭호', egg: '이스터에그 칭호' })[t] || '칭호';
   }
   function revealTitleBox(res) {
     buildModals();
@@ -1272,7 +1272,7 @@
     var maxLv = HM.bossMax();
     body.innerHTML =
       '<div class="boss-hero"><div class="bh-l"><span class="bh-tag">최고 기록</span><b>' + (maxLv ? maxLv + '단계' : '도전 전') + '</b></div>' +
-      '<div class="bh-r"><span>보유 <b>' + money(HM.assets()) + '</b>칩</span><span class="bh-sub">지갑 + 통장으로 입장료를 냅니다</span></div></div>' +
+      '<div class="bh-r"><span>보유 <b>' + money(HM.assets()) + '</b>원</span><span class="bh-sub">지갑 + 통장으로 입장료를 냅니다</span></div></div>' +
       '<div class="boss-list">' + CAT.BOSSES.map(function (b) {
         var st = HM.bossState(b.lv);
         var cls = st.cleared ? 'cleared' : (st.locked ? 'locked' : 'open');
@@ -1282,15 +1282,15 @@
           '<div class="bs-txt"><b>' + esc(b.name) + '<em>' + esc(b.style.label) + '</em>' + (st.cleared ? '<i class="bs-clear">클리어</i>' : '') + '</b>' +
             '<span class="bs-tag">' + esc(b.tag) + '</span>' +
             '<span class="bs-note">' + esc(b.note) + '</span>' +
-            '<span class="bs-rew">입장 ' + money(b.entry) + '칩 · 보상 ' + esc(rewardText(b)) + '</span>' +
+            '<span class="bs-rew">입장 ' + money(b.entry) + '원 · 보상 ' + esc(rewardText(b)) + '</span>' +
           '</div>' +
           '<button class="bs-go" type="button" data-boss="' + b.lv + '"' + (st.locked ? ' disabled' : '') + '>' +
             (st.cleared ? '다시' : (st.locked ? '잠김' : '입장')) + '</button>' +
-          (bossConfirm === b.lv ? '<div class="bs-confirm"><span>입장료 ' + money(b.entry) + '칩을 내고 1:1 헤즈업을 시작할까요?</span>' +
+          (bossConfirm === b.lv ? '<div class="bs-confirm"><span>입장료 ' + money(b.entry) + '원을 내고 1:1 헤즈업을 시작할까요?</span>' +
             '<button type="button" data-boss-no="1">취소</button><button type="button" data-boss-yes="' + b.lv + '">시작</button></div>' : '') +
         '</article>';
       }).join('') + '</div>' +
-      '<p class="cos-hint">보스와 나는 같은 칩으로 시작해요. 한쪽이 모두 잃으면 끝나고, 이기면 <b>보스의 칩을 전부</b> 가져옵니다. 클리어 보상은 단계당 1회.</p>';
+      '<p class="cos-hint">보스와 나는 같은 금액으로 시작해요. 한쪽이 모두 잃으면 끝나고, 이기면 <b>보스의 스택을 전부</b> 가져옵니다. 클리어 보상은 단계당 1회.</p>';
   }
   function bindBoss() {
     var host = $('metaHost');
@@ -1346,19 +1346,19 @@
       var right = a.claimed
         ? '<span class="ac-done">수령 완료</span>'
         : a.done
-          ? '<button class="ac-claim" type="button" data-achclaim="' + a.id + '">+' + a.gems + '💎' + (a.chips ? ' +' + money(a.chips) + '칩' : '') + '</button>'
+          ? '<button class="ac-claim" type="button" data-achclaim="' + a.id + '">+' + a.gems + '💎' + (a.chips ? ' +' + money(a.chips) + '원' : '') + '</button>'
           : '<span class="ac-pct">' + a.cur + ' / ' + a.goal + '</span>';
       return '<div class="ach-card' + (a.done ? ' on' : '') + '">' +
         '<span class="ac-ic">' + a.ic + '</span>' +
         '<div class="ac-txt"><b>' + esc(a.name) + (a.done ? '<em>달성</em>' : '') + '</b>' +
           '<span>' + esc(a.desc) + '</span>' +
           '<span class="ac-bar"><i style="width:' + p2 + '%"></i></span>' +
-          '<span class="ac-rew">보상 💎' + a.gems + (a.chips ? ' · ' + money(a.chips) + '칩' : '') + '</span>' +
+          '<span class="ac-rew">보상 💎' + a.gems + (a.chips ? ' · ' + money(a.chips) + '원' : '') + '</span>' +
         '</div>' + right + '</div>';
     }).join('');
     var chapterBtn;
     if (c.claimed) chapterBtn = '<span class="ch-done">올클리어 보상 수령 완료</span>';
-    else if (c.cleared) chapterBtn = '<button class="ch-claim" type="button" data-achchap="' + c.n + '">올클리어 보상 받기 · 💎' + c.gems + ' + ' + money(c.chips) + '칩</button>';
+    else if (c.cleared) chapterBtn = '<button class="ch-claim" type="button" data-achchap="' + c.n + '">올클리어 보상 받기 · 💎' + c.gems + ' + ' + money(c.chips) + '원</button>';
     else chapterBtn = '<button class="ch-claim" type="button" disabled>' + (c.total - c.done) + '개 더 달성하면 올클리어</button>';
     var claimN = HM.claimableCount();
     body.innerHTML =
@@ -1375,13 +1375,13 @@
           '<div class="ch-txt"><b>Chapter ' + c.n + ' · ' + esc(c.name) + '</b><span>' + esc(c.note) + '</span></div>' +
           '<span class="ch-pct"><b>' + c.done + '</b>/' + c.total + '</span></div>' +
         '<div class="ach-chbar"><i style="width:' + (c.total ? Math.round((c.done / c.total) * 100) : 0) + '%"></i></div>' +
-        '<div class="ach-chrw"><span>올클리어 보상 · 💎' + c.gems + ' + ' + money(c.chips) + '칩' +
+        '<div class="ach-chrw"><span>올클리어 보상 · 💎' + c.gems + ' + ' + money(c.chips) + '원' +
           (c.reward && c.reward.fr ? ' + ' + ((HM.itemOf('fr', c.reward.fr) || {}).name || '') : '') +
           (c.reward && c.reward.ti ? ' + ' + ((HM.itemOf('ti', c.reward.ti) || {}).name || '') : '') +
           (c.reward && c.reward.av ? ' + ' + ((HM.itemOf('av', c.reward.av) || {}).name || '') + ' 아바타' : '') + '</span>' + chapterBtn + '</div>' +
         '<div class="ach-grid">' + cards + '</div>' +
       '</section>' +
-      '<p class="cos-hint">업적 보상은 업적마다 1회, 챕터를 모두 달성하면 올클리어 보상(💎 + 칩 + 전용 꾸미기)을 받아요. 보석은 꾸미기 전용 재화라 순위표 손익에는 영향이 없습니다.</p>';
+      '<p class="cos-hint">업적 보상은 업적마다 1회, 챕터를 모두 달성하면 올클리어 보상(💎 + 원 + 전용 꾸미기)을 받아요. 보석은 꾸미기 전용 재화라 순위표 손익에는 영향이 없습니다.</p>';
   }
   function bindAch() {
     var host = $('metaHost');
@@ -1393,7 +1393,7 @@
       if (cl) {
         var r = HM.claimAch(cl.dataset.achclaim);
         if (r.err) { toast(r.err); HM.sfx('error'); return; }
-        toast('보상 수령! 💎' + r.gems + (r.chips ? ' · +' + money(r.chips) + '칩' : ''));
+        toast('보상 수령! 💎' + r.gems + (r.chips ? ' · +' + money(r.chips) + '원' : ''));
         paintAch(); paintAssets(); paintRank();
         return;
       }
@@ -1401,7 +1401,7 @@
       if (chap) {
         var rc = HM.claimChapter(Number(chap.dataset.achchap));
         if (rc.err) { toast(rc.err); return; }
-        toast('챕터 올클리어! 💎' + rc.gems + ' + ' + money(rc.chips) + '칩' + (rc.items.length ? ' + 전용 꾸미기' : ''));
+        toast('챕터 올클리어! 💎' + rc.gems + ' + ' + money(rc.chips) + '원' + (rc.items.length ? ' + 전용 꾸미기' : ''));
         HM.sfx('rare');
         paintAch(); paintAssets(); paintRank();
         return;
@@ -1417,7 +1417,7 @@
             if (!r2.err) { n++; gems += r2.gems || 0; chips += r2.chips || 0; }
           }
         });
-        if (n) toast(n + '건 수령 · 💎' + gems + (chips ? ' · +' + money(chips) + '칩' : ''));
+        if (n) toast(n + '건 수령 · 💎' + gems + (chips ? ' · +' + money(chips) + '원' : ''));
         paintAch(); paintAssets(); paintRank();
       }
     });
@@ -1526,7 +1526,7 @@
     var body = $('saveBody');
     if (!body) return;
     body.innerHTML =
-      '<p class="save-note">칩 · 보석 · 업적 · 보스 · 꾸미기 · 친구 목록을 한 줄 코드로 내보내고 복원할 수 있어요. 기기를 바꾸거나 로그인 없이 쓰던 기록을 옮길 때 사용하세요.</p>' +
+      '<p class="save-note">원 · 보석 · 업적 · 보스 · 꾸미기 · 친구 목록을 한 줄 코드로 내보내고 복원할 수 있어요. 기기를 바꾸거나 로그인 없이 쓰던 기록을 옮길 때 사용하세요.</p>' +
       '<label class="save-lbl">내 저장 코드 <i>아래 코드를 복사해 두세요</i></label>' +
       '<textarea class="save-out" id="saveOut" readonly rows="4">' + esc(HM.exportCode()) + '</textarea>' +
       '<div class="save-btns"><button type="button" data-save-copy="1">코드 복사</button>' +
@@ -1548,7 +1548,7 @@
         if (!String(code || '').trim()) { toast('복원할 코드를 붙여 넣어 주세요'); return; }
         var r = HM.importCode(code);
         if (r.err) { toast(r.err); HM.sfx('error'); return; }
-        toast('복원했어요 · 지갑 ' + money(r.chips) + '칩 · 통장 ' + money(r.bank) + '칩 · 💎' + r.gems);
+        toast('복원했어요 · 지갑 ' + money(r.chips) + '원 · 통장 ' + money(r.bank) + '원 · 💎' + r.gems);
         HM.sfx('gem');
         paintSave(); paintAssets(); paintRank(); paintTop();
       }
@@ -1622,7 +1622,7 @@
         '<div class="uf-row"><span>접속</span><b class="' + (row.live ? 'on' : 'dim') + '">' +
           (row.live ? '● 온라인' : ('○ 오프라인' + (row.seenText ? ' · ' + row.seenText : ''))) + '</b></div>' +
         '<div class="uf-row"><span>오늘 손익</span><b class="' + (row.todayNet > 0 ? 'up' : row.todayNet < 0 ? 'down' : '') + '">' +
-          (row.todayNet > 0 ? '+' : row.todayNet < 0 ? '−' : '') + money(Math.abs(row.todayNet)) + '칩 · ' + rateText(row.todayNet, row.todayRate) + '</b></div>' +
+          (row.todayNet > 0 ? '+' : row.todayNet < 0 ? '−' : '') + money(Math.abs(row.todayNet)) + '원 · ' + rateText(row.todayNet, row.todayRate) + '</b></div>' +
         '<div class="uf-row"><span>오늘 순위</span><b>' + (rankToday || '—') + '위</b></div>' +
         '<div class="uf-row"><span>전체 순위</span><b>' + (rankAll || '—') + '위</b></div>' +
         '<div class="uf-row"><span>보석</span><b>💎 ' + money(row.gems) + '</b></div>' +
@@ -2024,10 +2024,10 @@
             (res.first ? '' : '<p class="be-note">이미 클리어한 단계라 보상은 없어요 · 클리어 보상은 단계당 1회</p>') +
           '</div>'
         : '<p class="be-note">입장료는 돌려받지 못해요. 다시 도전하거나 낮은 단계에서 연습해 보세요.</p>') +
-      '<p class="be-bank">지갑 <b>' + money(HM.wallet()) + '</b>칩 · 통장 <b>' + money(HM.bank()) + '</b>칩 · 💎 ' + money(HM.gems()) + '</p>' +
+      '<p class="be-bank">지갑 <b>' + money(HM.wallet()) + '</b>원 · 통장 <b>' + money(HM.bank()) + '</b>원 · 💎 ' + money(HM.gems()) + '</p>' +
       '<div class="be-btns">' +
         '<button type="button" class="be-home" data-be-close="1">홈으로</button>' +
-        '<button type="button" class="be-again" data-be-retry="' + res.lv + '">다시 도전 · ' + money(b.entry) + '칩</button>' +
+        '<button type="button" class="be-again" data-be-retry="' + res.lv + '">다시 도전 · ' + money(b.entry) + '원</button>' +
         (canNext ? '<button type="button" class="be-next" data-be-retry="' + nextLv + '">다음 단계</button>' : '') +
       '</div>';
     openModal('bossEndModal');
@@ -2087,7 +2087,7 @@
       var now = !info.claimedToday && d === info.nextDay;
       return '<div class="att-day' + (done ? ' done' : '') + (now ? ' now' : '') + (d === 7 ? ' final' : '') + '">' +
         '<span class="ad-top"><b>' + d + '일</b>' + (done ? '<i class="ad-check">✔</i>' : now ? '<i class="ad-now">오늘</i>' : '') + '</span>' +
-        '<span class="ad-rew"><em>🪙</em>' + money(r.chips) + '<i>칩</i></span>' +
+        '<span class="ad-rew"><em>🪙</em>' + money(r.chips) + '<i>원</i></span>' +
         '<span class="ad-rew gem"><em>💎</em>' + r.gems + '</span>' +
         (r.ti ? '<span class="ad-cos">🏷️ 출석왕 칭호</span>' : '') +
       '</div>';
@@ -2101,7 +2101,7 @@
       '</div>' +
       '<div class="att-grid">' + cells + '</div>' +
       '<p class="cos-hint">하루에 한 번, 7일을 다 채우면 <b>다음 날 다시 1일차</b>로 돌아갑니다. 하루를 놓쳐도 진행은 이어져요. ' +
-        '7일째에는 큰 칩·보석과 함께 <b>라운지 출석왕</b> 칭호를 받습니다(이미 있으면 💎 50개로 대신 지급).</p>' +
+        '7일째에는 큰 원·보석과 함께 <b>라운지 출석왕</b> 칭호를 받습니다(이미 있으면 💎 50개로 대신 지급).</p>' +
       '<div class="rowbtns narrow"><button class="btn primary big att-claimbtn" type="button" id="attClaimBtn"' + (info.claimedToday ? ' disabled' : '') + '>' +
         (info.claimedToday ? '오늘 출석 완료 · 내일 다시' : info.nextDay + '일차 출석하기 · 🪙' + money(next.chips) + ' + 💎' + next.gems) +
       '</button></div>';
@@ -2109,7 +2109,7 @@
     if (b) b.onclick = function () {
       var r = HM.claimAttend();
       if (r.err) { toast(r.err); HM.sfx('error'); return; }
-      toast(r.day + '일차 출석 · +' + money(r.chips) + '칩 · 💎' + r.gems + (r.title ? ' · 🏷️ ' + r.title + ' 획득!' : ''));
+      toast(r.day + '일차 출석 · +' + money(r.chips) + '원 · 💎' + r.gems + (r.title ? ' · 🏷️ ' + r.title + ' 획득!' : ''));
       paintAttend(); paintAssets(); paintTop(); renderAttDot(); renderFreeBoxBadges();
       paintRank();
     };
@@ -2144,7 +2144,7 @@
     if (off) off.textContent = d.off + '% OFF';
     if (price) price.innerHTML = it.gem
       ? '원가 💎' + money(pr.base) + ' → 💎' + money(pr.gems)
-      : '원가 ' + money(pr.base) + '칩 → ' + money(pr.chips) + '칩';
+      : '원가 ' + money(pr.base) + '원 → ' + money(pr.chips) + '원';
     btn.hidden = false;
     btn.dataset.deal = d.kind + ':' + d.id;
     btn.title = '오늘의 특가 · ' + (it.name || '') + ' ' + d.off + '% 할인';
@@ -2194,7 +2194,7 @@
     return '<i class="q-card' + (red ? ' red' : '') + (hl ? ' hl' : '') + '">' +
       '<b>' + lab + '</b><span>' + (SUIT_SYM[su] || '') + '</span></i>';
   }
-  function moneyCh(n) { return money(n) + '칩'; }
+  function moneyCh(n) { return money(n) + '원'; }
   function evRewardBits(ev) {
     var out = [];
     if (ev.chips) out.push('<span class="ev-rw chip">🪙 ' + moneyCh(ev.chips) + '</span>');
@@ -2252,7 +2252,7 @@
     if (st.doneAll) {
       var doneTxt = st.claimed
         ? '<p class="ev-note big">오늘 퀴즈 완료 — 정답 ' + st.right + '/' + st.per + ' · 보상 수령 완료</p>'
-        : '<div class="ev-quiz-done"><b>오늘 ' + st.per + '문제 완료!</b><span>정답 ' + st.right + '개 · 보상 🪙 ' + money(st.chips) + '칩' + (st.gems ? ' + 💎' + st.gems : '') + '</span>' +
+        : '<div class="ev-quiz-done"><b>오늘 ' + st.per + '문제 완료!</b><span>정답 ' + st.right + '개 · 보상 🪙 ' + money(st.chips) + '원' + (st.gems ? ' + 💎' + st.gems : '') + '</span>' +
           '<button class="btn primary" type="button" data-quizclaim="1">🎁 퀴즈 보상 받기</button></div>';
       return '<section class="ev-box quiz">' + head + doneTxt + '</section>';
     }
@@ -2305,7 +2305,7 @@
       '<div class="lucky-row">' + cells + '</div>' +
       (l.picked
         ? '<p class="ev-note big">오늘의 카드 결과 — <b>' + esc(l.rew) + '</b> · 내일 다시 뽑을 수 있어요</p>'
-        : '<p class="ev-note">한 장을 고르면 바로 지급돼요 — 최대 100,000칩 + 💎5</p>') +
+        : '<p class="ev-note">한 장을 고르면 바로 지급돼요 — 최대 200,000원 + 💎5</p>') +
       '</section>';
   }
 
@@ -2606,7 +2606,7 @@
     var body = $('admBody');
     if (!body) return;
     var sub = $('admSub');
-    if (sub) sub.textContent = 'v7.2 · ' + (HM.wallet ? money(HM.wallet()) : 0) + '칩 · 💎' + money(HM.gems ? HM.gems() : 0);
+    if (sub) sub.textContent = 'v7.2 · ' + (HM.wallet ? money(HM.wallet()) : 0) + '원 · 💎' + money(HM.gems ? HM.gems() : 0);
     var rows = (HM.lbRows ? HM.lbRows().rows : []) || [];
     var users = rows.map(function (r) { return r.name; }).filter(Boolean);
     var lobby = (window.Online && window.Online.O && window.Online.O.lobby) || [];
@@ -2619,7 +2619,7 @@
       '<b>공지·전체 뿌리기·개인 지령</b>은 공개 순위표의 내 기록(<b>ad</b>)을 통해 다른 접속 화면에도 전달됩니다.</p>' +
 
       admCard('💰 재화', '지급 · 차감 · 설정',
-        '<div class="adm-row"><input id="admChipAmt" class="adm-in" type="number" min="0" step="1000" placeholder="칩">' +
+        '<div class="adm-row"><input id="admChipAmt" class="adm-in" type="number" min="0" step="1000" placeholder="원">' +
         '<button class="btn primary sm" type="button" data-adm="chips" data-mode="plus">지급</button>' +
         '<button class="btn ghost sm" type="button" data-adm="chips" data-mode="minus">차감</button>' +
         '<button class="btn ghost sm" type="button" data-adm="chips" data-mode="set">설정</button></div>' +
@@ -2646,7 +2646,7 @@
 
       admCard('🎁 전체 뿌리기', '접속 여부와 무관하게 1회',
         '<div class="adm-row"><input id="admGiftTitle" class="adm-in grow" maxlength="40" placeholder="제목 (예: 주말 보너스!)"></div>' +
-        '<div class="adm-row"><input id="admGiftChips" class="adm-in" type="number" min="0" step="10000" placeholder="칩">' +
+        '<div class="adm-row"><input id="admGiftChips" class="adm-in" type="number" min="0" step="10000" placeholder="원">' +
         '<input id="admGiftGems" class="adm-in" type="number" min="0" step="10" placeholder="💎 보석">' +
         '<button class="btn primary sm" type="button" data-adm="gift">뿌리기</button></div>' +
         '<p class="adm-now">받는 사람은 다음에 순위표를 읽을 때 한 번만 받습니다(중복 지급 없음).</p>') +
@@ -2654,10 +2654,10 @@
       admCard('👥 유저 관리', '개인 지령',
         '<div class="adm-row"><select id="admUserSel" class="adm-in grow">' + opts + '</select>' +
         '<button class="btn ghost sm" type="button" data-adm="userRefresh">목록 새로고침</button></div>' +
-        '<div class="adm-row"><input id="admUserChips" class="adm-in" type="number" step="1000" placeholder="칩">' +
-        '<button class="btn primary sm" type="button" data-adm="uChips" data-mode="plus">칩 지급</button>' +
-        '<button class="btn ghost sm" type="button" data-adm="uChips" data-mode="minus">칩 차감</button>' +
-        '<button class="btn ghost sm" type="button" data-adm="uChips" data-mode="set">칩 설정</button></div>' +
+        '<div class="adm-row"><input id="admUserChips" class="adm-in" type="number" step="1000" placeholder="원">' +
+        '<button class="btn primary sm" type="button" data-adm="uChips" data-mode="plus">원 지급</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="uChips" data-mode="minus">원 차감</button>' +
+        '<button class="btn ghost sm" type="button" data-adm="uChips" data-mode="set">원 설정</button></div>' +
         '<div class="adm-row"><input id="admUserGems" class="adm-in" type="number" step="10" placeholder="💎">' +
         '<button class="btn primary sm" type="button" data-adm="uGems" data-mode="plus">보석 지급</button>' +
         '<button class="btn ghost sm" type="button" data-adm="uGems" data-mode="minus">보석 차감</button>' +
@@ -2725,7 +2725,7 @@
         var sel = function (id) { var el = $(id); return el ? el.value : ''; };
         if (act === 'chips') {
           var r = HM.adminChips(num('admChipAmt'), b.dataset.mode);
-          toast(r.err || ('칩 ' + (r.delta >= 0 ? '+' : '') + money(r.delta) + ' → 지갑 ' + money(r.chips)), !!r.err);
+          toast(r.err || ('지갑 ' + (r.delta >= 0 ? '+' : '') + money(r.delta) + '원 → 지갑 ' + money(r.chips)), !!r.err);
         } else if (act === 'gems') {
           var g = HM.adminGems(num('admGemAmt'), b.dataset.mode);
           toast(g.err || ('보석 ' + (g.delta >= 0 ? '+' : '') + money(g.delta) + ' → 💎 ' + money(g.gems)), !!g.err);
@@ -2753,7 +2753,7 @@
           var amt = num(act === 'uChips' ? 'admUserChips' : 'admUserGems');
           var v = b.dataset.mode === 'minus' ? -amt : amt;
           var rr = HM.adminCommand(to, act === 'uChips' ? 'chips' : 'gems', v, { set: b.dataset.mode === 'set' ? 1 : 0 });
-          toast(rr.err || ('지령 전송 — ' + to + ' · ' + (act === 'uChips' ? '칩' : '보석') + ' ' + money(v)), !!rr.err);
+          toast(rr.err || ('지령 전송 — ' + to + ' · ' + (act === 'uChips' ? '원' : '보석') + ' ' + money(v)), !!rr.err);
         } else if (act === 'uItem') {
           var to2 = sel('admUserSel'); if (!to2) { toast('대상 닉네임을 골라 주세요', true); return; }
           var rr2 = HM.adminCommand(to2, 'item', 0, { kind: sel('admUserKind'), item: sel('admUserItem') });
@@ -2827,7 +2827,7 @@
   };
   HM.onAdminGift = function (g) {
     var parts = [];
-    if (g.chips) parts.push(money(g.chips) + '칩');
+    if (g.chips) parts.push(money(g.chips) + '원');
     if (g.gems) parts.push('💎' + money(g.gems));
     if (g.kind && g.item) {
       var it = HM.itemOf(g.kind, g.item);
@@ -2837,7 +2837,7 @@
     HM.sfx('gem');
   };
   HM.onAdminCmd = function (c) {
-    var map = { chips: '칩', gems: '보석', item: '꾸미기', rename: '닉네임', suspend: '정지', logout: '로그아웃', lb: '순위표' };
+    var map = { chips: '원', gems: '보석', item: '꾸미기', rename: '닉네임', suspend: '정지', logout: '로그아웃', lb: '순위표' };
     if (c.t === 'suspend') {
       toast(c.v ? ('⛔ 관리자가 계정을 정지했습니다' + (c.reason ? ' — ' + c.reason : '')) : '계정 정지가 해제되었어요', !!c.v);
     } else if (c.t === 'rename') {

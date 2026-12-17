@@ -88,7 +88,10 @@
     ev: { d: '', prog: {}, claimed: {}, night: 0 },
     quiz: { d: '', done: 0, right: 0, q: null, answered: null, claimed: 0 },
     lucky: { d: '', pick: 0, rew: '' },
-    hist: []
+    hist: [],
+    wonV: 2,
+    /* v8 · 섯다 v2.20.0 방식 — 관리자 지급·뿌리기로 받은 아이템(되팔기 불가) */
+    giftItems: {}
   };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -149,7 +152,11 @@
       return { name: String((f && f.name) || '').slice(0, 16), at: num(f && f.at) };
     }).filter(function (f) { return !!f.name; });
     var t = raw.today || {};
-    s.today = { date: String(t.date || ''), base: floor(t.base), spent: floor(t.spent) };
+    /* v8 — 칩 → 원 개편: 예전 칩 단위 오늘 기준값은 원화 자산과 섞이지 않게 초기화 */
+    s.today = (raw.wonV === 2)
+      ? { date: String(t.date || ''), base: floor(t.base), spent: floor(t.spent) }
+      : { date: '', base: 0, spent: 0 };
+    s.wonV = 2;
     s.boxes = floor(raw.boxes);
     var at = raw.att || {};
     s.att = {
@@ -169,6 +176,10 @@
     s.newItems = {};
     var ni = (raw.newItems && typeof raw.newItems === 'object') ? raw.newItems : {};
     Object.keys(ni).forEach(function (k) { if (k.indexOf(':') > 0) s.newItems[k] = num(ni[k]); });
+    /* v8 — 🎁 지급템 표시 (저장 코드에도 함께 기록된다) */
+    s.giftItems = {};
+    var gi = (raw.giftItems && typeof raw.giftItems === 'object') ? raw.giftItems : {};
+    Object.keys(gi).forEach(function (k) { if (k.indexOf(':') > 0 && gi[k]) s.giftItems[String(k).slice(0, 24)] = 1; });
     /* v7.x — 쿠폰 해금 상품팩 (영구) */
     s.unlockedPacks = {};
     var upk = (raw.unlockedPacks && typeof raw.unlockedPacks === 'object') ? raw.unlockedPacks : {};
@@ -408,6 +419,15 @@
      ========================================================= */
   function wallet() { return App() ? App().walletChips() : 0; }
   function bank() { return App() ? App().bankChips() : 0; }
+  /* v8 — 상점·보상·환급으로 받는 금액(원)은 통장으로 들어간다 */
+  function rewardWon(n) {
+    var A = App();
+    if (!A || !n) return 0;
+    if (A.rewardWon) return A.rewardWon(n);
+    if (A.walletAdd) return A.walletAdd(n);
+    return 0;
+  }
+  HM.rewardWon = rewardWon;
   function assets() { return wallet() + bank(); }
   HM.wallet = wallet; HM.bank = bank; HM.assets = assets;
 
@@ -417,7 +437,7 @@
     if (!need) return { err: '가격이 없는 상품이에요' };
     var w = wallet(), b = bank();
     if (w + b < need) {
-      return { err: '칩이 모자라요 — 필요 ' + money(need) + '칩 · 지갑 ' + money(w) + ' + 통장 ' + money(b) + ' (' + money(need - w - b) + '칩 부족)' };
+      return { err: '돈이 모자라요 — 필요 ' + money(need) + '원 · 지갑 칩 ' + money(w) + ' + 통장 ' + money(b) + ' (' + money(need - w - b) + '원 부족)' };
     }
     var fromW = Math.min(w, need), fromB = need - fromW;
     if (fromW > 0) App().walletSet(w - fromW);
@@ -478,13 +498,13 @@
      ========================================================= */
   /* ---- 📅 7일 출석 ---- */
   var ATT_DAYS = [
-    { chips: 3000, gems: 2 },
-    { chips: 6000, gems: 3 },
-    { chips: 10000, gems: 4 },
-    { chips: 16000, gems: 6 },
-    { chips: 25000, gems: 8 },
-    { chips: 40000, gems: 10 },
-    { chips: 100000, gems: 30, ti: 'ta1' }
+    { chips: 10000, gems: 2 },
+    { chips: 10000, gems: 3 },
+    { chips: 20000, gems: 4 },
+    { chips: 30000, gems: 6 },
+    { chips: 50000, gems: 8 },
+    { chips: 80000, gems: 10 },
+    { chips: 200000, gems: 30, ti: 'ta1' }
   ];
   function attInfo() {
     var a = M.att || { day: 0, last: '', cyc: 0, total: 0 };
@@ -512,7 +532,7 @@
       if (it && !owns('ti', it.id)) { grant('ti', it.id); title = it.name; }
       else gems += 50;
     }
-    if (rew.chips) { App() && App().walletAdd(rew.chips); }
+    if (rew.chips) { rewardWon(rew.chips); }
     addGems(gems);
     a.day = d;
     a.last = info.today;
@@ -562,11 +582,11 @@
       var it = itemOf(x.kind, x.id) || {};
       return Math.max(floor(it.price), floor(it.gem) * 10000);
     };
-    /* 새 가격대(칩 50,000~1,000,000)에 맞춘 3단 티어 — 저가 · 중가 · 고가/보석 */
+    /* 새 가격대(원 100,000~2,000,000)에 맞춘 3단 티어 — 저가 · 중가 · 고가/보석 */
     var tiers = [
-      pool.filter(function (x) { return val(x) <= 100000; }),
-      pool.filter(function (x) { return val(x) > 100000 && val(x) <= 400000; }),
-      pool.filter(function (x) { return val(x) > 400000; })
+      pool.filter(function (x) { return val(x) <= 200000; }),
+      pool.filter(function (x) { return val(x) > 200000 && val(x) <= 800000; }),
+      pool.filter(function (x) { return val(x) > 800000; })
     ];
     var items = [];
     var offOne = function () { return 20 + 5 * Math.floor(rnd() * 7); };   /* 20~50% */
@@ -630,6 +650,16 @@
   HM.boxFreeCool = function (id) { return BOX_FREE[id] || 0; };
   HM.anyFreeBox = function () { return CAT.BOXES.some(function (b) { return boxFreeReady(b.id); }); };
 
+  /* ---- 🎁 지급템 (관리자 지급·전체 뿌리기) — 되팔기 불가 (섯다 v2.20.0 방식) ---- */
+  function markGift(kind, id) {
+    if (!kind || !id) return;
+    if (!M.giftItems || typeof M.giftItems !== 'object') M.giftItems = {};
+    M.giftItems[kind + ':' + id] = 1;
+  }
+  function isGift(kind, id) { return !!(M.giftItems && M.giftItems[kind + ':' + id]); }
+  HM.markGift = markGift;
+  HM.isGift = isGift;
+
   /* ---- ♻️ 되팔기 (기준가의 50%) ---- */
   function sellValue(kind, id) {
     var it = itemOf(kind, id);
@@ -642,6 +672,7 @@
   function sellable(kind, id) {
     var it = itemOf(kind, id);
     if (!it || !owns(kind, id) || it.gacha) return false;
+    if (isGift(kind, id)) return false;              // 🎁 지급템은 되팔 수 없다
     var v = sellValue(kind, id);
     return !!(v.chips || v.gems);
   }
@@ -659,7 +690,7 @@
       un = true;
     }
     if (v.chips) {
-      App() && App().walletAdd(v.chips);
+      rewardWon(v.chips);
       /* 되판 돈은 쓴 돈을 되돌려 받는 것 — 오늘 손익이 이득으로 보이지 않게 지출에서 뺀다 */
       rollDay();
       M.today.spent = Math.max(0, floor(M.today.spent - v.chips));
@@ -764,7 +795,7 @@
       case 'boss4': return M.boss.indexOf(4) >= 0;
       case 'boss5': return M.boss.indexOf(5) >= 0;
       case 'boss6': return M.boss.indexOf(6) >= 0;
-      case 'rich1m': return assets() >= 1000000;
+      case 'rich1m': return assets() >= 2000000;
       case 'box20': return M.ach.boxes >= 20;
       /* v7.3 — 🏅 칭호 업적 */
       case 'river10': return floor(a.riverWins) >= 10;
@@ -1027,9 +1058,9 @@
     var chips = Math.max(0, Math.floor(num(g && g.chips)));
     var gemsN = Math.max(0, Math.floor(num(g && g.gems)));
     var A = App();
-    if (chips && A) { A.walletAdd(chips); if (A.paintHome) A.paintHome(); }
+    if (chips && A) { rewardWon(chips); if (A.paintHome) A.paintHome(); }
     if (gemsN) addGems(gemsN);
-    if (g && g.kind && g.item) grant(String(g.kind), String(g.item));
+    if (g && g.kind && g.item && grant(String(g.kind), String(g.item))) markGift(String(g.kind), String(g.item));
     save(true);
     if (HM.onAdminGift) HM.onAdminGift({ title: String((g && g.title) || ''), chips: chips, gems: gemsN, kind: g && g.kind, item: g && g.item, by: fromName || '' });
   }
@@ -1050,7 +1081,7 @@
       if (c.set) addGems(Math.max(0, gn) - gems());
       else addGems(gn);
     } else if (t === 'item') {
-      if (c.kind && c.item) grant(String(c.kind), String(c.item));
+      if (c.kind && c.item && grant(String(c.kind), String(c.item))) markGift(String(c.kind), String(c.item));
     } else if (t === 'rename') {
       var nn = String(v || '').trim().slice(0, 12);
       var O = Onl();
@@ -1131,14 +1162,14 @@
     if (it.attend) return '출석 7일 완주';
     if (it.couponOnly && !packUnlocked(it.unlockPack)) return '🔒 쿠폰 해금 필요';
     if (it.gacha) return '상자 한정 · ' + (CAT.RARITY[it.rarity] || {}).name;
-    if (it.price) return money(it.price) + '칩';
+    if (it.price) return money(it.price) + '원';
     if (it.gem) return '💎 ' + money(it.gem);
     if (it.ch) return '챕터 ' + it.ch + ' 올클리어';
     var map = {
       win1: '첫 승리', win5: '5승', hands10: '10핸드', hands50: '50핸드',
       streak3: '3연승', streak5: '5연승', boss1: '보스 1단계', boss2: '보스 2단계',
       boss3: '보스 3단계', boss4: '보스 4단계', boss5: '보스 5단계', boss6: '보스 6단계',
-      rich1m: '총 자산 100만 칩', box20: '상자 20회'
+      rich1m: '총 자산 200만원', box20: '상자 20회'
     };
     return map[it.req] || '조건 달성';
   }
@@ -1203,8 +1234,8 @@
     if (it.admin) return 'admin';
     if (it.achOnly) return 'ach';
     if (!it.id) return '';                       // '없음' 칭호
-    if (it.price >= 1000000) return 'high';
-    if (it.price >= 350000) return 'mid';
+    if (it.price >= 2000000) return 'high';
+    if (it.price >= 700000) return 'mid';
     if (it.price > 0) return 'low';
     return 'free';
   }
@@ -1228,7 +1259,7 @@
     var w = box.weights || {};
     var sum = 0;
     Object.keys(w).forEach(function (k) { sum += Math.max(0, num(w[k])); });
-    var names = { free: '기본 칭호', low: '10만칩 칭호', mid: '35만칩 칭호', high: '100만칩 칭호', egg: '🥚 이스터에그' };
+    var names = { free: '기본 칭호', low: '20만원 칭호', mid: '70만원 칭호', high: '200만원 칭호', egg: '🥚 이스터에그' };
     return ['free', 'low', 'mid', 'high', 'egg'].map(function (k) {
       return { tier: k, name: names[k], pct: sum ? Math.round((Math.max(0, num(w[k])) / sum) * 1000) / 10 : 0, n: titleTierList(k).length };
     });
@@ -1378,7 +1409,7 @@
       if (extra && extra.type === 'chips') {
         // 상자에서 돌려받는 칩은 소비를 되돌린다 (오늘 손익 왜곡 방지)
         if (M.today.spent >= extra.amount) M.today.spent = Math.max(0, M.today.spent - extra.amount);
-        App() && App().walletAdd(extra.amount);
+        rewardWon(extra.amount);
       }
       out.push(entry);
     }
@@ -1460,7 +1491,7 @@
     var out = [{
       id: 'handday', kind: 'cat', cat: hand.cat, ic: hand.ic,
       name: '오늘의 족보 · ' + hand.name, unit: '회', tone: 'hand', goal: 1,
-      chips: 20000, gems: 10,
+      chips: 40000, gems: 10,
       desc: hand.name + '로 1번 이기기',
       tip: '오늘의 지정 족보는 ' + hand.name + ' — 조금만 기다리면 충분히 노려볼 수 있어요.'
     }];
@@ -1525,7 +1556,7 @@
     if (evProg(id) < ev.goal) return { err: '아직 목표를 채우지 못했어요' };
     M.ev.claimed[id] = Date.now();
     var got = [];
-    if (ev.chips) { if (App() && App().walletAdd) App().walletAdd(ev.chips); got.push(money(ev.chips) + '칩'); }
+    if (ev.chips) { rewardWon(ev.chips); got.push(money(ev.chips) + '원'); }
     if (ev.gems) { addGems(ev.gems); got.push('💎' + money(ev.gems)); }
     M.ach.evClaims = floor(M.ach.evClaims + 1);
     save(true);
@@ -1560,7 +1591,7 @@
         case 'cat': if (win && me.cat === ev.cat) bump(ev.id, 1); break;
         case 'river': if (win && me.comeback) bump(ev.id, 1); break;
         case 'bluff': if (win && me.bluff) bump(ev.id, 1); break;
-        case 'bigpot': if (win && floor(sum.pot) >= 25000) bump(ev.id, 1); break;
+        case 'bigpot': if (win && floor(sum.pot) >= 50000) bump(ev.id, 1); break;
         case 'streak': bump(ev.id, 0, Math.max(before, floor(me.streakAfter != null ? me.streakAfter : M.ach.streak))); break;
         case 'allin': if (win && me.allin) bump(ev.id, 1); break;
         case 'pocket': if (win && me.pocket) bump(ev.id, 1); break;
@@ -1633,7 +1664,7 @@
       d: q.d, done: floor(q.done), right: floor(q.right), per: per,
       left: Math.max(0, per - floor(q.done)), doneAll: floor(q.done) >= per,
       q: q.q, answered: (q.answered == null ? null : q.answered), claimed: !!q.claimed,
-      chips: floor(q.right) * 2500, gems: floor(q.right) >= per ? 5 : (floor(q.right) >= 3 ? 2 : 0)
+      chips: floor(q.right) * 5000, gems: floor(q.right) >= per ? 5 : (floor(q.right) >= 3 ? 2 : 0)
     };
   }
   HM.quiz = quizState;
@@ -1675,10 +1706,10 @@
     var per = CAT.QUIZ_PER_DAY || 5;
     if (q.claimed) return { err: '이미 오늘 보상을 받았어요' };
     if (floor(q.done) < per) return { err: per + '문제를 모두 풀면 보상을 받을 수 있어요' };
-    var chips = floor(q.right) * 2500;
+    var chips = floor(q.right) * 5000;
     var gems = floor(q.right) >= per ? 5 : (floor(q.right) >= 3 ? 2 : 0);
     q.claimed = 1;
-    if (chips && App() && App().walletAdd) App().walletAdd(chips);
+    if (chips) rewardWon(chips);
     if (gems) addGems(gems);
     save(true);
     HM.sfx('win');
@@ -1711,14 +1742,14 @@
       acc += num(x.w);
       if (roll <= acc) got = x;
     });
-    if (!got) got = (CAT.LUCKY || [])[0] || { chips: 10000, label: '10,000칩' };
+    if (!got) got = (CAT.LUCKY || [])[0] || { chips: 20000, label: '20,000원' };
     l.pick = idx + 1;
     l.rew = got.label;
-    if (got.chips && App() && App().walletAdd) App().walletAdd(got.chips);
+    if (got.chips) rewardWon(got.chips);
     if (got.gems) addGems(got.gems);
     M.ach.luckyPicks = floor(M.ach.luckyPicks + 1);
     save(true);
-    HM.sfx(got.gems || num(got.chips) >= 100000 ? 'rare' : 'gem');
+    HM.sfx(got.gems || num(got.chips) >= 200000 ? 'rare' : 'gem');
     checkAchievements(false);
     if (HM.onChange) HM.onChange();
     return { ok: true, label: got.label, chips: got.chips || 0, gems: got.gems || 0 };
@@ -1866,7 +1897,7 @@
     if (found.claimed) return { err: '이미 보상을 받았어요' };
     M.claimed[id] = Date.now();
     if (found.gems) addGems(found.gems);
-    if (found.chips) { App() && App().walletAdd(found.chips); }
+    if (found.chips) { rewardWon(found.chips); }
     save(true);
     if (HM.onChange) HM.onChange();
     return { ok: true, gems: found.gems, chips: found.chips };
@@ -1880,7 +1911,7 @@
     if (c.claimed) return { err: '이미 올클리어 보상을 받았어요' };
     M.chapClaimed[n] = Date.now();
     addGems(c.gems);
-    if (c.chips) App() && App().walletAdd(c.chips);
+    if (c.chips) rewardWon(c.chips);
     var got = [];
     var rw = c.reward || {};
     ['av', 'fr', 'ti'].forEach(function (k) {
@@ -1934,7 +1965,7 @@
       if (me.comeback) a.riverWins = floor(a.riverWins + 1);
       if (me.bluff) a.bluffWins = floor(a.bluffWins + 1);
       if (me.pocket) a.pocketWins = floor(a.pocketWins + 1);
-      if (floor(sum.pot) >= 25000) a.bigPots = floor(a.bigPots + 1);
+      if (floor(sum.pot) >= 50000) a.bigPots = floor(a.bigPots + 1);
       var gain = Math.max(0, Math.round(num(me.net)));
       if (gain > a.maxWin) a.maxWin = gain;
       if (me.cat != null && me.cat >= 1) {
@@ -1982,14 +2013,14 @@
     if (st.locked) return { err: '이전 단계를 먼저 클리어해 주세요' };
     var b = st.boss;
     if (assets() < b.entry) {
-      return { err: '입장료가 모자라요 — 필요 ' + money(b.entry) + '칩 · 보유 ' + money(assets()) + '칩 (통장 포함)' };
+      return { err: '입장료가 모자라요 — 필요 ' + money(b.entry) + '원 · 보유 ' + money(assets()) + '원 (통장 포함)' };
     }
     var A = App();
     if (!A || !A.startBossGame) return { err: '지금은 보스전을 시작할 수 없어요' };
     var pay = payChips(b.entry);
     if (pay.err) return pay;
     var res = A.startBossGame({
-      lv: lv, name: b.name, ic: b.ic, entry: b.entry, bb: b.bb, style: b.style
+      lv: lv, name: b.name, ic: b.ic, entry: b.entry, sb: b.sb, bb: b.bb, style: b.style
     });
     if (res && res.err) {
       // 테이블을 열지 못했으면 입장료를 돌려준다
@@ -2026,7 +2057,7 @@
         out.gems = g; out.chips = c;
         addGems(g);
         /* v2.16 '보스 클리어 보상' 반영 — 업적·보석과 별도로 칩을 바로 준다 */
-        if (c && App() && App().walletAdd) App().walletAdd(c);
+        if (c) rewardWon(c);
       } else { out.gems = 0; out.chips = 0; }
       var rw = b.reward || {};
       ['av', 'fr', 'ti'].forEach(function (k) {
