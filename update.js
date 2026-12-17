@@ -14,7 +14,7 @@
 
   var metaV = document.querySelector('meta[name="app-version"]');
   var metaB = document.querySelector('meta[name="app-build"]');
-  var APP_VERSION = ((metaV && metaV.content) || '7.4.2').trim();
+  var APP_VERSION = ((metaV && metaV.content) || '7.5.0').trim();
   var APP_BUILD = ((metaB && metaB.content) || window.HOLDEM_BUILD || '').trim();
 
   var VERSION_URL = 'version.json';
@@ -25,7 +25,16 @@
   /* ---------------- 패치 노트 (최신이 위) ---------------- */
   var NOTES = [
     {
-      v: '7.4.2', date: '2026-12-17', latest: true,
+      v: '7.5.0', date: '2026-12-17', latest: true,
+      items: [
+        '👥 순위표·친구·상대 프로필에 접속 상태가 함께 보입니다 — 지금 접속 중이면 「● 온라인」, 아니면 「○ 오프라인 · 3분 전」처럼 마지막 접속 시간까지 나옵니다. 섯다 v2.19.2 의 접속 상태 표시를 홀덤 방식(Firestore 순위표 기록)으로 옮겼습니다',
+        '🕒 앱을 그냥 닫고 나간 사람이 5분 동안 「접속 중」으로 보이던 문제를 고쳤습니다 — 이제 마지막 신호(내 기록은 20초마다 갱신)가 75초 안일 때만 접속 중으로 봅니다. 나간 직후에는 「방금 전」→「1분 전」으로 바로 바뀝니다',
+        '👥 실시간 접속자 목록과 홈의 「접속 N명」도 같은 기준이라, 이미 나간 사람이 숫자에 섮지 않습니다',
+        '📱 휴대폰 390px 화면에서도 상태 칩이 줄바꿈·넘침 없이 한 줄에 들어갑니다'
+      ]
+    },
+    {
+      v: '7.4.2', date: '2026-12-17', latest: false,
       items: [
         '🂠 참가자(친구) 화면에서도 상대 좌석 카드 뒷면이 보입니다 — 방장 화면에만 보이던 상대 카드 2장이 이제 모든 화면에서 같게 보입니다. 섯다 v2.19.1 이 되살린 「상대 좌석 카드 뒷면」을 홀덤 방식(Firestore 공개 문서)에 맞춰 옮겼습니다',
         '🙈 뒷면은 표시용일 뿐입니다 — 폴드·나감·관전·참가 대기 좌석에는 카드가 남지 않고, 상대 카드 값은 여전히 공개 문서에도 다른 사람 화면에도 담기지 않습니다',

@@ -2052,7 +2052,12 @@
   var LB = { rows: [], state: 'idle', err: '', unsub: null, mine: null, at: 0, max: 0 };
   HM.lb = LB;
   var LB_LIMIT = 500;          // 서버 전체 순위표 — 30명에서 잘리지 않게 넉넉히
-  var LB_LIVE_MS = 5 * 60 * 1000;   // 최근 5분 안에 기록했으면 '접속 중' 초록 점
+  /* v7.5 (섯다 v2.19.2 방식) — 접속 중인지는 '지금도 신호가 오는가'로만 판단한다.
+     앱이 열려 있는 동안 내 기록은 20초마다 다시 올라가므로(at 갱신), 마지막 신호가
+     75초(20초 × 3번 + 여유) 안이면 접속 중으로 본다.
+     예전에는 '최근 5분 안에 기록이 있으면 접속 중'으로 봐서, 앱을 그냥 닫고 나간
+     사람도 5분 동안 초록 점(접속 중)으로 남아 있었다. */
+  var LB_ONLINE_MS = 75 * 1000;
   /* 순위표를 서버 전체로 열기 위해 Firebase 콘솔에 붙여 넣을 규칙 블록(기존 규칙 안에 추가) */
   HM.LB_RULES = 'match /holdem_leaderboard/{uid} {\n  allow read: if true;\n  allow write: if request.auth != null && request.auth.uid == uid;\n}';
 
@@ -2077,9 +2082,10 @@
   /*
      서버 전체 순위표 — 접속 중이 아니어도, 로그인하지 않아도 서버에 남은 기록을 모두 보여 준다.
       · holdem_leaderboard 문서는 유저가 앱을 닫아도 지워지지 않는다(마지막으로 기록한 값이 남는다).
-      · 그래서 recent 5분 필터(liveRows)와 달리 lbRows()는 시간과 무관하게 전부 넣는다.
+      · 그래서 접속자 목록(liveRows)과 달리 lbRows()는 시간과 무관하게 전부 넣는다.
       · 대신 '오늘자 이익'은 기록 날짜가 오늘(KST)일 때만 인정한다(어제 값이 오늘 이익으로 보이지 않게).
-      · 최근 5분 안에 기록한 사람은 live:true → UI에 초록 점(접속 중)으로 표시한다.
+      · 접속 중(online)인지는 마지막 신호(at)가 75초 안인지로만 정한다(v7.5 · 섯다 v2.19.2 방식).
+       기록은 남아 있지만 신호가 끊긴 사람은 live:false + seenText(마지막 접속 「N분 전」)로 표시한다.
   */
   function lbRows() {
     var rows = [];
@@ -2105,11 +2111,12 @@
         at: at, dayOk: dayOk,
         admin: !!r.admin,
         ad: (r.ad && typeof r.ad === 'object') ? r.ad : null,
-        live: !!at && (now - at) <= LB_LIVE_MS
+        live: !!at && (now - at) <= LB_ONLINE_MS,
+        seen: at, seenText: seenAgo(at)
       });
     });
     var me = myRow();
-    me.live = true; me.dayOk = true;
+    me.live = true; me.dayOk = true; me.seen = me.at; me.seenText = '방금 전';
     var myUid = LB.myUid || '';
     // 내 서버 기록은 이 기기의 값이 더 최신이므로 그 줄을 내 값으로 바꿔 준다
     var myIdx = -1;
@@ -2185,7 +2192,36 @@
     return true;
   }
   HM.lbSubscribe = lbSubscribe;
-  /* 실시간 접속자 — 공개 순위표에서 최근 5분 안에 기록된 사람 + 나 */
+  /* 마지막 신호 시각 → 「방금 전 / N분 전 / N시간 전 / N일 전」 (접속 상태 표시용) */
+  function seenAgo(ms) {
+    var at = Number(ms) || 0;
+    if (!(at > 0)) return '';
+    var d = Date.now() - at;
+    if (!(d > 0) || d < 60 * 1000) return '방금 전';
+    var m = Math.floor(d / 60000);
+    if (m < 60) return m + '분 전';
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + '시간 전';
+    return Math.floor(h / 24) + '일 전';
+  }
+  HM.seenAgo = seenAgo;
+  /* 친구 목록처럼 순위표 밖에 있는 사람의 접속 상태 — 닉네임(또는 uid)으로 순위표 기록을 찾는다.
+     기록이 없으면 null(모르는 사람) — 화면에서는 상태 칩을 그리지 않는다. */
+  function lbSeen(uid, name) {
+    var id = String(uid || '');
+    var nk = String(name || '').trim().toLowerCase();
+    if (!id && !nk) return null;
+    var hit = null;
+    lbRows().rows.forEach(function (r) {
+      if (hit) return;
+      if ((id && String(r.uid) === id) || (nk && String(r.name).trim().toLowerCase() === nk)) hit = r;
+    });
+    if (!hit) return null;
+    return { online: !!hit.live, at: Number(hit.seen) || 0,
+      text: hit.live ? '온라인' : seenAgo(hit.seen), me: !!hit.me };
+  }
+  HM.lbSeen = lbSeen;
+  /* 실시간 접속자 — 공개 순위표에서 지금도 신호가 오는(75초 안) 사람 + 나 */
   function liveRows() {
     var now = Date.now();
     var mine = myRow();
@@ -2200,14 +2236,15 @@
       var uid = r.uid || r.id || r.name;
       if (seen[uid]) return;
       var at = num(r.at);
-      if (!at || (now - at) > 5 * 60 * 1000) return;
+      if (!at || (now - at) > LB_ONLINE_MS) return;
       seen[uid] = 1;
       out.push({
         uid: uid, name: String(r.name).slice(0, 16),
         total: floor(r.total != null ? r.total : (num(r.chips) + num(r.bank))),
         chips: floor(r.chips), bank: floor(r.bank), gems: floor(r.gems),
         av: r.av || 'a0', fr: r.fr || 'f0', ti: r.ti || '', bd: r.bd || 'b0',
-        st: floor(r.st), tg: String(r.tg || ''), todayNet: num(r.todayNet), todayRate: num(r.todayRate), liveAt: at
+        st: floor(r.st), tg: String(r.tg || ''), todayNet: num(r.todayNet), todayRate: num(r.todayRate),
+        liveAt: at, seenText: seenAgo(at)
       });
     });
     out.sort(function (a, b) {
@@ -2383,6 +2420,8 @@
       else {
         rollDay();
         if (!LB.unsub) lbSubscribe();
+        /* 화면으로 돌아오면 바로 내 접속 신호를 다시 올린다(백그라운드에서 끊긴 신호 복구) */
+        if (loggedIn()) publishLb();
         if (HM.onChange) HM.onChange();
       }
     });

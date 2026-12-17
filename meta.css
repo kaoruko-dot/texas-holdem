@@ -284,6 +284,20 @@
 .rk-net.dim{color:#7f948a}
 .rk-dot{flex:0 0 auto; width:6px; height:6px; border-radius:50%; background:#4c5c52; box-shadow:none; font-style:normal}
 .rk-dot.on{background:#5fe39c; box-shadow:0 0 0 2px rgba(95,227,156,.16)}
+/* v7.5 (섯다 v2.19.2 방식) — 접속 상태 칩: ● 온라인 / ○ 오프라인 · N분 전 (순위표·친구·프로필) */
+.live-chip{display:inline-flex; align-items:center; gap:3px; font-size:9px; font-weight:800; line-height:1.5; padding:0 6px; margin-right:2px; border-radius:999px; white-space:nowrap; flex:0 0 auto; letter-spacing:-.2px; font-variant-numeric:tabular-nums}
+.live-chip b{font-style:normal; font-weight:900; font-size:8px; line-height:1}
+.live-chip i{font-style:normal; opacity:.85; overflow:hidden; text-overflow:ellipsis}
+.live-chip.on{color:#8ce7b4; background:rgba(95,227,156,.13)}
+.live-chip.off{color:#9db3a6; background:rgba(255,255,255,.055)}
+.live-chip.fr{padding:0 4px}
+@media (max-width:430px){
+  .live-chip{font-size:8.5px; padding:0 5px; gap:2px}
+  .live-chip.off{max-width:104px}
+}
+.uf-row b.on{color:#8ce7b4}
+.uf-row b.dim{color:#9db3a6}
+.fr-nm i{font-style:normal; font-size:9px; color:#8ea396}
 .rk-sep{text-align:center; font-size:10px; color:#6c7f75; line-height:1; padding:1px 0}
 .rk-rules{
   margin:6px 0 0; padding:5px 9px; border-radius:9px; font-size:9.5px; font-weight:800; color:#f7e6bd;

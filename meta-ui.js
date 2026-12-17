@@ -141,7 +141,7 @@
       tp.hidden = false;
     }
 
-    // 접속 인원 (순위표 최근 활동 5분)
+    // 접속 인원 (순위표 · 마지막 신호 75초 이내 = 지금 접속 중)
     var el = $('homeOnlineCount');
     var n = HM.onlineCount();
     if (el) {
@@ -242,6 +242,15 @@
     var pct = Number(rate) || 0;
     return (pct > 0 ? '+' : '') + pct.toFixed(1) + '%';
   }
+  /* v7.5 (섯다 v2.19.2 방식) — 접속 상태 칩: 접속 중이면 「● 온라인」, 아니면 「○ 오프라인 · N분 전」
+     앱을 닫고 나간 사람이 잠시 접속 중으로 남지 않도록, 접속 여부는 마지막 신호(75초)로만 정한다 */
+  function liveChip(on, when, cls) {
+    var w = String(when || '');
+    var tip = on ? ('지금 접속 중' + (w ? ' · 마지막 신호 ' + w : ''))
+      : (w ? '마지막 접속 ' + w + ' · 지금은 오프라인' : '지금은 접속 안 함');
+    return '<span class="live-chip ' + (on ? 'on' : 'off') + (cls ? ' ' + cls : '') + '" title="' + esc(tip) + '">' +
+      '<b>' + (on ? '●' : '○') + '</b>' + (on ? '온라인' : '오프라인') + ((!on && w) ? '<i>· ' + esc(w) + '</i>' : '') + '</span>';
+  }
   function rkRowHtml(r, i) {
     var d = { av: r.av, fr: r.fr, ti: r.ti, bd: r.bd };
     var t = titleOf(r.ti);
@@ -258,8 +267,8 @@
     return '<button class="rk-row' + (r.isMe ? ' me' : '') + '" type="button" data-rk-user="' + esc(r.uid) + '" title="프로필 보기">' +
       '<span class="rk-rank' + (rank <= 3 ? ' top' : '') + '">' + medal + '</span>' +
       avaHtml(d, 'xs') +
-      '<span class="rk-id"><b><i class="rk-dot' + (r.live ? ' on' : '') + '" title="' + (r.live ? '지금 접속 중' : '지금은 접속 안 함') + '"></i>' + esc(r.name || '이름 없음') + '</b>' +
-        '<span>' + (t ? esc(t) : '칭호 없음') + streakBadge(r.st, 'rk') + styleChip(r.tg, 'rk') + (r.isMe ? '<i class="rk-tag me">나</i>' : '') + '</span>' +
+      '<span class="rk-id"><b>' + esc(r.name || '이름 없음') + '</b>' +
+        '<span>' + liveChip(!!r.live, r.seenText, 'rk') + (t ? esc(t) : '칭호 없음') + streakBadge(r.st, 'rk') + styleChip(r.tg, 'rk') + (r.isMe ? '<i class="rk-tag me">나</i>' : '') + '</span>' +
       '</span>' +
       '<span class="rk-val">' + val + '</span>' +
     '</button>';
@@ -1438,8 +1447,10 @@
         '<button type="submit">추가</button></form>' +
       '<div class="fr-sec"><b>내 친구 <i>' + list.length + '</i></b>' +
         (list.length ? '<div class="fr-list">' + list.map(function (f) {
+          var s = HM.lbSeen('', f.name);
           return '<div class="fr-row"><span class="fr-av">' + esc(Array.from(f.name)[0] || '?') + '</span>' +
-            '<span class="fr-nm"><b>' + esc(f.name) + '</b>' + (f.code ? '<span>' + esc(f.code) + '</span>' : '') + '</span>' +
+            '<span class="fr-nm"><b>' + esc(f.name) + '</b><span>' + (s ? liveChip(s.online, s.text, 'fr') : '') +
+              (f.code ? '<i>' + esc(f.code) + '</i>' : '') + '</span></span>' +
             '<button type="button" data-fr-del="' + esc(f.name) + '">삭제</button></div>';
         }).join('') + '</div>' : '<p class="cos-hint">아직 친구가 없어요. 닉네임이나 코드로 추가해 보세요.</p>') +
       '</div>' +
@@ -1572,7 +1583,7 @@
     var foot = $('liveFoot');
     if (foot) {
       foot.textContent = (HM.lb && HM.lb.state === 'ok')
-        ? '지금 접속 중인 플레이어예요(최근 5분 활동) · 순위표에는 접속하지 않아도 기록이 남아요'
+        ? '지금 접속 중인 플레이어예요(마지막 신호 1분 이내) · 앱을 닫으면 바로 오프라인이 되고, 순위표에는 기록이 남아요'
         : '전체 접속자 목록은 Firestore 규칙을 게시하면 켜져요 · 지금은 내 접속만 보여요';
     }
   }
@@ -1608,6 +1619,8 @@
             '<span>통장 <b>' + money(row.bank) + '</b></span></div>'
     }) +
       '<div class="uf-grid">' +
+        '<div class="uf-row"><span>접속</span><b class="' + (row.live ? 'on' : 'dim') + '">' +
+          (row.live ? '● 온라인' : ('○ 오프라인' + (row.seenText ? ' · ' + row.seenText : ''))) + '</b></div>' +
         '<div class="uf-row"><span>오늘 손익</span><b class="' + (row.todayNet > 0 ? 'up' : row.todayNet < 0 ? 'down' : '') + '">' +
           (row.todayNet > 0 ? '+' : row.todayNet < 0 ? '−' : '') + money(Math.abs(row.todayNet)) + '칩 · ' + rateText(row.todayNet, row.todayRate) + '</b></div>' +
         '<div class="uf-row"><span>오늘 순위</span><b>' + (rankToday || '—') + '위</b></div>' +
