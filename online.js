@@ -1397,6 +1397,7 @@
   }
 
   function onRoom(room) {
+    O.lastSnapshotAt = Date.now();
     if (!room) {
       if (O.roomId) { toast('방이 닫혔어요'); leaveRoom(true); }
       return;
@@ -1904,12 +1905,24 @@
   function applySeatAction(seatIndex, action) {
     var st = O.engine;
     if (!st || st.toAct !== seatIndex) return false;
+    /* v8.1.1 — 참가자 화면이 조금 낡아 체크/콜이 어긋난 경우 방장이 법에 맞게 고쳐 적용한다.
+     *  (예전에는 그대로 예외가 나서 폴드로 떨어지거나 턴이 멈췄다) */
+    var la0 = null;
+    try { la0 = H.legal(st, seatIndex); } catch (e) { la0 = null; }
+    var a = action || {};
+    if (la0) {
+      if (a.type === 'check' && la0.toCall > 0) a = { type: 'call' };
+      else if (a.type === 'call' && la0.toCall <= 0) a = { type: 'check' };
+      else if ((a.type === 'raise' || a.type === 'bet') && !la0.canRaise) a = la0.toCall > 0 ? { type: 'call' } : { type: 'check' };
+    }
     try {
-      H.applyAction(st, seatIndex, action);
+      H.applyAction(st, seatIndex, a);
       return true;
     } catch (e) {
       var la = H.legal(st, seatIndex);
-      try { H.applyAction(st, seatIndex, la.canCheck ? { type: 'check' } : { type: 'fold' }); } catch (e2) { return false; }
+      try { H.applyAction(st, seatIndex, la.canCheck ? { type: 'check' } : { type: 'call' }); } catch (e2) {
+        try { H.forceFold(st, seatIndex); return true; } catch (e3) { return false; }
+      }
       return true;
     }
   }
@@ -2125,7 +2138,20 @@
     if (!O.roomId || !O.room) return;
     if (O.net === 'retry') return;
     if (O.isHost) hostWatchdog();
-    else maybeTakeover();
+    else { maybeTakeover(); guestStaleWatch(); }
+  }
+
+  /* v8.1.1 — 참가자 화면이 12초 넘게 갱신되지 않으면 상태를 다시 받아 온다.
+   *  스냅샷이 밀리면 내 차례인데 화면이 예전 상태로 남아 버튼이 먹히지 않는 일이 생긴다. */
+  function guestStaleWatch() {
+    if (O.isHost || !O.room || O.phase !== 'playing') return;
+    var now = Date.now();
+    if (!O.lastSnapshotAt) return;
+    if (now - O.lastSnapshotAt < 12000) return;
+    if (O.staleResyncAt && now - O.staleResyncAt < 12000) return;
+    O.staleResyncAt = now;
+    O.lastSnapshotAt = now;
+    resync();
   }
 
   /* 턴 진행이 멈춘 교착 상태를 감지해 자동 복구 */
@@ -2511,6 +2537,12 @@
       O.pendingPayload = null;
       return;
     }
+    /* v8.1.1 — 같은 내 차례지만 턴이 새로 시작됐으면(스트리트 변경) 최신 turnId 로 다시 만든다 */
+    if (payload.turnId && game.turnId && String(game.turnId) !== String(payload.turnId) && game.turnSeat === payload.seat) {
+      payload = O.pendingPayload = Object.assign({}, payload, {
+        turnId: game.turnId, seq: (O.actionSeq = Math.max(O.actionSeq || 0, Number(game.lastActionSeq || 0) + 1))
+      });
+    }
     if (game.turnSeat !== payload.seat) {                    // 차례가 지났으면 이유를 알린다
       O.pendingPayload = null;
       failNote('차례가 지나갔어요');
@@ -2535,8 +2567,16 @@
       O.confirmTimer = null;
       var g = O.room && O.room.game;
       if (!g || !O.pendingPayload) return;
-      // 아직 같은 턴이 내 차례로 남아 있으면 서버에 닿지 않은 것 → 다시 보낸다
-      if (g.turnSeat !== payload.seat || String(g.turnId) !== String(payload.turnId)) return;
+      /* v8.1.1 — 여전히 내 차례인데 turnId 가 바뀌었으면(스트리트가 넘어가며 방장이 내 액션을
+       *  '지난 턴' 으로 버린 경우) 최신 턴 기준으로 다시 보낸다. 예전에는 그냥 멈춰서
+       *  '베팅을 눌러도 응답이 없는' 것처럼 보였다. */
+      if (g.turnSeat !== payload.seat) return;
+      if (String(g.turnId) !== String(payload.turnId)) {
+        if (attempt + 1 >= ACTION_TRIES) { failNote('행동이 서버에 닿지 않았어요. 다시 눌러 주세요.'); return; }
+        O.pendingPayload = Object.assign({}, payload, { turnId: g.turnId || '', seq: (O.actionSeq = Math.max(O.actionSeq || 0, Number(g.lastActionSeq || 0) + 1)) });
+        sendAction(attempt + 1);
+        return;
+      }
       if (attempt + 1 >= ACTION_TRIES) {
         failNote('행동이 서버에 닿지 않았어요. 연결을 확인해 주세요.');
         return;
