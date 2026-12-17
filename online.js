@@ -1059,13 +1059,20 @@
     if (!rtOn() || !code) return Promise.resolve();
     var r = rtRoomRef(code);
     delete RT.cache[code];
-    return Promise.all([
-      r.child('meta').remove().catch(function () { }),
-      r.child('state').remove().catch(function () { }),
-      r.child('chat').remove().catch(function () { }),
-      r.child('hands').remove().catch(function () { }),
-      O.rtdb.ref('room_list/' + code).remove().catch(function () { })
-    ]);
+    /* hands 는 $uid 마다만 지울 수 있다(상위 hands 에는 쓰기 규칙이 없다) → 좌석의 uid 별로 지운다 */
+    return r.child('meta').once('value').then(function (snap) {
+      var m = snap.val() || {};
+      var uids = asArr(m.seats).map(function (x) { return x && x.uid; }).filter(function (u) { return !!u; });
+      var jobs = [
+        r.child('meta').remove().catch(function () { }),
+        r.child('state').remove().catch(function () { }),
+        r.child('chat').remove().catch(function () { }),
+        O.rtdb.ref('room_list/' + code).remove().catch(function () { })
+      ];
+      uids.forEach(function (u) { jobs.push(r.child('hands/' + u).remove().catch(function () { })); });
+      jobs.push(r.child('hands').remove().catch(function () { }));   // 규칙상 못 지우면 조용히 넘어간다
+      return Promise.all(jobs);
+    }).catch(function () { });
   }
 
   /* ---------- 접속 상태 (presence) ---------- */

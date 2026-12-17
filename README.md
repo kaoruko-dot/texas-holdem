@@ -431,10 +431,34 @@
    - 참가자는 8초마다 `presence.{uid}` 하트비트를 써서 접속 상태를 알립니다.
    - **나가기**를 누르면 좌석이 즉시 빠지고, 진행 중이던 핸드는 폴드 처리되어 기다림 없이 다음 차례로 넘어갑니다.
 
-### 저장 구조
+### 저장 구조 (v8.2.0 — 실시간은 RTDB, 돈·기록은 Firestore)
+
+**Firestore (그대로 보존 — 돈·기록)**
 
 ```
-holdem_users/{uid}                  닉네임, 지갑 칩(chips)·통장(bankChips), 플레이/우승 전적, 사용한 쿠폰
+holdem_users/{uid}                  닉네임, 지갑 칩(chips)·통장(bank), 4종 칩, 업적·꾸미기·보석·친구·쿠폰·전적(meta)
+holdem_leaderboard/{uid}            공개 순위표(닉네임·칩·꾸미기·오늘 손익·관리자 공지/지령)
+```
+
+**Realtime Database (v8.2.0 — 초당 오가는 실시간 경로, 읽기/쓰기 횟수 한도 없음)**
+
+```
+room_list/{code}                    로비 목록용 가벼운 사본(이름·인원·블라인드·status·presence)
+rooms/{code}/meta                   방 정보 + 좌석(seats) + 채팅(chat) + presence + pendingAction
+                                    → 입장·나가기·좌석·채팅·액션 정리는 이 한 노드의 트랜잭션으로 처리
+rooms/{code}/state                  공개 게임 상태(보드·팟·턴·결과·lastActionSeq) — 방장이 턴마다 쓴다
+rooms/{code}/hands/{uid}            그 사람의 홀카드 2장 — 규칙상 본인만 읽기(쇼다운 때만 state 로 공개)
+presence/{uid}                      접속 상태 {online, at, nick, av, fr, ti} · onDisconnect 가 즉시 오프라인
+invites/{uid}/{sid}                 친구 방 초대 {from, fromUid, room, roomName, at, exp}
+```
+
+RTDB 규칙은 `RULES.md`의 “Realtime Database 규칙” 절을 그대로 게시하면 됩니다(2026-12-17 게시 완료).
+예전 Firestore 방 문서(`holdem_rooms/*`)는 v8.2.0부터 더 이상 읽거나 쓰지 않습니다(규칙은 그대로 두어도 무방).
+
+### 예전 Firestore 방 구조 (v8.1.1까지 — 참고용)
+
+```
+holdem_rooms/{roomId}               방 정보 + 공개 게임 상태
 holdem_rooms/{roomId}               방 정보 + 공개 게임 상태
   nearby / location                 근처 방 공개 여부 · 대략 위치 {lat,lng,at} (소수 3자리)
   hostUid / hostName                방장 (하트비트가 끊기면 자동으로 다음 사람에게)

@@ -1,4 +1,55 @@
-# Firestore 규칙 (온라인 방 · 계정 · 순위표)
+# Firebase 규칙 (v8.2.0 — 실시간 방은 Realtime Database, 돈·기록은 Firestore)
+
+> **v8.2.0부터 방·좌석·게임 상태·내 패·접속 상태·친구 초대는 Realtime Database(RTDB)로 옮겼습니다.**
+> 아래 “Realtime Database 규칙”이 실제로 동작에 필요한 규칙이고, 그 뒤의 Firestore 규칙은 계정·순위표용으로 계속 필요합니다.
+> (Firestore의 `holdem_rooms` 블록은 이제 쓰지 않지만 남겨 두어도 문제없습니다.)
+
+## Realtime Database 규칙 (콘솔 → Realtime Database → 규칙)
+
+```json
+{
+  "rules": {
+    "room_list": {
+      ".read": "auth != null",
+      "$code": { ".write": "auth != null" }
+    },
+    "rooms": {
+      "$code": {
+        "meta":     { ".read": "auth != null", ".write": "auth != null" },
+        "state":    { ".read": "auth != null", ".write": "auth != null" },
+        "seats":    { ".read": "auth != null", ".write": "auth != null" },
+        "actions":  { ".read": "auth != null", ".write": "auth != null" },
+        "chat":     { ".read": "auth != null", ".write": "auth != null" },
+        "hands": {
+          "$uid": {
+            ".read":  "auth != null && auth.uid == $uid",
+            ".write": "auth != null"
+          }
+        }
+      }
+    },
+    "presence": {
+      ".read": "auth != null",
+      "$uid": { ".write": "auth != null && auth.uid == $uid" }
+    },
+    "invites": {
+      "$uid": {
+        ".read":  "auth != null && auth.uid == $uid",
+        ".write": "auth != null"
+      }
+    }
+  }
+}
+```
+
+- `rooms/$code` 에는 `.read`/`.write` 를 주지 않습니다 — 주면 그 아래 `hands/{uid}` 까지 열려 **남의 패를 볼 수 있게** 됩니다. 그래서 방 데이터는 `meta`·`state` 로 나눠 읽고 씁니다(여러 경로 동시 쓰기는 경로별로 검사됩니다).
+- `hands/{uid}` 읽기는 본인 계정만. 쓰기는 방장이 딜링해야 해서 로그인 사용자 전체에 열려 있습니다.
+- `presence/{uid}` 는 본인만 쓸 수 있고(창을 닫으면 `onDisconnect` 가 `online:false` 로 바꿉니다), `invites/{uid}` 는 받는 사람만 읽습니다.
+- 실서버 검증(2026-12-17): 다른 계정으로 `GET /rooms/{코드}/hands/{남의 uid}` → `401 Permission denied`, `GET /rooms/{코드}/hands` 전체 → `401`, `GET /rooms/{코드}` 통째 → `401`.
+
+---
+
+# Firestore 규칙 (계정 · 순위표 — 계속 필요)
 
 Firebase 콘솔 → **Firestore Database → 규칙**에서 기존 `service cloud.firestore { match /databases/{database}/documents { ... } }` **안에** 아래 블록들을 추가하고 **게시**하세요. (기존 규칙은 지우지 마세요.)
 
