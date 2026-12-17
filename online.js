@@ -772,7 +772,9 @@
     return mref.once('value').then(function (snap) {
       var m = snap.val();
       var lref = O.rtdb.ref('room_list/' + code);
-      if (!m || m.status === 'ended') { lref.remove().catch(function () { /* ignore */ }); return; }
+      /* v8.2.0 — 방이 지워진 뒤 남은 접속 신호(presence)만으로 meta 가 다시 생기는 경우가 있다.
+       *  방 코드·생성 시각이 없는 껍데기 meta 는 로비에 올리지 않고 정리한다. */
+      if (!m || m.status === 'ended' || !m.code || !m.createdAt) { lref.remove().catch(function () { /* ignore */ }); return; }
       var lite = {
         code: code, name: m.name || '', hostUid: m.hostUid || '', hostName: m.hostName || '',
         maxPlayers: m.maxPlayers || 8, sb: m.sb || 0, bb: m.bb || 0, stack: m.stack || 0,
