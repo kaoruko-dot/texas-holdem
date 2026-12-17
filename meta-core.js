@@ -2089,6 +2089,33 @@
      예전에는 '최근 5분 안에 기록이 있으면 접속 중'으로 봐서, 앱을 그냥 닫고 나간
      사람도 5분 동안 초록 점(접속 중)으로 남아 있었다. */
   var LB_ONLINE_MS = 75 * 1000;
+  /* v8.2.0 — 접속 여부는 RTDB /presence 가 기준이다(onDisconnect 로 창을 닫으면 즉시 오프라인).
+   *  RTDB 를 못 쓰는 환경(모의 모드 등)에서는 예전처럼 순위표의 마지막 신호(75초)로 판정한다. */
+  var RT_LIVE_MS = 95 * 1000;
+  function rtPresence(uid) {
+    var O = Onl();
+    if (!O || !O.rtPresenceOf) return null;
+    var id = String(uid || '');
+    return id ? O.rtPresenceOf(id) : null;
+  }
+  function rtPresenceByNick(name) {
+    var O = Onl();
+    if (!O || !O.rtPresenceByNick) return null;
+    return name ? O.rtPresenceByNick(name) : null;
+  }
+  function rtLive(p) {
+    if (!p) return false;
+    var at = num(p.at);
+    return !!p.online && (!at || (Date.now() - at) < RT_LIVE_MS);
+  }
+  /* uid(또는 닉네임) → { live, at } : RTDB 접속 상태를 먼저 보고, 없으면 순위표 신호로 */
+  function liveInfo(uid, name, lbAt) {
+    var p = rtPresence(uid);
+    if (!p && name) { var hit = rtPresenceByNick(name); if (hit) p = hit.p; }
+    if (p) return { live: rtLive(p), at: num(p.at) || num(lbAt), src: 'rt' };
+    var at = num(lbAt);
+    return { live: !!at && (Date.now() - at) <= LB_ONLINE_MS, at: at, src: 'lb' };
+  }
   /* 순위표를 서버 전체로 열기 위해 Firebase 콘솔에 붙여 넣을 규칙 블록(기존 규칙 안에 추가) */
   HM.LB_RULES = 'match /holdem_leaderboard/{uid} {\n  allow read: if true;\n  allow write: if request.auth != null && request.auth.uid == uid;\n}';
 
@@ -2142,8 +2169,9 @@
         at: at, dayOk: dayOk,
         admin: !!r.admin,
         ad: (r.ad && typeof r.ad === 'object') ? r.ad : null,
-        live: !!at && (now - at) <= LB_ONLINE_MS,
-        seen: at, seenText: seenAgo(at)
+        live: (function () { var li = liveInfo(uid, r.name, at); return li.live; })(),
+        seen: (function () { var li = liveInfo(uid, r.name, at); return li.at || at; })(),
+        seenText: seenAgo((function () { var li = liveInfo(uid, r.name, at); return li.at || at; })())
       });
     });
     var me = myRow();
@@ -2242,6 +2270,15 @@
     var id = String(uid || '');
     var nk = String(name || '').trim().toLowerCase();
     if (!id && !nk) return null;
+    /* RTDB 접속 상태가 있으면 그것이 가장 정확하다(창을 닫으면 즉시 오프라인) */
+    var p = id ? rtPresence(id) : null;
+    var pid = id;
+    if (!p && nk) { var rh = rtPresenceByNick(name); if (rh) { p = rh.p; pid = rh.uid; } }
+    if (p) {
+      var live = rtLive(p);
+      var at = num(p.at);
+      return { online: live, at: at, text: live ? '온라인' : seenAgo(at), me: !!pid && pid === (LB.myUid || '') };
+    }
     var hit = null;
     lbRows().rows.forEach(function (r) {
       if (hit) return;
@@ -2278,6 +2315,21 @@
         liveAt: at, seenText: seenAgo(at)
       });
     });
+    /* RTDB /presence 에만 있는 사람(순위표 기록이 아직 없는 새 계정)도 접속자로 보여 준다 */
+    var O = Onl();
+    var pmap = (O && O.rtPresenceMap) ? (O.rtPresenceMap() || {}) : {};
+    Object.keys(pmap).forEach(function (uid) {
+      if (seen[uid]) return;
+      var p = pmap[uid];
+      if (!p || !rtLive(p)) return;
+      seen[uid] = 1;
+      out.push({
+        uid: uid, name: String(p.nick || '플레이어').slice(0, 16),
+        total: 0, chips: 0, bank: 0, gems: 0,
+        av: p.av || 'a0', fr: p.fr || 'f0', ti: p.ti || '', bd: 'b0', st: 0, tg: '',
+        todayNet: 0, todayRate: 0, liveAt: num(p.at), seenText: '방금 전'
+      });
+    });
     out.sort(function (a, b) {
       if (a.me !== b.me) return a.me ? -1 : 1;
       return (b.liveAt || 0) - (a.liveAt || 0);
@@ -2307,17 +2359,17 @@
   /* =========================================================
      📩 온라인 친구 초대 (v8.1.0)
      ---------------------------------------------------------
-     · Firestore 규칙을 바꾸지 않고 동작한다.
-       - 보내는 사람: 자기 공개 순위표 문서(holdem_leaderboard/{내 uid})의 inv 필드에만 쓴다.
-         (규칙: allow write: if request.auth.uid == uid)
-       - 받는 사람: 이미 구독 중인 순위표 목록(LB.rows · 규칙: allow read: 로그인 사용자 전체)에서
-         inv.to == 내 uid (또는 inv.toName == 내 닉네임) 인 초대장을 찾는다.
+     · v8.2.0 — 초대는 RTDB /invites/{받는 사람 uid} 로 보낸다(즉시 도착, Firestore 읽기 없음).
+       - 보내는 사람: /invites/{받는사람uid}/{sid} 한 칸만 쓴다(규칙: 로그인 사용자면 write).
+       - 받는 사람: 자기 /invites/{내 uid} 를 onValue 로 구독해 배너가 바로 뜨고, 수락하면 그 칸을 지운다.
+       - RTDB 를 못 쓰는 환경에서는 예전처럼 내 순위표 문서의 inv 필드로 보내고, 받는 쪽도
+         순위표 목록에서 찾는다(구버전 앱과 섞여 있어도 초대가 오간다).
      · 초대장은 3분이 지나면 저절로 만료되고, 같은 친구에게는 30초에 한 번만 보낸다.
      · 방 문서(holdem_rooms)는 건드리지 않아 게임 상태 쓰기와 겹치지 않는다.
      ========================================================= */
   var INV_TTL_MS = 3 * 60 * 1000;      // 초대 유지 시간
   var INV_COOL_MS = 30 * 1000;         // 같은 사람에게 다시 보내기까지
-  var INV = { sent: {}, dismissed: {}, accepted: {}, last: null };
+  var INV = { sent: {}, dismissed: {}, accepted: {}, last: null, inbox: [] };
 
   function myUidNow() { var O = Onl(); return String((O && O.O && O.O.uid) || ''); }
   function myNick() {
@@ -2345,6 +2397,11 @@
   function uidByName(name) {
     var nk = String(name || '').trim().toLowerCase();
     if (!nk) return '';
+    var O0 = Onl();
+    if (O0 && O0.rtPresenceByNick) {
+      var rh = O0.rtPresenceByNick(name);
+      if (rh && rh.uid) return String(rh.uid);
+    }
     var rows = (LB.rows || []);
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
@@ -2408,13 +2465,23 @@
     var key = chk.uid || chk.name;
     INV.sent[key] = now;
     INV.last = inv;
-    return Promise.resolve(S.backend.merge(LB_COLL + '/' + S.uid, { inv: inv, at: now }))
-      .then(function () { if (HM.onInvite) HM.onInvite(); return { ok: true, inv: inv }; })
+    /* 받는 사람 uid — 아는 값 → RTDB 접속 상태의 닉네임 → 순위표 순으로 찾는다 */
+    var toUid = String(chk.uid || '');
+    if (!toUid && O.rtUserByNick) { try { toUid = String(O.rtUserByNick(chk.name) || ''); } catch (e) { toUid = ''; } }
+    var useRt = !!(toUid && O.rtInviteSend && (!O.rtReady || O.rtReady()));
+    var task;
+    if (useRt) {
+      task = O.rtInviteSend(toUid, inv);
+    } else {
+      task = Promise.resolve(S.backend.merge(LB_COLL + '/' + S.uid, { inv: inv, at: now }));
+    }
+    return Promise.resolve(task)
+      .then(function () { if (HM.onInvite) HM.onInvite(); return { ok: true, inv: inv, via: useRt ? 'rtdb' : 'lb' }; })
       .catch(function (e) {
         delete INV.sent[key];
         var code = String((e && (e.code || e.message)) || e || '');
-        return { err: /permission|denied|insufficient/i.test(code)
-          ? '초대를 보내지 못했어요 · 순위표 규칙(holdem_leaderboard)이 게시되어 있어야 해요'
+        return { err: /permission|denied|insufficient|PERMISSION_DENIED/i.test(code)
+          ? '초대를 보내지 못했어요 · 잠시 뒤 다시 시도해 주세요'
           : '초대를 보내지 못했어요 · 잠시 뒤 다시 시도해 주세요' };
       });
   }
@@ -2428,6 +2495,23 @@
     var now = Date.now();
     var room = myRoom();
     var best = null;
+    var O = Onl();
+    /* 1) RTDB 초대함 (v8.2.0 — 즉시 도착) */
+    var inbox = [];
+    if (O && O.rtInviteList) { try { inbox = O.rtInviteList() || []; } catch (e) { inbox = []; } }
+    inbox = inbox.concat(INV.inbox || []);
+    inbox.forEach(function (inv) {
+      if (!inv || typeof inv !== 'object') return;
+      var exp = num(inv.exp);
+      if (!exp || exp <= now) return;
+      if (String(inv.fromUid || '') === me) return;
+      var sid = String(inv.sid || '');
+      if (sid && (INV.dismissed[sid] || INV.accepted[sid])) return;
+      if (room && String(inv.room || '') === room.code) return;   // 이미 그 방에 있다
+      if (!best || num(inv.at) > num(best.at)) best = inv;
+    });
+    if (best) return best;
+    /* 2) 예전 방식(순위표 문서의 inv 필드)으로 온 초대장 */
     (LB.rows || []).forEach(function (r) {
       var inv = r && r.inv;
       if (!inv || typeof inv !== 'object') return;
@@ -2454,6 +2538,8 @@
 
   function dismissInvite(sid) {
     if (sid) INV.dismissed[String(sid)] = Date.now();
+    var O = Onl();
+    if (sid && O && O.rtInviteClear) { try { O.rtInviteClear(String(sid)); } catch (e) { /* ignore */ } }
     if (HM.onInvite) HM.onInvite();
     return { ok: true };
   }
@@ -2466,6 +2552,7 @@
     var code = String(inv.room).toUpperCase();
     INV.accepted[String(inv.sid || code)] = Date.now();
     var O = Onl();
+    if (inv.sid && O && O.rtInviteClear) { try { O.rtInviteClear(String(inv.sid)); } catch (e) { /* ignore */ } }
     if (!O || !O.joinByCode) return { err: '온라인 기능을 불러오지 못했어요' };
     var cur = myRoom();
     if (cur && cur.code !== code) { try { O.leaveRoom(true); } catch (e) { /* ignore */ } }
@@ -2491,6 +2578,7 @@
   };
   /* 시험에서 초대장을 심을 때 (받는 쪽) */
   HM.inviteInject = function (inv) {
+    INV.inbox = (INV.inbox || []).filter(function (x) { return x && x.sid !== inv.sid; }).concat([inv]);
     LB.rows = (LB.rows || []).filter(function (r) { return !(r && r.inv && r.inv.sid === inv.sid); });
     LB.rows.push({ lb: '1', uid: 'test-sender', name: inv.from || '테스트', inv: inv, at: Date.now() });
     if (HM.onLb) HM.onLb();
@@ -2633,7 +2721,9 @@
     setInterval(function () { rollDay(); if (HM.onChange) HM.onChange(); }, 60000);
 
     // 순위표는 30초에 한 번, 내 기록은 20초에 한 번 올린다
-    setInterval(function () { if (loggedIn()) publishLb(); }, 20000);
+    /* v8.2.0 — 20초마다 순위표 문서를 쓰던 하트비트를 없앴다(Firestore 쓰기 절약).
+     *  접속 상태는 RTDB /presence 가 담당하고, 순위표 기록은 5분에 한 번 + 값이 바뀔 때만 올린다. */
+    setInterval(function () { if (loggedIn()) publishLb(); }, 5 * 60 * 1000);
     setInterval(function () {
       if (document.visibilityState === 'hidden') return;
       if (!LB.unsub) lbSubscribe();

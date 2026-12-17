@@ -18,7 +18,9 @@
     projectId: 'holdem-server-a9429',
     storageBucket: 'holdem-server-a9429.firebasestorage.app',
     messagingSenderId: '777551312544',
-    appId: '1:777551312544:web:b115cddb8e3e211d1b3bc5'
+    appId: '1:777551312544:web:b115cddb8e3e211d1b3bc5',
+    // v8.2.0 — 방·좌석·게임 상태·내 패·접속 상태·초대는 Realtime Database 로 (읽기/쓰기 횟수 한도 없음)
+    databaseURL: 'https://holdem-server-a9429-default-rtdb.asia-southeast1.firebasedatabase.app'
   };
   var ID_DOMAIN = 'allowance.app';
   var MOCK = /[?&]mock=1/.test(location.search);
@@ -35,6 +37,7 @@
   var LOBBY_TTL_MS = 90 * 1000;     // 로비에서 방 신호가 이만큼 없으면 유령 방으로 숨긴다
   var IDLE_END_MS = 3 * 60 * 60 * 1000;   // v7.4 — 3시간 넘게 아무 신호도 없는 방은 버려진 방으로 보고 닫는다
   var IDLE_END_GAP_MS = 10 * 60 * 1000;   // 한 번 정리한 뒤 다시 살피기까지의 간격
+  var EMPTY_END_MS = 10 * 60 * 1000;      // v8.2.0 — 접속자가 한 명도 없는 채 10분 지난 방
   var IDLE_END_MAX = 3;                   // 한 번에 닫는 방 수
   var TX_RETRY_BACKOFF = [120, 250, 500, 900, 1500];   // 입장·방 생성 충돌 재시도 간격 (최대 5회)
   var PRESENCE_MIN_GAP_MS = 2500;   // 같은 presence 를 이 간격 안에 또 쓰지 않는다
@@ -109,7 +112,7 @@
     if (window.firebase && window.firebase.auth && window.firebase.firestore) return Promise.resolve(true);
     if (FB.loading) return FB.loading;
     FB.loading = new Promise(function (resolve) {
-      var urls = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'];
+      var urls = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js', 'firebase-database-compat.js'];
       var i = 0;
       (function next() {
         if (i >= urls.length) { resolve(true); return; }
@@ -134,8 +137,11 @@
         if (!firebase.apps || !firebase.apps.length) firebase.initializeApp(CONFIG);
         O.auth = firebase.auth();
         O.db = firebase.firestore();
+        // v8.2.0 — 실시간 방 저장소(RTDB). SDK 를 못 불러오면 방은 Firestore 로 되돌아간다.
+        try { O.rtdb = (firebase.database && CONFIG.databaseURL) ? firebase.database() : null; }
+        catch (e) { O.rtdb = null; }
         // 로그인 여부와 무관하게 서버 읽기(순위표 등)에 쓸 backend 를 준비한다
-        if (!O.backend) O.backend = new FirestoreBackend();
+        if (!O.backend) O.backend = new HybridBackend();
         try { O.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) { /* ignore */ }
         O.sdk = 'ready';
         O.auth.onAuthStateChanged(function (u) { onUser(u); });
@@ -187,13 +193,18 @@
       try { localStorage.removeItem('holdem_chips_backup'); } catch (e) { /* ignore */ }
       stopLobbyWatch();
       O.lobby = null; O.lobbyState = 'idle';
+      // v8.2.0 — RTDB 접속 상태·초대 구독도 정리하고 내 상태를 오프라인으로
+      try { stopGlobalPresence(); } catch (e) { /* ignore */ }
+      if (RT.presenceSub) { try { RT.presenceSub(); } catch (e) { /* ignore */ } RT.presenceSub = null; }
+      if (RT.inviteSub) { try { RT.inviteSub(); } catch (e) { /* ignore */ } RT.inviteSub = null; }
+      RT.presence = {}; RT.invites = {};
       // 로그아웃해도 순위표 구독은 유지한다(공개 읽기)
       setTimeout(function () { if (window.HM && HM.lbSubscribe) HM.lbSubscribe(true); }, 0);
       paintAccount(); paintOnline();
       return;
     }
     O.uid = u.uid;
-    if (!O.backend) O.backend = new FirestoreBackend();
+    if (!O.backend) O.backend = new HybridBackend();
     var nickname = nickFromEmail(u.email);
     // 프로필을 읽기 전에도 '마지막으로 알고 있던 내 칩'으로 시작한다.
     //  여기서 2,000(신규 기본값)으로 두면, 읽기가 늦거나 실패한 사이에 적립·저장이 일어나
@@ -208,6 +219,8 @@
       handsPlayed: 0, handsWon: 0, refills: 0
     };
     if (MOCK || O.db) startLobbyWatch();
+    // v8.2.0 — 로그인하면 RTDB /presence 에 접속 상태를 올리고 초대함을 구독한다
+    try { startGlobalPresence(); } catch (e) { /* ignore */ }
     // 로그인하면 (규칙에 따라 막혔던) 순위표 구독을 다시 건다
     setTimeout(function () { if (window.HM && HM.lbSubscribe) HM.lbSubscribe(true); }, 120);
     if (O.pendingJoin) {
@@ -304,7 +317,7 @@
     return '잠깐 문제가 생겼어요. 다시 해주세요.';
   }
   function permDenied(err) {
-    return /permission-denied|insufficient/i.test(String((err && (err.code || err.message)) || err || ''));
+    return /permission-denied|insufficient|PERMISSION_DENIED/i.test(String((err && (err.code || err.message)) || err || ''));
   }
   function handleErr(err, what) {
     var code = String((err && (err.code || err.message)) || err || '');
@@ -451,7 +464,7 @@
           var row = Object.assign({}, seat, { seat: free });
           if (playing) row.waitingNextHand = true;
           var next = seats.concat([row]);
-          tx.update(ref, { seats: next, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+          tx.update(ref, { seats: next, updatedAt: Date.now() });
           data.seats = next;
           return data;
         });
@@ -466,7 +479,7 @@
         if (!snap.exists) return null;
         var data = snap.data() || {};
         var seats = (data.seats || []).filter(function (s) { return s.uid !== uid; });
-        var patch = { seats: seats, updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+        var patch = { seats: seats, updatedAt: Date.now() };
         var humans = seats.filter(function (s) { return !s.isBot; });
         if (data.hostUid === uid && humans.length) { patch.hostUid = humans[0].uid; patch.hostName = humans[0].name; }
         if (!humans.length) { patch.status = 'ended'; }
@@ -494,6 +507,26 @@
       cb(out);
     }, function (e) { if (err) err(e); });
     return function () { try { unsub(); } catch (e) { /* ignore */ } };
+  };
+
+  /* v8.2.0 — 경로로 저장소를 나눈다.
+   *   holdem_rooms/*  → RTDB(방·좌석·게임 상태·내 패)
+   *   그 밖(holdem_users · holdem_leaderboard) → Firestore(돈·기록, 기존 데이터 그대로)
+   *   RTDB SDK 를 못 불러왔으면 방도 예전처럼 Firestore 로 동작한다. */
+  var Fs = new FirestoreBackend();
+  function HybridBackend() { this.rt = new RtdbBackend(); }
+  HybridBackend.prototype.isRoom = function (path) { return rtOn() && !!rtRoomParts(path); };
+  HybridBackend.prototype.get = function (p) { return this.isRoom(p) ? this.rt.get(p) : Fs.get(p); };
+  HybridBackend.prototype.set = function (p, d) { return this.isRoom(p) ? this.rt.set(p, d) : Fs.set(p, d); };
+  HybridBackend.prototype.merge = function (p, d) { return this.isRoom(p) ? this.rt.merge(p, d) : Fs.merge(p, d); };
+  HybridBackend.prototype.update = function (p, d) { return this.isRoom(p) ? this.rt.update(p, d) : Fs.update(p, d); };
+  HybridBackend.prototype.watch = function (p, cb, err) { return this.isRoom(p) ? this.rt.watch(p, cb, err) : Fs.watch(p, cb, err); };
+  HybridBackend.prototype.tx = function (p, fn) { return this.isRoom(p) ? this.rt.tx(p, fn) : Fs.tx(p, fn); };
+  HybridBackend.prototype.join = function (p, seat) { return this.isRoom(p) ? this.rt.join(p, seat) : Fs.join(p, seat); };
+  HybridBackend.prototype.leave = function (p, uid) { return this.isRoom(p) ? this.rt.leave(p, uid) : Fs.leave(p, uid); };
+  HybridBackend.prototype.list = function (coll, field, value, cb, err, opts) {
+    if (coll === 'holdem_rooms' && rtOn()) return this.rt.list(coll, field, value, cb, err, opts);
+    return Fs.list(coll, field, value, cb, err, opts);
   };
 
   function HttpBackend(base) { this.base = base; this.timers = {}; this.versions = {}; }
@@ -574,6 +607,588 @@
     loop();
     return function () { stop = true; };
   };
+
+  /* ================= Firebase Realtime Database (RTDB) — 실시간 방 저장소 (v8.2.0) =================
+   *  돈·기록(holdem_users · holdem_leaderboard)은 지금처럼 Firestore 에 두고,
+   *  초당 읽기/쓰기가 많은 실시간 경로만 RTDB 로 옮겼다(읽기·쓰기 횟수 한도 없음).
+   *
+   *   /room_list/{code}          로비 목록용 가벼운 사본(방이 살아 있으면 계속 갱신)
+   *   /rooms/{code}/meta         방 정보 + 좌석 + 채팅 + presence + pendingAction
+   *                              → 트랜잭션 한 노드에서 처리(입장·나가기·좌석·채팅·액션 정리)
+   *   /rooms/{code}/state        공개 게임 상태(보드·팟·턴·결과) — 방장이 턴마다 쓴다
+   *   /rooms/{code}/hands/{uid}  내 홀카드 — 본인만 읽기(RTDB 규칙으로 막음), 쇼다운은 state 로 공개
+   *   /presence/{uid}            접속 상태 — 창을 닫으면 onDisconnect 가 즉시 오프라인으로 바꾼다
+   *   /invites/{uid}             친구 방 초대 — 받는 사람이 onValue 로 즉시 받는다
+   * ============================================================================ */
+  var RT = {
+    cache: {},          // code → { meta, state }
+    listAt: {},         // code → 마지막 room_list 반영 시각
+    listTimer: {},      // code → room_list 반영 예약
+    handCache: {},      // path → 마지막으로 받은 내 패
+    presence: {},       // uid → { online, at, nick, ... }
+    presenceSub: null,
+    invites: {},        // sid → 초대장
+    inviteSub: null,
+    presTimer: null,
+    presBg: false,
+    invTimer: null
+  };
+  function rtOn() { return !!(O.rtdb && !MOCK); }
+  function rtRoot() { return O.rtdb ? O.rtdb.ref() : null; }
+  function rtRoomRef(code) { return O.rtdb.ref('rooms/' + code); }
+
+  /* RTDB 는 undefined·NaN·키의 '.'/'/' 를 저장하지 못한다 → 저장 가능한 값으로 정리 */
+  function rtClean(v, depth) {
+    if (v === null || v === undefined) return null;
+    var t = typeof v;
+    if (t === 'number') return isFinite(v) ? v : null;
+    if (t === 'string' || t === 'boolean') return v;
+    if (t === 'function' || t === 'symbol') return null;
+    if (v instanceof Date) return v.getTime();
+    if (t === 'object') {
+      if ((depth || 0) > 6) return null;
+      if (Array.isArray(v)) {
+        return v.map(function (x) { return rtClean(x, (depth || 0) + 1); });
+      }
+      var out = {};
+      Object.keys(v).forEach(function (k) {
+        if (!k || k.indexOf('.') >= 0 || k.indexOf('/') >= 0) return;
+        if (k === '__proto__' || k === 'constructor') return;
+        var x = v[k];
+        if (x === undefined) return;
+        out[k] = rtClean(x, (depth || 0) + 1);
+      });
+      return out;
+    }
+    return null;
+  }
+  /* RTDB 는 빈 배열·null 구멍이 있으면 객체로 돌려준다 → 항상 배열로 */
+  function asArr(v) {
+    if (!v) return [];
+    if (Array.isArray(v)) return v.filter(function (x) { return x !== null && x !== undefined; });
+    if (typeof v === 'object') {
+      var keys = Object.keys(v).sort(function (a, b) { return Number(a) - Number(b); });
+      var out = [];
+      keys.forEach(function (k) { if (v[k] !== null && v[k] !== undefined) out.push(v[k]); });
+      return out;
+    }
+    return [];
+  }
+  function asObj(v) { return (v && typeof v === 'object') ? v : {}; }
+
+  /* 'holdem_rooms/CODE' · 'holdem_rooms/CODE/hands/uid' 해석 */
+  function rtRoomParts(path) {
+    var m = /^holdem_rooms\/([A-Za-z0-9_-]{1,40})(?:\/(.+))?$/.exec(String(path == null ? '' : path));
+    if (!m) return null;
+    var rest = m[2] || '';
+    if (!rest) return { code: m[1], kind: 'room' };
+    if (rest.indexOf('hands/') === 0) return { code: m[1], kind: 'hand', uid: rest.slice(6) };
+    return { code: m[1], kind: 'other', rest: rest };
+  }
+  function rtCacheOf(code) {
+    if (!RT.cache[code]) RT.cache[code] = { meta: null, state: null };
+    return RT.cache[code];
+  }
+
+  /* 저장된 두 노드(meta·state)를 기존 방 문서 모양으로 합친다 */
+  function roomDocOf(code) {
+    var c = RT.cache[code];
+    if (!c || !c.meta) return null;
+    var m = c.meta;
+    var doc = {};
+    Object.keys(m).forEach(function (k) {
+      if (k === 'pendingAction' || k === '_rev') return;
+      doc[k] = m[k];
+    });
+    doc.id = code;
+    if (!doc.code) doc.code = code;
+    doc.seats = asArr(m.seats);
+    doc.chat = asArr(m.chat);
+    doc.presence = asObj(m.presence);
+    if (c.state) {
+      var g = {};
+      Object.keys(c.state).forEach(function (k) { if (k !== '_rev') g[k] = c.state[k]; });
+      g.community = asArr(g.community);
+      g.seats = asArr(g.seats);
+      g.pendingAction = m.pendingAction || null;
+      g.lastActionSeq = Number(g.lastActionSeq || 0);
+      doc.game = g;
+    } else {
+      doc.game = m.pendingAction ? { pendingAction: m.pendingAction } : null;
+    }
+    return doc;
+  }
+
+  /* 갱신 키 → RTDB 경로 (game.* → state, pendingAction → meta, 나머지 → meta) */
+  function rtFieldPath(key) {
+    var k = String(key || '');
+    if (!k) return '';
+    if (k.indexOf('game.') === 0) {
+      var rest = k.slice(5);
+      if (rest === 'pendingAction') return 'meta/pendingAction';
+      return 'state/' + rest.replace(/\./g, '/');
+    }
+    return 'meta/' + k.replace(/\./g, '/');
+  }
+  /* 트랜잭션 콜백이 돌려준 patch 를 meta 노드 전체 값으로 접어 넣는다 */
+  function rtApplyTxPatch(cur, patch) {
+    var next = {};
+    Object.keys(cur || {}).forEach(function (k) { next[k] = cur[k]; });
+    Object.keys(patch || {}).forEach(function (key) {
+      var parts = String(key).split('.');
+      if (parts[0] === 'game') {
+        // game 노드(state)는 트랜잭션 밖에서 쓴다 — 여기서는 액션만 meta 로
+        if (parts[1] === 'pendingAction') setDeep(next, ['pendingAction'], rtClean(patch[key]));
+        return;
+      }
+      setDeep(next, parts, rtClean(patch[key]));
+    });
+    return next;
+  }
+  function setDeep(obj, parts, val) {
+    var t = obj;
+    for (var i = 0; i < parts.length - 1; i++) {
+      var p = parts[i];
+      if (!t[p] || typeof t[p] !== 'object') t[p] = {};
+      t = t[p];
+    }
+    if (val === null) delete t[parts[parts.length - 1]];
+    else t[parts[parts.length - 1]] = val;
+  }
+
+  /* ---------- 로비 목록 사본 유지 ---------- */
+  function liteSeats(seats) {
+    return asArr(seats).map(function (s) {
+      return {
+        seat: s.seat, uid: s.uid || null, name: s.name || '', isBot: !!s.isBot,
+        chips: Number(s.chips || 0), left: !!s.left, waitingNextHand: !!s.waitingNextHand
+      };
+    });
+  }
+  function mirrorRoomList(code) {
+    if (!rtOn() || !code) return;
+    RT.listAt[code] = Date.now();
+    var mref = rtRoomRef(code).child('meta');
+    return mref.once('value').then(function (snap) {
+      var m = snap.val();
+      var lref = O.rtdb.ref('room_list/' + code);
+      if (!m || m.status === 'ended') { lref.remove().catch(function () { /* ignore */ }); return; }
+      var lite = {
+        code: code, name: m.name || '', hostUid: m.hostUid || '', hostName: m.hostName || '',
+        maxPlayers: m.maxPlayers || 8, sb: m.sb || 0, bb: m.bb || 0, stack: m.stack || 0,
+        status: m.status || 'waiting', createdAt: Number(m.createdAt || 0),
+        updatedAt: Number(m.updatedAt || Date.now()),
+        seats: liteSeats(m.seats), presence: m.presence || null,
+        nearby: !!m.nearby, location: m.location || null
+      };
+      lref.set(rtClean(lite)).catch(function () { /* ignore */ });
+    }).catch(function () { /* ignore */ });
+  }
+  /* 방에 쓴 직후 로비 사본을 맞춘다 (1.5초에 한 번만) */
+  function afterRoomWrite(code) {
+    if (!rtOn() || !code) return;
+    var now = Date.now();
+    if (now - (RT.listAt[code] || 0) < 1500) {
+      if (!RT.listTimer[code]) {
+        RT.listTimer[code] = setTimeout(function () {
+          RT.listTimer[code] = null;
+          mirrorRoomList(code);
+        }, 1600);
+      }
+      return;
+    }
+    mirrorRoomList(code);
+  }
+
+  /* 잠깐 리스너를 붙여 그 경로의 현재 값을 한 번 받아 온다(트랜잭션 준비). 끝나면 떼는 함수를 돌려준다. */
+  function rtSyncPath(ref) {
+    return new Promise(function (resolve) {
+      var done = false, off = null;
+      function finish() {
+        if (done) return;
+        done = true;
+        resolve(off);
+      }
+      var handler = function () { finish(); };
+      try { ref.on('value', handler, function () { finish(); }); }
+      catch (e) { finish(); return; }
+      off = function () { try { ref.off('value', handler); } catch (e) { /* ignore */ } };
+      setTimeout(finish, 1500);
+    });
+  }
+
+  /* ---------- RTDB 백엔드 (방 전용) ---------- */
+  function RtdbBackend() { }
+  RtdbBackend.prototype.room = function (path) { return rtRoomParts(path); };
+
+  RtdbBackend.prototype.get = function (path) {
+    var info = rtRoomParts(path);
+    var fs = Fs;
+    if (!info) return fs.get(path);
+    var code = info.code, c = rtCacheOf(code);
+    if (info.kind === 'hand') {
+      return rtRoomRef(code).child('hands/' + info.uid).once('value')
+        .then(function (s) { return s.val() || null; });
+    }
+    if (info.kind === 'other') return Promise.resolve(null);
+    return Promise.all([
+      rtRoomRef(code).child('meta').once('value'),
+      rtRoomRef(code).child('state').once('value')
+    ]).then(function (r) {
+      c.meta = r[0].val() || null;
+      c.state = r[1].val() || null;
+      return roomDocOf(code);
+    });
+  };
+
+  RtdbBackend.prototype.set = function (path, data) {
+    var info = rtRoomParts(path);
+    if (!info) return Fs.set(path, data);
+    var code = info.code, c = rtCacheOf(code);
+    if (info.kind === 'hand') {
+      var hv = rtClean(data || {});
+      return rtRoomRef(code).child('hands/' + info.uid).set(hv)
+        .then(function () { RT.handCache[code + '/' + info.uid] = hv; });
+    }
+    /* 방 만들기: meta·state 를 한 번의 멀티패스 쓰기로 */
+    var meta = {}, state = null;
+    Object.keys(data || {}).forEach(function (k) {
+      if (k === 'game') { state = data.game || null; return; }
+      meta[k] = data[k];
+    });
+    var m = rtClean(meta);
+    var st = state ? rtClean(state) : null;
+    var upd = {};
+    upd[code + '/meta'] = m;
+    if (st) upd[code + '/state'] = st;
+    c.meta = m; c.state = st;
+    return O.rtdb.ref('rooms').update(upd).then(function () {
+      afterRoomWrite(code);
+    });
+  };
+
+  RtdbBackend.prototype.merge = RtdbBackend.prototype.update = function (path, patch) {
+    var info = rtRoomParts(path);
+    if (!info) return Fs.merge(path, patch);
+    var code = info.code;
+    if (info.kind === 'hand') return this.set(path, Object.assign({}, RT.handCache[code + '/' + info.uid] || {}, patch));
+    var upd = {};
+    Object.keys(patch || {}).forEach(function (k) {
+      var p = rtFieldPath(k);
+      if (p) upd[p] = rtClean(patch[k]);
+    });
+    if (!Object.keys(upd).length) return Promise.resolve();
+    return rtRoomRef(code).update(upd).then(function () {
+      afterRoomWrite(code);
+    });
+  };
+
+  /* 방 구독: meta + state 두 노드를 합쳐서 기존 방 문서 하나처럼 콜백한다 */
+  RtdbBackend.prototype.watch = function (path, cb, err) {
+    var info = rtRoomParts(path);
+    if (!info) return Fs.watch(path, cb, err);
+    var code = info.code;
+    if (info.kind === 'hand') {
+      var href = rtRoomRef(code).child('hands/' + info.uid);
+      var hfn = function (snap) { cb(snap.val() || null); };
+      var herr = function (e) { if (err) err(e); };
+      try { href.on('value', hfn, herr); } catch (e) { if (err) err(e); return function () { }; }
+      return function () { try { href.off('value', hfn); } catch (e) { /* ignore */ } };
+    }
+    if (info.kind === 'other') return function () { };
+    var c = rtCacheOf(code);
+    var startedAt = Date.now(), seen = false, closed = false, timer = null, late = null;
+    function fire() {
+      if (closed) return;
+      var doc = roomDocOf(code);
+      if (!doc) {
+        // 아직 서버 응답 전(로컬 캐시 비어 있음)일 수 있으니 2.5초까지는 '없음'으로 단정하지 않는다
+        if (!seen && (Date.now() - startedAt) < 2500) {
+          if (!late) late = setTimeout(function () { late = null; fire(); }, 2600);
+          return;
+        }
+        cb(null);
+        return;
+      }
+      seen = true;
+      cb(doc);
+    }
+    function emit() {
+      if (closed) return;
+      if (timer) return;                       // 여러 노드가 동시에 올 때 한 번만 그린다
+      timer = setTimeout(function () { timer = null; if (!closed) fire(); }, 12);
+    }
+    var metaRef = rtRoomRef(code).child('meta');
+    var stateRef = rtRoomRef(code).child('state');
+    var mfn = function (snap) { c.meta = snap.val() || null; emit(); };
+    var sfn = function (snap) { c.state = snap.val() || null; emit(); };
+    var efn = function (e) { if (err) err(e); };
+    try {
+      metaRef.on('value', mfn, efn);
+      stateRef.on('value', sfn, efn);
+    } catch (e) { if (err) err(e); return function () { }; }
+    return function () {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      if (late) clearTimeout(late);
+      try { metaRef.off('value', mfn); } catch (e) { /* ignore */ }
+      try { stateRef.off('value', sfn); } catch (e) { /* ignore */ }
+    };
+  };
+
+  /* 트랜잭션: meta 노드 하나에서 읽고-계산-쓰기 (좌석·채팅·방장·액션 정리 전부 여기서) */
+  RtdbBackend.prototype.tx = function (path, fn) {
+    var info = rtRoomParts(path);
+    if (!info || info.kind !== 'room') return Fs.tx(path, fn);
+    var self = this, code = info.code;
+    var metaRef = rtRoomRef(code).child('meta');
+    var lastErr = null, lastDoc = null;
+    return withTimeout(retryTransient(function () {
+      /* v8.2.0 — RTDB 트랜잭션은 그 경로가 한 번이라도 동기화(리스너 수신)되어 있어야
+       *  현재 값을 받아 계산한다. 리스너 없이 부르면 null 로 시작해 곧바로 취소되기 때문에,
+       *  잠깐 리스너를 붙여 첫 값을 받은 뒤 트랜잭션을 건다(끝나면 뗀다). */
+      return rtSyncPath(metaRef).then(function (off) {
+        return metaRef.transaction(function (cur) {
+          if (cur == null) return;
+          var doc = {};
+          Object.keys(cur).forEach(function (k) { if (k !== 'pendingAction' && k !== '_rev') doc[k] = cur[k]; });
+          doc.id = code; doc.code = cur.code || code;
+          doc.seats = asArr(cur.seats); doc.chat = asArr(cur.chat); doc.presence = asObj(cur.presence);
+          doc.game = { pendingAction: cur.pendingAction || null };
+          lastDoc = doc;
+          var patch;
+          try { patch = fn(doc); } catch (e) { lastErr = e; throw e; }
+          if (!patch) return;                        // 변경 없음 → 중단
+          if (typeof patch.then === 'function') { lastErr = new Error('ASYNC_TX'); throw lastErr; }
+          var next = rtApplyTxPatch(cur, patch);
+          next._rev = Number(cur._rev || 0) + 1;
+          return next;
+        }, undefined, false).then(function (r) { if (off) { try { off(); } catch (e) { /* ignore */ } } return r; },
+                                  function (e) { if (off) { try { off(); } catch (e) { /* ignore */ } } throw e; });
+      });
+    }), 12000, 'TX_TIMEOUT').then(function (res) {
+      if (!res || !res.committed) {
+        if (lastErr) throw lastErr;
+        return { skipped: true };
+      }
+      var v = res.snapshot ? res.snapshot.val() : null;
+      if (v) { rtCacheOf(code).meta = v; }
+      afterRoomWrite(code);
+      return { rev: v ? Number(v._rev || 0) : 0 };
+    }, function (err) {
+      throw (lastErr || err);
+    });
+  };
+
+  RtdbBackend.prototype.join = function (path, seat) {
+    var self = this, info = rtRoomParts(path);
+    if (!info) return Fs.join(path, seat);
+    var code = info.code, got = null;
+    return withTimeout(retryTransient(function () {
+      return self.tx(path, function (data) {
+        if (!data) { var e0 = new Error('NOT_FOUND'); e0.code = 'NOT_FOUND'; throw e0; }
+        var seats = asArr(data.seats).slice();
+        if (seats.some(function (s) { return s && s.uid === seat.uid; })) { got = data; return null; }
+        if (seats.length >= (Number(data.maxPlayers) || 8)) { var e2 = new Error('FULL'); e2.code = 'FULL'; throw e2; }
+        var used = seats.map(function (s) { return s.seat; });
+        var free = 0;
+        while (used.indexOf(free) >= 0) free++;
+        var playing = data.status === 'playing';
+        var row = Object.assign({}, seat, { seat: free });
+        if (playing) row.waitingNextHand = true;
+        var next = seats.concat([row]);
+        var out = Object.assign({}, data, { seats: next });
+        got = out;
+        return { seats: rtClean(next), updatedAt: Date.now() };
+      });
+    }), 12000, 'JOIN_TIMEOUT').then(function (res) {
+      if (res && res.committed === false && !got) return null;
+      return got || self.get(path);
+    });
+  };
+
+  RtdbBackend.prototype.leave = function (path, uid) {
+    var self = this, info = rtRoomParts(path);
+    if (!info) return Fs.leave(path, uid);
+    return retryTransient(function () {
+      return self.tx(path, function (data) {
+        if (!data) return null;
+        var seats = asArr(data.seats).filter(function (s) { return s && s.uid !== uid; });
+        var patch = { seats: rtClean(seats), updatedAt: Date.now() };
+        var humans = seats.filter(function (s) { return s && !s.isBot; });
+        if (data.hostUid === uid && humans.length) { patch.hostUid = humans[0].uid; patch.hostName = humans[0].name; }
+        if (!humans.length) patch.status = 'ended';
+        return patch;
+      });
+    }).then(function (res) {
+      return res;
+    }, function () { return null; });
+  };
+
+  /* 대기 중인 방 목록 — RTDB /room_list 를 그대로 구독한다 */
+  RtdbBackend.prototype.list = function (coll, field, value, cb, err, opts) {
+    if (coll !== 'holdem_rooms' || !rtOn()) return Fs.list(coll, field, value, cb, err, opts);
+    var vals = String(value == null ? '' : value).split(',').filter(function (v) { return !!v; });
+    var ref = O.rtdb.ref('room_list');
+    var fn = function (snap) {
+      var val = snap.val() || {};
+      var out = [];
+      Object.keys(val).forEach(function (k) {
+        var r = val[k];
+        if (!r || typeof r !== 'object') return;
+        if (vals.length && vals.indexOf(String(r.status)) < 0) return;
+        var o = {};
+        Object.keys(r).forEach(function (f) { o[f] = r[f]; });
+        o.id = k;
+        if (!o.code) o.code = k;
+        o.seats = asArr(r.seats);
+        o.presence = asObj(r.presence);
+        out.push(o);
+      });
+      cb(out);
+    };
+    var ecb = function (e) { if (err) err(e); };
+    try { ref.on('value', fn, ecb); } catch (e) { if (err) err(e); return function () { }; }
+    return function () { try { ref.off('value', fn); } catch (e) { /* ignore */ } };
+  };
+
+  /* ---------- 방 완전 삭제(버려진 방 정리) ---------- */
+  function removeRoomEverywhere(code) {
+    if (!rtOn() || !code) return Promise.resolve();
+    var r = rtRoomRef(code);
+    delete RT.cache[code];
+    return Promise.all([
+      r.child('meta').remove().catch(function () { }),
+      r.child('state').remove().catch(function () { }),
+      r.child('chat').remove().catch(function () { }),
+      r.child('hands').remove().catch(function () { }),
+      O.rtdb.ref('room_list/' + code).remove().catch(function () { })
+    ]);
+  }
+
+  /* ---------- 접속 상태 (presence) ---------- */
+  function presencePayload() {
+    var d = (window.HM && window.HM.decor) ? (function () { try { return window.HM.decor(); } catch (e) { return null; } })() : null;
+    return {
+      online: true, at: Date.now(), nick: nick(), uid: O.uid,
+      av: d ? d.av : null, fr: d ? d.fr : null, ti: d ? d.ti : null
+    };
+  }
+  function stopGlobalPresence() {
+    if (RT.presTimer) { clearInterval(RT.presTimer); RT.presTimer = null; }
+    if (!O.rtdb || !O.uid) return;
+    try {
+      var ref = O.rtdb.ref('presence/' + O.uid);
+      ref.onDisconnect().cancel();
+      ref.update({ online: false, at: Date.now() });
+    } catch (e) { /* ignore */ }
+  }
+  function startGlobalPresence() {
+    if (!rtOn() || !O.uid) return;
+    var ref = O.rtdb.ref('presence/' + O.uid);
+    function ping(force) {
+      if (!rtOn() || !O.uid) return;
+      var data = presencePayload();
+      if (RT.presBg) data.bg = true;
+      ref.update(data).catch(function () { /* 규칙/연결 문제는 조용히 */ });
+    }
+    RT.pingPresence = ping;
+    try {
+      // 창을 닫거나 연결이 끊기면 서버가 곧바로 오프라인으로 바꾼다
+      ref.onDisconnect().update({ online: false, at: firebase.database.ServerValue.TIMESTAMP });
+    } catch (e) { /* ignore */ }
+    ping(true);
+    if (RT.presTimer) clearInterval(RT.presTimer);
+    RT.presTimer = setInterval(function () { ping(); }, 30000);
+    if (!RT.visHooked) {
+      RT.visHooked = true;
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden' || document.hidden) { RT.presBg = true; return; }
+        RT.presBg = false;
+        if (RT.pingPresence) RT.pingPresence(true);
+      });
+    }
+    watchGlobalPresence();
+    watchMyInvites();
+  }
+  function watchGlobalPresence() {
+    if (!rtOn() || RT.presenceSub) return;
+    var ref = O.rtdb.ref('presence');
+    var fn = function (snap) {
+      RT.presence = snap.val() || {};
+      if (window.HM && HM.onLb) { try { HM.onLb(); } catch (e) { /* ignore */ } }
+      if (window.HM && HM.onInvite) { try { HM.onInvite(); } catch (e) { /* ignore */ } }
+    };
+    var ecb = function () { /* 로그인 전이면 권한 오류 — 로그인 뒤 다시 붙인다 */ };
+    try { ref.on('value', fn, ecb); } catch (e) { return; }
+    RT.presenceSub = function () { try { ref.off('value', fn); } catch (e) { /* ignore */ } RT.presenceSub = null; };
+  }
+  function rtPresenceOf(uid) {
+    var u = String(uid || '');
+    if (!u) return null;
+    var p = RT.presence[u];
+    return (p && typeof p === 'object') ? p : null;
+  }
+  function rtPresenceByNick(name) {
+    var nk = String(name || '').trim().toLowerCase();
+    if (!nk) return null;
+    var keys = Object.keys(RT.presence || {});
+    for (var i = 0; i < keys.length; i++) {
+      var p = RT.presence[keys[i]];
+      if (p && String(p.nick || '').trim().toLowerCase() === nk) return { uid: keys[i], p: p };
+    }
+    return null;
+  }
+
+  /* ---------- 친구 방 초대 (invites) ---------- */
+  function watchMyInvites() {
+    if (!rtOn() || !O.uid) return;
+    if (RT.inviteSub) { try { RT.inviteSub(); } catch (e) { /* ignore */ } RT.inviteSub = null; }
+    var ref = O.rtdb.ref('invites/' + O.uid);
+    var fn = function (snap) {
+      RT.invites = snap.val() || {};
+      if (window.HM && HM.onInvite) { try { HM.onInvite(); } catch (e) { /* ignore */ } }
+      if (window.HM && HM.onLb) { try { HM.onLb(); } catch (e) { /* ignore */ } }
+    };
+    try { ref.on('value', fn, function () { /* ignore */ }); } catch (e) { return; }
+    RT.inviteSub = function () { try { ref.off('value', fn); } catch (e) { /* ignore */ } RT.inviteSub = null; };
+    // 만료된 초대장은 조용히 치운다(30초에 한 번)
+    if (RT.invTimer) clearInterval(RT.invTimer);
+    RT.invTimer = setInterval(function () {
+      if (!rtOn() || !O.uid) return;
+      var now = Date.now();
+      Object.keys(RT.invites || {}).forEach(function (sid) {
+        var inv = RT.invites[sid];
+        if (inv && Number(inv.exp || 0) > 0 && Number(inv.exp) <= now) {
+          try { O.rtdb.ref('invites/' + O.uid + '/' + sid).remove(); } catch (e) { /* ignore */ }
+        }
+      });
+    }, 30000);
+  }
+  function rtInviteSend(targetUid, inv) {
+    if (!rtOn() || !targetUid || !inv) return Promise.reject(new Error('NO_RTDB'));
+    var sid = String(inv.sid || ('i' + Date.now().toString(36)));
+    var body = rtClean(Object.assign({}, inv, { sid: sid }));
+    return O.rtdb.ref('invites/' + targetUid + '/' + sid).set(body);
+  }
+  function rtInviteList() {
+    var now = Date.now(), out = [];
+    Object.keys(RT.invites || {}).forEach(function (sid) {
+      var inv = RT.invites[sid];
+      if (!inv || typeof inv !== 'object') return;
+      if (!(Number(inv.exp || 0) > now)) return;
+      out.push(inv);
+    });
+    return out;
+  }
+  function rtInviteClear(sid) {
+    if (!rtOn() || !O.uid || !sid) return;
+    try { O.rtdb.ref('invites/' + O.uid + '/' + sid).remove(); } catch (e) { /* ignore */ }
+  }
+  function rtUserByNick(name) {
+    var hit = rtPresenceByNick(name);
+    return hit ? hit.uid : '';
+  }
 
   /* ================= 유틸 ================= */
   function genCode() {
@@ -762,7 +1377,13 @@
       if (r.status !== 'waiting' && r.status !== 'playing') return false;
       if (O.roomId && (r.id === O.roomId || r.code === O.roomId)) return false;
       var last = roomLastSignal(r);
-      return last > 0 && (now - last) >= IDLE_END_MS;
+      if (!(last > 0)) return false;
+      if ((now - last) >= IDLE_END_MS) return true;
+      /* v8.2.0 — RTDB 로 옮기면서 onDisconnect 가 접속 상태를 즉시 지운다.
+       *  신호는 최근이지만 접속 중인 사람이 한 명도 없는 채 10분이 지난 방도 버려진 방으로 본다. */
+      var pres = (r && r.presence) || {};
+      var live = Object.keys(pres).some(function (k) { return (now - Number(pres[k] || 0)) < 90000; });
+      return !live && (now - last) >= EMPTY_END_MS;
     }).slice(0, IDLE_END_MAX);
   }
   function autoEndIdleRooms(rooms) {
@@ -780,7 +1401,14 @@
         if (!fresh) return null;
         if (fresh.status !== 'waiting' && fresh.status !== 'playing') return null;
         var last = roomLastSignal(fresh);
-        if (!(last > 0 && (Date.now() - last) >= IDLE_END_MS)) return null;   // 그 사이 누가 들어왔다
+        var pres = fresh.presence || {};
+        var live = Object.keys(pres).some(function (k) { return (Date.now() - Number(pres[k] || 0)) < 90000; });
+        var old = (last > 0 && (Date.now() - last) >= IDLE_END_MS);
+        if (!old && !(!live && (last > 0 && (Date.now() - last) >= EMPTY_END_MS))) return null;   // 그 사이 누가 들어왔다
+        /* v8.2.0 — RTDB 방은 표시만 남기지 않고 노드째 지운다(유령 방이 쌓이지 않게) */
+        if (rtOn()) {
+          return removeRoomEverywhere(r.id).then(function () { O.autoEnded = (O.autoEnded || 0) + 1; return r.id; });
+        }
         return Promise.resolve(O.backend.merge(path, { status: 'ended', closedBy: 'auto', closedAt: Date.now() }))
           .then(function () { O.autoEnded = (O.autoEnded || 0) + 1; return r.id; });
       }).catch(function () { return null; });
@@ -3208,6 +3836,13 @@
       IDLE_END_MS: IDLE_END_MS, IDLE_END_GAP_MS: IDLE_END_GAP_MS,
       saveProfile: saveProfile, queueChips: queueChips, flushChips: flushChips,
       queueBank: queueBank, flushBank: flushBank,
+      /* v8.2.0 — RTDB 실시간 서비스(접속 상태·초대)를 메타(순위표·친구) 화면에서도 쓴다 */
+      rtReady: function () { return rtOn(); },
+      rtPresenceMap: function () { return RT.presence || {}; },
+      rtPresenceOf: rtPresenceOf, rtPresenceByNick: rtPresenceByNick, rtUserByNick: rtUserByNick,
+      rtPingPresence: function () { if (RT.pingPresence) RT.pingPresence(true); },
+      rtInviteSend: rtInviteSend, rtInviteList: rtInviteList, rtInviteClear: rtInviteClear,
+      removeRoom: removeRoomEverywhere, mirrorRoomList: mirrorRoomList, roomDoc: roomDocOf,
       chatMessages: chatMessages, sendChat: sendChat,
       walletChips: function () { return O.profile ? Math.max(0, Math.floor(O.profile.chips || 0)) : 0; },
       debug: {
