@@ -184,7 +184,8 @@
     var g = HM.gems();
     var gb = $('ccGems');
     if (gb) gb.innerHTML = '💎 <b>' + money(g) + '</b>';
-    var ach = HM.claimableCount();
+    /* v8.3.0 — 홈 업적 배지는 단발 업적 + 📜 누적 단계에서 받을 수 있는 보상 수 */
+    var ach = (HM.claimableAllCount ? HM.claimableAllCount() : HM.claimableCount());
     var ab = $('homeAchBar');
     if (ab) {
       var pr = HM.achProgress();
