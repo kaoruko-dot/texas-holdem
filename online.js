@@ -3612,6 +3612,166 @@
       '<div class="note">방 코드·링크·QR을 친구에게 보내면 같이 칠 수 있어요. 내 홀카드는 나만 볼 수 있어요.</div>';
   }
 
+  /* =========================================================
+     👥 대기실 친구 초대 · 친구 추가 (v8.2.1)
+     ---------------------------------------------------------
+     · 대기실 한 화면에서 ① 지금 접속 중인 내 친구(그리고 접속자 전체)에게 「📩 초대」
+       ② 닉네임으로 바로 친구 추가 ③ 같이 앉은 낯선 사람을 좌석에서 원클릭 추가
+     · 초대는 v8.2.0 의 RTDB /invites 경로(HM.sendInvite)를 그대로 쓴다 — 30초 재전송 제한·3분 만료 동일
+     *  친구 목록·접속 상태는 메타 엔진(window.HM)이 들고 있으므로 여기서는 그리기만 한다.
+     ========================================================= */
+  function hm() { return window.HM || null; }
+  function friendOf(name) {
+    var H = hm();
+    var nk = String(name || '').trim().toLowerCase();
+    if (!H || !H.friends || !nk) return null;
+    var list = H.friends() || [];
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].name || '').trim().toLowerCase() === nk) return list[i];
+    }
+    return null;
+  }
+  function isFriendName(name) { return !!friendOf(name); }
+  /* 지금 이 방 좌석에 앉아 있는 사람인지 (uid 우선, 없으면 닉네임) */
+  function inThisRoom(uid, name) {
+    var seats = (O.room && O.room.seats) || [];
+    var nk = String(name || '').trim().toLowerCase();
+    return seats.some(function (s) {
+      if (!s) return false;
+      if (uid && s.uid && String(s.uid) === String(uid)) return true;
+      return !!nk && String(s.name || '').trim().toLowerCase() === nk;
+    });
+  }
+  function wrChip(on, when) {
+    var w = String(when || '');
+    return '<span class="live-chip ' + (on ? 'on' : 'off') + ' fr"><b>' + (on ? '●' : '○') + '</b>' +
+      (on ? '온라인' : '오프라인') + ((!on && w) ? '<i>· ' + esc(w) + '</i>' : '') + '</span>';
+  }
+  /* 한 줄 — 아바타 · 닉네임 · 상태 · (초대 / 참여 중 / + 친구) */
+  function wrRow(o) {
+    var H = hm();
+    var name = String(o.name || '플레이어');
+    var who = esc(name);
+    var right;
+    if (o.me) right = '<span class="wr-tag">나</span>';
+    else if (o.inRoom) right = '<span class="wr-tag">참여 중</span>';
+    else if (o.online && H && H.inviteBtnHtml) right = H.inviteBtnHtml({ uid: o.uid || '', name: name }, 'wr-inv', 'data-invite-name');
+    else right = '<span class="wr-tag off">오프라인</span>';
+    var add = (!o.me && !o.isFriend && !o.inRoom && H && H.friendAdd)
+      ? '<button type="button" class="wr-add1" data-act="wr-add" data-name="' + who + '" title="' + esc(name) + '님을 친구로 추가" aria-label="' + esc(name) + '님을 친구로 추가">+ 친구</button>'
+      : '';
+    return '<div class="wr-row">' +
+      '<span class="wr-av">' + esc(firstChar(name)) + '</span>' +
+      '<span class="wr-nm"><b>' + who + '</b>' + wrChip(!!o.online, o.seen) + '</span>' +
+      add + right + '</div>';
+  }
+  function waitSocialHtml() {
+    var H = hm();
+    if (!H || !H.friends || !H.inviteBtnHtml) {
+      return '<div class="wr-fr-head"><b>👥 친구 초대 · 추가</b></div>' +
+        '<p class="wr-fr-hint">친구 기능을 아직 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>';
+    }
+    var tab = O.wrTab || 'online';
+    var myName = String((O.profile && O.profile.nickname) || '').trim();
+    var list = H.friends() || [];
+    var onFriends = [], offFriends = [];
+    list.forEach(function (f) {
+      var nk = String((f && f.name) || '').trim();
+      if (!nk || (myName && nk === myName)) return;
+      var uid = (H.uidByName && H.uidByName(nk)) || '';
+      var st = H.lbSeen ? H.lbSeen(uid, nk) : null;
+      var row = { name: nk, uid: uid, online: !!(st && st.online), seen: (st && st.text) || '',
+        isFriend: true, inRoom: inThisRoom(uid, nk) };
+      (row.online ? onFriends : offFriends).push(row);
+    });
+    var lives = [];
+    try {
+      lives = (H.liveRows ? H.liveRows() : []).filter(function (p) {
+        if (!p || p.me) return false;
+        if (O.uid && String(p.uid) === String(O.uid)) return false;
+        if (myName && String(p.name || '') === myName) return false;
+        return true;
+      }).map(function (p) {
+        var nm = String(p.name || '플레이어');
+        var uid = String(p.uid || '');
+        var st = H.lbSeen ? H.lbSeen(uid, nm) : null;
+        return { name: nm, uid: uid, online: !!(st && st.online), seen: (st && st.text) || '방금 전',
+          isFriend: isFriendName(nm), inRoom: inThisRoom(uid, nm) };
+      }).filter(function (r) { return r.online; });   /* 정말 접속 중인 사람만 — 초대 버튼과 상태가 어긋나지 않게 */
+    } catch (e) { lives = []; }
+    function tabBtn(v, label, n) {
+      return '<button type="button" class="wr-tab' + (tab === v ? ' sel' : '') + '" data-act="wr-tab" data-v="' + v + '"' +
+        ' aria-pressed="' + (tab === v ? 'true' : 'false') + '">' + label + ' <i>' + n + '</i></button>';
+    }
+    var rows = tab === 'live' ? lives : (tab === 'all' ? onFriends.concat(offFriends) : onFriends);
+    var body = rows.length
+      ? '<div class="wr-fr-list">' + rows.map(wrRow).join('') + '</div>'
+      : (tab === 'live'
+        ? '<p class="wr-fr-hint">지금 접속 중인 다른 플레이어가 없어요. 잠시 뒤 다시 확인해 주세요.</p>'
+        : (tab === 'all'
+          ? '<p class="wr-fr-hint">아직 친구가 없어요. 아래 칸에 닉네임을 넣어 바로 추가해 보세요.</p>'
+          : '<p class="wr-fr-hint">지금 접속 중인 친구가 없어요. <b>접속자</b> 탭에서 바로 초대하거나, 아래 칸에서 친구를 추가해 보세요.</p>'));
+    return '<div class="wr-fr-head"><b>👥 친구 초대 · 추가</b>' +
+        '<span class="wr-fr-sum">온라인 친구 ' + onFriends.length + ' / ' + list.length + '</span></div>' +
+      '<div class="wr-fr-tabs">' + tabBtn('online', '온라인 친구', onFriends.length) +
+        tabBtn('live', '접속자', lives.length) + tabBtn('all', '내 친구', list.length) + '</div>' +
+      body +
+      '<form class="wr-fr-form" id="wrAddForm" autocomplete="off">' +
+        '<input id="wrAddName" type="text" maxlength="16" placeholder="닉네임으로 친구 추가" aria-label="친구 닉네임">' +
+        '<button type="submit">+ 친구 추가</button></form>' +
+      '<p class="wr-fr-hint">초대는 3분 동안 유효하고, 같은 친구에게는 30초에 한 번 보낼 수 있어요.</p>';
+  }
+  /* 친구 패널만 다시 그린다 — 입력 중인 칸의 글자와 포커스를 지킨다 */
+  function paintWaitSocial() {
+    var host = $('wrSocialIn');
+    if (!host) return;
+    var html = waitSocialHtml();
+    if (host.dataset.sig === html) return;
+    var inp = $('wrAddName');
+    var val = inp ? inp.value : '';
+    var focused = !!inp && document.activeElement === inp;
+    host.innerHTML = html;
+    host.dataset.sig = html;
+    var inp2 = $('wrAddName');
+    if (inp2 && val && !inp2.value) inp2.value = val;
+    if (focused && inp2) { try { inp2.focus(); } catch (e) { /* ignore */ } }
+  }
+  /* 패널의 「📩 초대」 — v8.2.0 초대 경로 그대로(30초 제한·3분 만료·방 가득 참 검사) */
+  function waitInvite(btn) {
+    var H = hm();
+    if (!H || !H.sendInvite || (btn && btn.disabled)) return;
+    var name = btn.getAttribute('data-invite-name') || '';
+    var uid = btn.getAttribute('data-invite-uid') || '';
+    btn.disabled = true;
+    Promise.resolve(H.sendInvite({ name: name, uid: uid })).then(function (r) {
+      if (r && r.ok) {
+        toast('📩 ' + (name || '친구') + '님에게 초대를 보냈어요 · 3분 안에 수락하면 들어와요');
+        try { if (H.sfx) H.sfx('gem'); } catch (e) { /* ignore */ }
+      } else {
+        toast((r && r.err) || '초대를 보내지 못했어요');
+        try { if (H.sfx) H.sfx('error'); } catch (e) { /* ignore */ }
+      }
+      paintWaitSocial();
+    });
+  }
+  /* 대기실에서 친구 추가 — 기존 친구 추가 로직(HM.friendAdd)을 그대로 쓴다 */
+  function waitAddFriend(name) {
+    var H = hm();
+    if (!H || !H.friendAdd) return;
+    var nm = String(name || '').trim();
+    var r = H.friendAdd(nm, '');
+    if (r && r.err) {
+      toast(r.err);
+      try { if (H.sfx) H.sfx('error'); } catch (e) { /* ignore */ }
+      return;
+    }
+    toast('✚ ' + nm + '님을 친구로 추가했어요');
+    try { if (H.sfx) H.sfx('click'); } catch (e) { /* ignore */ }
+    O.wrTab = 'all';
+    paintOnline();          /* 좌석의 「+ 친구」 버튼도 함께 정리된다 */
+    paintWaitSocial();
+  }
+
   function waitingHtml() {
     var room = O.room;
     var seats = room.seats || [];
@@ -3619,10 +3779,15 @@
     for (var k = 0; k < (room.maxPlayers || 8); k++) {
       var s = seats.filter(function (x) { return x.seat === k; })[0];
       if (s) {
-        slots += '<div class="oseat filled' + (s.uid === room.hostUid ? ' host' : '') + '">' +
+        /* v8.2.1 — 같은 방에 앉은 다른 사람이 아직 친구가 아니면 좌석에서 바로 「+ 친구」 */
+        var isMe = !!O.uid && s.uid === O.uid;
+        var addable = !s.isBot && !!s.uid && !isMe && !isFriendName(s.name);
+        slots += '<div class="oseat filled' + (s.uid === room.hostUid ? ' host' : '') + (addable ? ' has-add' : '') + '">' +
           '<span class="who">' + esc(s.name) + '</span>' +
           '<span class="sub">' + money(s.chips) + '</span>' +
           (s.isBot ? '<span class="tag">AI</span>' : (s.uid === room.hostUid ? '<span class="tag">방장</span>' : '')) +
+          (addable ? '<button type="button" class="oseat-add" data-act="wr-add" data-name="' + esc(s.name) + '" ' +
+            'title="' + esc(s.name) + '님을 친구로 추가" aria-label="' + esc(s.name) + '님을 친구로 추가">+ 친구</button>' : '') +
           '</div>';
       } else {
         slots += '<div class="oseat"><span class="sub">빈 자리</span></div>';
@@ -3639,10 +3804,11 @@
       '<button class="mini-btn" data-act="copy-link">링크 복사</button>' +
       '<span class="note" style="margin-left:auto">' + seats.length + '/' + (room.maxPlayers || 8) + '명</span></div>' +
       '<div class="seats-grid">' + slots + '</div>' +
+      '<div class="wr-fr" id="wrSocial"><div class="wr-fr-in" id="wrSocialIn">' + waitSocialHtml() + '</div></div>' +
       '<div class="qr-card" id="waitQr">' +
         '<div class="qr-box">' + qr + '</div>' +
         '<div class="qr-meta"><b>📱 QR로 바로 입장</b>' +
-        '<span>바로 옆에 있는 친구가 폰 카메라로 이 QR을 찍으면 코드 입력 없이 바로 들어용니다.</span>' +
+        '<span>바로 옆에 있는 친구가 폰 카메라로 이 QR을 찍으면 코드 입력 없이 바로 들어옵니다.</span>' +
         '<code class="qr-url">' + esc(inviteLink()) + '</code></div>' +
       '</div>' +
       '<div class="note near-note">' + nearNote + '</div>' +
@@ -3723,11 +3889,15 @@
   /* ================= 이벤트 ================= */
   function bindOnline() {
     $('onlineBody').addEventListener('click', function (e) {
+      var wiv = e.target.closest('.wr-inv[data-invite-name]');
+      if (wiv) { waitInvite(wiv); return; }
       var jb = e.target.closest('[data-join]');
       if (jb) { joinByCode(jb.dataset.join); return; }
       var b = e.target.closest('[data-act]');
       if (!b) return;
       var act = b.dataset.act;
+      if (act === 'wr-tab') { O.wrTab = b.dataset.v || 'online'; paintWaitSocial(); return; }
+      if (act === 'wr-add') { waitAddFriend(b.dataset.name); return; }
       if (act === 'open-account') { openAccount(); return; }
       if (act === 'exchange-all') { exchangeAllHere(); return; }
       if (act === 'go-home') { App.closeModal('onlineModal'); if (App.openHome) App.openHome(); return; }
@@ -3750,6 +3920,12 @@
       if (e.key !== 'Enter') return;
       if (e.target.id === 'joinCode') joinRoom();
       if (e.target.id === 'roomName') createRoom();
+    });
+    $('onlineBody').addEventListener('submit', function (e) {
+      if (!e.target || e.target.id !== 'wrAddForm') return;
+      e.preventDefault();
+      var el = $('wrAddName');
+      waitAddFriend(el ? el.value : '');
     });
 
     $('authBody').addEventListener('click', function (e) {
@@ -3809,6 +3985,13 @@
       if (document.visibilityState === 'hidden' || document.hidden) return;
       handleResume('visibilitychange');
     });
+    // 대기실 친구 패널 — 접속 상태·초대 쿨다운이 바뀌면 목록만 조용히 다시 그린다(입력 중인 글자는 유지)
+    setInterval(function () {
+      if (O.phase !== 'waiting' || !O.room) return;
+      var m = $('onlineModal');
+      if (!m || m.hidden) return;
+      paintWaitSocial();
+    }, 2500);
     var q = /[?&]room=([A-Za-z0-9]{6})/.exec(location.search);
     if (q) O.pendingJoin = q[1].toUpperCase();
     setTimeout(function () {
@@ -3839,6 +4022,9 @@
         if (App && App.closeModal) App.closeModal('authModal');
       },
       qrSvg: inviteQrSvg, inviteUrl: function () { return location.origin + location.pathname + (O.room ? '?room=' + roomCode() : ''); },
+      /* v8.2.1 — 대기실 친구 초대·추가 패널 */
+      waitSocialHtml: waitSocialHtml, paintWaitSocial: paintWaitSocial, waitAddFriend: waitAddFriend,
+      waitTab: function (v) { O.wrTab = v; paintWaitSocial(); return O.wrTab; },
       resync: resync, netState: function () { return O.net; }, resyncCount: function () { return O.resyncCount || 0; },
       freshLobbyRooms: freshLobbyRooms, resetBusy: function () { O.busy = false; },
       autoEndIdleRooms: autoEndIdleRooms, idleRoomsOf: idleRoomsOf, roomLastSignal: roomLastSignal,
