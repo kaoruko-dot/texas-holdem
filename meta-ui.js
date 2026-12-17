@@ -757,7 +757,8 @@
         return '<button class="shop-boxcard ' + b.tone + '" type="button" data-boxopen="' + b.id + '">' +
           '<span class="sb-ic">' + b.ic + '</span>' +
           '<b>' + esc(b.name) + '</b>' +
-          '<small>1회 ' + money(b.price) + '원</small>' +
+          /* v8.4.1 — 가격을 작은 회색 글씨에서 금색 가격 배지로 (한눈에 들어오게) */
+          '<span class="box-price"><i>1회</i><b>' + money(b.price) + '</b><em>원</em></span>' +
           (free ? '<em class="sb-free">🎁 무료 열기</em>' : '<em class="sb-cool">무료 ' + fmtCoolText(left) + ' 뒤</em>') +
         '</button>';
       }).join('') + '</div>' +
@@ -770,10 +771,11 @@
         return '<div class="shop-boxcard tbox-card ' + b.tone + '">' +
           '<span class="sb-ic">' + b.ic + '</span>' +
           '<b>' + esc(b.name) + '</b>' +
-          '<small>1회 ' + money(b.price) + '원</small>' +
+          /* v8.4.1 — 칭호 상자는 가격이 제일 먼저 보이게: 큰 금색 가격 배지 + 열기 버튼에도 같은 금액 */
+          '<span class="box-price big" title="1회 ' + money(b.price) + '원"><i>1회</i><b>' + money(b.price) + '</b><em>원</em></span>' +
           '<em class="tb-note">' + esc(b.note || '') + '</em>' +
           '<span class="tb-odds">' + esc(b.table || '') + '</span>' +
-          '<button class="btn primary sm" type="button" data-tbox="' + b.id + '">🏷️ 열기</button>' +
+          '<button class="btn primary sm tb-open" type="button" data-tbox="' + b.id + '">🏷️ ' + money(b.price) + '원에 열기</button>' +
         '</div>';
       }).join('') + '</div>' +
       '<p class="cos-hint">칭호 상자에서는 <b>칭호만</b> 나옵니다. 이미 가진 칭호가 나오면 등급에 따라 💎로 환급되고, ' +

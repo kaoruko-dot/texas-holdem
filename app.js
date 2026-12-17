@@ -271,14 +271,24 @@
       maxH = Math.max(maxH, s.el.offsetHeight);
     });
     var n = S.seatEls.length;
-    var padX = 2, padY = 12;
+    var padX = 2;
+    /* v8.4.1 — 위·아래 여백을 따로 둔다.
+       · 아래: 좌석 판 아래로 내려오는 베팅금(.bet bottom:-15px · 760px 이상 -19px)·족보 배지
+         (.handtag -16/-19px)가 테이블 경계를 넘어 「내 패 · 도우미」 줄을 덮던 문제.
+         배지가 내려오는 만큼 미리 비워 두어 어떤 화면에서도 겹치지 않게 한다.
+       · 위: 「남은 시간」 칩(.waittime top:-17px)이 테이블 위로 넘치지 않을 만큼만.
+       두 값을 따로 두어 아래만 넓히고, 좌석 타원은 예전처럼 최대한 크게 유지한다. */
+    var padTop = 18;
+    var padBot = (window.innerWidth >= 760 ? 19 : 15) + 10;
     var RX = Math.max(18, 50 - ((maxW / 2 + padX) / W) * 100);
-    var RY = Math.max(16, 50 - ((maxH / 2 + padY) / Hh) * 100);
+    var availY = Hh - padTop - padBot;
+    var RY = Math.max(16, (availY / 2 - maxH / 2) / Hh * 100);   // 예전처럼 최소 16%는 벌린다
+    var cyPct = (padTop + availY / 2) / Hh * 100;                // 타원 중심 (위아래 여백 차이만큼 살짝 내려온다)
     var rot = mySeatIdx() || 0;   // 내 자리가 항상 아래쪽에 오도록 회전
     S.seatEls.forEach(function (s, i) {
       var theta = (90 + ((i - rot) * (360 / n))) * Math.PI / 180;
       var x = 50 + RX * Math.cos(theta);
-      var y = 50 + RY * Math.sin(theta);
+      var y = cyPct + RY * Math.sin(theta);
       s.el.style.left = x.toFixed(2) + '%';
       s.el.style.top = y.toFixed(2) + '%';
       // 폴드할 때 카드가 중앙(덱) 쪽으로 빠지는 방향
@@ -286,6 +296,17 @@
       s.el.style.setProperty('--fy', ((50 - y) / 50).toFixed(2));
     });
     S.layout = { RX: RX, RY: RY, maxW: maxW, maxH: maxH, W: W, H: Hh };
+    /* v8.4.1 — 마지막 안전장치: 내 자리(항상 맨 아래)는 베팅금·족보 배지가 내려오는 만큼까지
+       계산해 테이블 밖으로 나가지 않게 한 번 더 올린다. (좌석 높이가 나중에 조금 달라져도
+       「내 패 · 도우미」 줄을 덮지 않게 — 폰에서 1~6px 새던 것을 막는다) */
+    (function clampBottomSeat() {
+      var meEl = S.seatEls[mySeatIdx()] && S.seatEls[mySeatIdx()].el;
+      if (!meEl || !meEl.style.top) return;
+      var hang = (window.innerWidth >= 760 ? 19 : 15) + 2;
+      var yNow = parseFloat(meEl.style.top) / 100 * Hh;
+      var over = yNow + meEl.offsetHeight / 2 + hang - Hh;
+      if (over > 0) meEl.style.top = ((yNow - over) / Hh * 100).toFixed(2) + '%';
+    })();
   }
 
   /* ---------------- 렌더 ---------------- */
