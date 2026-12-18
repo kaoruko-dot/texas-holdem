@@ -2410,3 +2410,87 @@ body.no-anim .tb-plate,body.no-anim .egg-rays,body.no-anim .egg-stars,body.no-an
 .meta-confirm .cf-txt{flex:1 1 0; min-width:0}
 .quickchip.buy.gem{color:#e8dcff; background:linear-gradient(180deg, rgba(146,110,214,.32), rgba(110,78,190,.18)); border-color:rgba(186,158,240,.5)}
 .btn.primary.gem{color:#f4eeff; background:linear-gradient(180deg,#8f6fe0,#6346b8); border-color:#4b3494}
+
+/* ==========================================================================
+   v8.6.0 (2026-12-19) — 🚉 보스전 챕터2 「상경 일지」 (섯다 v2.26.0 반영)
+   ========================================================================== */
+.bs-tabs{display:flex; gap:6px; margin-bottom:2px}
+.bs-tabs button{flex:1 1 0; height:38px; border-radius:11px; font-size:11.5px; font-weight:800; color:#c3d3c9;
+  background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.1); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:0 8px}
+.bs-tabs button.on{color:#241a05; background:linear-gradient(180deg,#f7dfa4,#d5a950); border-color:#8b6d2c}
+.bs-tabs button:disabled{opacity:.5}
+.boss-rescue{margin-top:4px; padding:10px 12px; border-radius:13px; font-size:10.5px; line-height:1.5; color:#dfe9e2;
+  background:linear-gradient(120deg, rgba(127,214,171,.12), rgba(239,203,131,.06)); border:1px solid rgba(127,214,171,.3)}
+.boss-rescue b{color:#8ce7b4}
+
+.c2map{position:relative; flex:0 0 auto; height:260px; border-radius:16px; overflow:hidden;
+  background:radial-gradient(90% 80% at 60% 30%, rgba(20,60,48,.65), rgba(6,18,14,.92));
+  border:1px solid rgba(239,203,131,.22)}
+.c2map-bg{position:absolute; inset:0}
+.c2map-bg svg{position:absolute; inset:0; width:100%; height:100%}
+.c2map-land{fill:rgba(127,214,171,.1); stroke:rgba(127,214,171,.32); stroke-width:.8; stroke-linejoin:round}
+.c2route-seg{stroke:rgba(255,255,255,.16); stroke-width:1.2; stroke-dasharray:2 2}
+.c2route-move{stroke:#efcb83; stroke-width:1.6; stroke-dasharray:2 2; opacity:0}
+.c2route-move.on{opacity:.85; animation:c2dash 1.6s linear infinite}
+@keyframes c2dash{to{stroke-dashoffset:-8}}
+.c2map-compass{position:absolute; right:12px; bottom:10px; font-size:9px; font-weight:800; color:#7f948a; letter-spacing:.08em}
+.c2map-title{position:absolute; left:10px; bottom:8px; font-size:11px; font-weight:900; color:#ffe9b8}
+.c2map-title i{font-style:normal; font-weight:700; font-size:9.5px; color:#9db3a6; margin-left:4px}
+.c2map-prog{position:absolute; right:10px; top:8px; font-size:9.5px; font-weight:800; color:#c9b98e; background:rgba(0,0,0,.32); border:1px solid rgba(239,203,131,.24); border-radius:999px; padding:2px 8px}
+.c2node{position:absolute; transform:translate(-50%,-50%); display:flex; flex-direction:column; align-items:center; gap:1px; padding:0; background:none; width:68px}
+.c2n-pin{width:30px; height:30px; border-radius:50%; display:grid; place-items:center; background:rgba(4,12,9,.85); border:2px solid rgba(255,255,255,.18); box-shadow:0 3px 10px rgba(0,0,0,.4)}
+.c2n-face{font-style:normal; font-size:15px; line-height:1}
+.c2n-city{font-size:10.5px; font-weight:900; color:#eef4ef; text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.c2n-name{font-size:7.5px; color:#b7cbc0; text-shadow:0 1px 4px rgba(0,0,0,.8); white-space:nowrap; max-width:78px; overflow:hidden; text-overflow:ellipsis}
+.c2node.open .c2n-pin{border-color:rgba(239,203,131,.75); box-shadow:0 0 0 3px rgba(239,203,131,.14), 0 3px 12px rgba(0,0,0,.4)}
+.c2node.done .c2n-pin{border-color:rgba(127,214,171,.7); background:rgba(16,54,38,.9)}
+.c2node.lock .c2n-pin{opacity:.6}
+.c2node.lock .c2n-face{font-size:12px}
+.c2node.sel .c2n-pin{outline:2px solid #ffe9b8; outline-offset:2px}
+.c2node.sel .c2n-city{color:#ffe9b8}
+.c2n-now{font-size:7.5px; font-weight:900; color:#241a05; background:linear-gradient(180deg,#f7dfa4,#d5a950); border-radius:999px; padding:1px 6px; margin-top:1px}
+.c2stamp{position:absolute; right:-6px; top:-4px; font-size:7px; font-weight:900; letter-spacing:.06em; color:#ff8f88; border:1.5px solid rgba(255,120,110,.85); border-radius:4px; padding:1px 3px; transform:rotate(-14deg); background:rgba(40,8,8,.55)}
+
+.boss-body > *{flex-shrink:0}
+.modal.meta-modal .sheet .boss-body{flex:1 1 auto; overflow-y:auto}
+.c2detail{padding:12px 13px; border-radius:15px; background:linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.014)); border:1px solid rgba(255,255,255,.08); display:flex; flex-direction:column; gap:8px}
+.c2d-head{display:flex; align-items:center; gap:10px}
+.c2d-face{flex:0 0 auto; width:42px; height:42px; border-radius:13px; display:grid; place-items:center; font-size:23px; background:rgba(0,0,0,.28); border:1px solid rgba(255,255,255,.08)}
+.c2d-title{display:flex; flex-direction:column; gap:2px; min-width:0; flex:1 1 auto}
+.c2d-title b{font-size:14px; color:#f4f8f3}
+.c2d-title span{font-size:9.5px; color:#b7cbc0; line-height:1.35}
+.c2d-done{flex:0 0 auto; font-size:9px; font-weight:800; color:#0f2a1e; background:#8ce7b4; border-radius:999px; padding:1px 7px}
+.c2d-line{margin:0; font-size:10.5px; line-height:1.5; color:#dfe9e2; font-style:italic}
+.c2d-gims{display:flex; flex-wrap:wrap; gap:5px}
+.c2d-gnote{flex:1 1 100%; font-size:9.5px; line-height:1.5; color:#9db3a6}
+.c2d-etc{margin:0; font-size:9.5px; color:#c9b98e; line-height:1.45}
+.c2d-etc b{color:#ffe9b8}
+.c2d-btns{margin-top:2px}
+.c2d-warn{margin:0; font-size:9.5px; color:#ffb3a8}
+.c2charms h3{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; font-size:12px; color:#f4f8f3; margin:0 0 6px}
+.c2charms h3 span{font-size:9px; font-weight:500; color:#9db3a6}
+.c2chlist{display:flex; flex-direction:column; gap:6px}
+.c2ch{display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:12px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08)}
+.c2ch-ic{flex:0 0 auto; font-size:20px}
+.c2ch-txt{display:flex; flex-direction:column; gap:1px; min-width:0; flex:1 1 auto}
+.c2ch-txt b{font-size:11.5px; color:#f4f8f3}
+.c2ch-txt b em{font-style:normal; font-size:9px; font-weight:800; color:#ffd98a; margin-left:3px}
+.c2ch-txt small{font-size:9px; color:#9db3a6; line-height:1.35}
+.c2ch-txt i{font-style:normal; font-size:9px; color:#c9b98e}
+.c2ch-txt i b{font-size:9.5px; color:#ffe9b8}
+.c2ch-btns{flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:4px}
+.c2ch-buy{height:26px; padding:0 8px; border-radius:8px; font-size:9.5px; font-weight:800; color:#241a05; background:linear-gradient(180deg,#f7dfa4,#d5a950); border:1px solid #8b6d2c; white-space:nowrap}
+.c2ch-step{display:inline-flex; align-items:center; gap:4px}
+.c2ch-step button{width:26px; height:26px; border-radius:8px; font-size:13px; font-weight:900; color:#dfe9e2; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.14)}
+.c2ch-step button:disabled{opacity:.35}
+.c2ch-step b{min-width:14px; text-align:center; font-size:11px; color:#ffe9b8}
+.c2ch-note{margin:6px 0 0; font-size:9px; color:#8ea396; line-height:1.45}
+.c2foot-btns{margin-top:2px}
+@media (max-width:560px){
+  .c2map{height:230px}
+  .c2node{width:58px}
+  .c2n-name{max-width:64px}
+  .c2ch{flex-wrap:wrap}
+  .c2ch-btns{flex-direction:row; width:100%; justify-content:flex-end}
+  .bs-tabs button{font-size:10.5px; height:36px}
+}

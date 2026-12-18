@@ -14,12 +14,12 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
-<link rel="manifest" href="./manifest.json?v=20261219a" />
-<link rel="stylesheet" href="./styles.css?v=20261219a" />
-<link rel="stylesheet" href="./meta.css?v=20261219a" />
-<meta name="holdem-build" content="20261219a" />
-<meta name="app-version" content="8.5.1" />
-<meta name="app-build" content="20261219a" />
+<link rel="manifest" href="./manifest.json?v=20261219b" />
+<link rel="stylesheet" href="./styles.css?v=20261219b" />
+<link rel="stylesheet" href="./meta.css?v=20261219b" />
+<meta name="holdem-build" content="20261219b" />
+<meta name="app-version" content="8.6.0" />
+<meta name="app-build" content="20261219b" />
 <script>
 /* ===== 빌드(캐시) 버스팅 =====
  * GitHub Pages에 새 코드를 올려도 iOS Safari·홈 화면 앱(PWA)이 예전 app.js/online.js 를
@@ -29,7 +29,7 @@
  *     한 번만 새 주소로 다시 연다 (게임 중에는 끊지 않고 다음에 열 때 반영).
  */
 (function () {
-  var BUILD = '20261219a';
+  var BUILD = '20261219b';
   window.HOLDEM_BUILD = BUILD;
   function paint() {
     var el = document.getElementById('buildChip');
@@ -108,12 +108,15 @@
     <button class="lb-x" id="btnCancelReserve" type="button">예약 취소</button>
   </div>
 
+  <!-- v8.6.0 — 🚉 보스전 챕터2 「상경 일지」: 상단 보스 자금 바 + 기믹 HUD -->
+  <div class="ch2hud" id="ch2Hud" hidden aria-live="polite"></div>
+
   <main class="stage">
     <div class="turn-banner" id="turnBanner" hidden>
       <span class="tb-fire" aria-hidden="true">🔥</span><b>내 차례!</b><span class="tb-sub" id="turnBannerSub">30초 안에 골라 주세요</span>
     </div>
     <div class="table-wrap" id="tableWrap">
-      <div class="felt"><div class="felt-rim"></div><div class="felt-line"></div><div class="felt-mark"><span class="sp">♠</span><span class="tx">TEXAS HOLD'EM</span></div></div>
+      <div class="felt"><div class="felt-rim"></div><div class="ch2-scene" id="ch2Scene" hidden aria-hidden="true"></div><div class="felt-line"></div><div class="felt-mark"><span class="sp">♠</span><span class="tx">TEXAS HOLD'EM</span></div></div>
       <div class="center">
         <div class="pot-pill"><span class="pot-dot"></span><span>팟</span><b id="potVal">0</b><i>원</i></div>
         <div class="community" id="community"></div>
@@ -488,7 +491,7 @@
         <button class="pill util-key" type="button" id="homeSave">💾 저장 코드</button>
         <button class="pill util-key" type="button" id="homeAchBar">🏅 업적 <b>0/40</b></button>
         <button class="pill" type="button" id="homeHistoryList">📜 최근 10핸드</button>
-        <button class="pill ver-pill" type="button" id="verChip" title="📋 패치 노트">📋 <b id="verChipText">v8.5.1</b></button>
+        <button class="pill ver-pill" type="button" id="verChip" title="📋 패치 노트">📋 <b id="verChipText">v8.6.0</b></button>
       </nav>
 
       <div class="invite" id="inviteBar">
@@ -725,13 +728,13 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
-<script src="./engine.js?v=20261219a"></script>
-<script src="./app.js?v=20261219a"></script>
-<script src="./qr.js?v=20261219a"></script>
-<script src="./online.js?v=20261219a"></script>
-<script src="./meta-catalog.js?v=20261219a"></script>
-<script src="./meta-core.js?v=20261219a"></script>
-<script src="./meta-ui.js?v=20261219a"></script>
-<script src="./update.js?v=20261219a"></script>
+<script src="./engine.js?v=20261219b"></script>
+<script src="./app.js?v=20261219b"></script>
+<script src="./qr.js?v=20261219b"></script>
+<script src="./online.js?v=20261219b"></script>
+<script src="./meta-catalog.js?v=20261219b"></script>
+<script src="./meta-core.js?v=20261219b"></script>
+<script src="./meta-ui.js?v=20261219b"></script>
+<script src="./update.js?v=20261219b"></script>
 </body>
 </html>

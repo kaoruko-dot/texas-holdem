@@ -151,6 +151,7 @@
       el.dataset.card = H.cardId(card);
     }
     if (opts.hl) el.classList.add('hl');
+    if (opts.ch2Mask) el.classList.add('ch2-card-' + opts.ch2Mask);
     if (opts.strong) {
       el.classList.add('strong');
       if (opts.tier) el.dataset.tier = String(opts.tier);
@@ -345,6 +346,8 @@
     if (!st || !S.handBase || S.statsDoneKey === hkey) return;
     S.statsDoneKey = hkey;
     S.statsDone = st.handNo;
+    /* v8.6.0 — 판 엎기로 무효가 된 판은 전적·업적에 세지 않는다 (칩 변동도 0) */
+    if (st.results && st.results.voidHand) { settleWallet(st); return; }
     var winners = {};
     (st.results.winners || []).forEach(function (w) { winners[w.i] = 1; });
     st.seats.forEach(function (s, i) {
@@ -848,6 +851,8 @@
     var before = (st.community || []).length;
     var run = runoutSituation(st);
     var evs = H.settle(st);
+    /* v8.6.0 — 상경 '판 엎기': 쇼다운 직전에 보스가 판을 무효로 엎는다 */
+    if (st.phase === 'showdown' && ch2MaybeFlip(st)) evs = [];
     if (!run) { if (paint) paint(); return evs; }
     if (S.runoutHand !== st.handNo) {
       beginRunout(st, before);   // 홀카드 전원 공개 (이미 깐 공통패는 그대로 두고 나머지는 가림)
@@ -860,8 +865,10 @@
     while (guard++ < 5 && runoutSituation(st)) {
       var n0 = st.community.length;
       evs = evs.concat(H.settle(st));
+      if (st.phase === 'showdown' && ch2MaybeFlip(st)) { evs = []; break; }
       if (st.community.length === n0) break;
     }
+    if (st.phase === 'handover' && st.results && st.results.voidHand) { endRunout(); S.boardLimit = 0; return evs; }
     for (var k = Math.max(1, (S.boardLimit || 0) + 1); k <= st.community.length; k++) {
       if (S.table !== st) return evs;          // 방을 나갔거나 테이블을 쳤으면 중단
       S.boardLimit = Math.max(S.boardLimit || 0, k);   // 뒤로 가지 않는다
@@ -1123,6 +1130,9 @@
     }
     var best = bestFive();
     var strong = strongInfo(best);
+    /* v8.6.0 — 🚉 상경 일기: 기억상실(전체 가림) · 깜깜이(프리플랍 1장 가림) 중에는 족보 힐트를 숨김 */
+    var ch2m = ch2MaskInfo(st);
+    if (ch2m.all || ch2m.one >= 0) { best = null; strong = null; }
     // 올인 런아웃: 아직 안 깐 카드가 있으면 내 패 강조·분석을 잠시 숨긴다
     if (runoutHiding()) { best = null; strong = null; }
     var strongOnBoard = false;
@@ -1285,7 +1295,8 @@
       var holeCards = seat.cards || [];
       var backs = holeCards.length ? 0 : Math.max(0, Number(seat.backs) || 0);
       var holeCount = holeCards.length + backs;
-      var holeSig = st.handNo + '|' + holeCards.map(function (c) { return showFace ? H.cardId(c) : 'x'; }).join('') + '|' + backs + '|' + (showFace ? 'f' : 'b') + '|' + (best && i === mySeatIdx() ? best.hand.cat : '') + '|' + (myStrong ? myStrong.tier + (strongOnBoard ? 'b' : 'h') : 0);
+      var maskKey = (i === mySeatIdx() && (ch2m.all || ch2m.one >= 0)) ? (ch2m.all ? 'A' : 'd' + ch2m.one) : '';
+      var holeSig = st.handNo + '|' + holeCards.map(function (c) { return showFace ? H.cardId(c) : 'x'; }).join('') + '|' + backs + '|' + (showFace ? 'f' : 'b') + '|' + maskKey + '|' + (best && i === mySeatIdx() ? best.hand.cat : '') + '|' + (myStrong ? myStrong.tier + (strongOnBoard ? 'b' : 'h') : 0);
       if (ref.hole.dataset.sig !== holeSig) {
         ref.hole.innerHTML = '';
         var sdPhase = st.phase === 'showdown' || st.phase === 'handover';
@@ -1309,6 +1320,12 @@
             o.flip = Math.round((order * 60 + k * 60) * tp);          // 쇼다운 공개
           } else if (!showFace) {
             o.faceDown = true;
+          }
+          /* v8.6.0 — 상경 기믹: 내 홀카드 가림 (기억상실 전체 · 깜깜이/밀가루 1장) */
+          if (i === mySeatIdx() && (ch2m.all || ch2m.one === k)) {
+            o.faceDown = true;
+            delete o.flip;
+            o.ch2Mask = ch2m.all ? 'mask' : ((ch2B() && ch2B().id === 'daejeon') ? 'flour' : 'dark');
           }
           ref.hole.appendChild(cardEl(c, o));
         });
@@ -1415,6 +1432,10 @@
     renderPrevHand();
     renderChat();
     updateCountdown();
+    /* v8.6.0 — 🚉 상경 일기: 도시별 배경·상단 보스 자금 바·기믹 HUD */
+    ch2ApplyBoard(st);
+    renderCh2Hud(st);
+    ch2ApplyBtnOrder();
   }
 
   /* 좌석 → 팟(또는 팟 → 좌석)으로 칩이 날아가는 효과 */
@@ -1563,8 +1584,9 @@
     if (S.autoActedFor === key) return;
     S.autoActedFor = key;
     var la = H.legal(st, mySeatIdx());
-    var act = la.canCheck ? { type: 'check' } : { type: 'fold' };
-    toast('30초가 지나 자동으로 ' + (la.canCheck ? '체크' : '폴드') + '했어요');
+    var sil3 = ch2Silenced(st);   // v8.6.0 — 분노 침묵 판: 시간 초과 시에도 폴드 대신 콜
+    var act = la.canCheck ? { type: 'check' } : (sil3 ? { type: 'call' } : { type: 'fold' });
+    toast('30초가 지나 자동으로 ' + (la.canCheck ? '체크' : act.type === 'call' ? '콜' : '폴드') + '했어요');
     humanAct(act);
   }
 
@@ -1578,6 +1600,15 @@
       handEl.textContent = '카드 공개 중…';
       hintEl.textContent = '남은 공통패를 한 장씩 까고 있어요 · 잠시만 기다려 주세요';
       bar.style.width = '0%'; val.textContent = '—';
+      if (badge) badge.hidden = true;
+      return;
+    }
+    /* v8.6.0 — 상경 기믹: 기억상실·깜깜이 중에는 내 패 도우미를 가린다 */
+    var ch2mh = ch2MaskInfo(st);
+    if (ch2mh.all || ch2mh.one >= 0) {
+      handEl.textContent = ch2mh.all ? '🧠 기억상실 — 패를 잊었습니다' : '🌑 깜깜이 — 홀카드 1장 가려짐';
+      hintEl.textContent = ch2mh.all ? '이번 판은 내 홀카드를 볼 수 없어요 · 다음 판을 기약하세요' : '프리플랍 동안 홀카드 1장이 뒷면으로 가려져 있어요';
+      bar.style.width = '0%'; val.textContent = '??%';
       if (badge) badge.hidden = true;
       return;
     }
@@ -1625,8 +1656,10 @@
     if (eq === null) {
       bar.style.width = '0%'; val.textContent = '—';
     } else {
+      /* v8.6.0 — 🌀 어지러움: 승률·추천이 무작위로 흩어져 믿을 수 없게 된다 */
+      if (ch2DizzyNow(st)) eq = 0.12 + Math.abs(Math.sin((Date.now() % 1200) / 170 + st.handNo * 1.7)) * 0.8;
       bar.style.width = Math.round(eq * 100) + '%';
-      val.textContent = Math.round(eq * 100) + '%';
+      val.textContent = Math.round(eq * 100) + '%' + (ch2DizzyNow(st) ? ' 🌀' : '');
     }
 
     var la = st.toAct === mySeatIdx() ? H.legal(st, mySeatIdx()) : null;
@@ -1643,6 +1676,7 @@
     } else {
       hint = '팟 ' + money(pot) + ' · ' + (st.phase === 'showdown' ? '쇼다운 결과를 확인하세요.' : '상대 차례를 기다리는 중이에요.');
     }
+    if (ch2DizzyNow(st)) hint = '🌀 어지러움 — 승률과 추천이 흔들립니다 · ' + hint;
     hintEl.textContent = hint;
   }
 
@@ -1815,11 +1849,32 @@
       paint($('anRankList'), rankHtml());
       return;
     }
+    var stA = S.table;
+    /* v8.6.0 — 🚉 상경 기믹: 카드를 가린 판은 패 분석을 숨긴다 */
+    var cmA = ch2MaskInfo(stA);
+    if (cmA.all || cmA.one >= 0) {
+      paint($('anHero'), '<div class="an-empty">' + (cmA.all
+        ? '🧠 기억상실 — 패를 잊었습니다.<br>3초 뒤 뒤집혀 이번 판은 다시 볼 수 없어요.'
+        : '🌑 깜깜이 — 프리플랍 동안 홀카드 1장이 가려져 있어요.') + '</div>');
+      paint($('anGauge'), '');
+      paint($('anVs'), '');
+      paint($('anBoard'), '');
+      paint($('anRankList'), rankHtml());
+      return;
+    }
     var data = analysisData();
     paint($('anHero'), heroHtml(data));
-    paint($('anGauge'), gaugeHtml(data));
-    paint($('anVs'), vsHtml(data));
-    paint($('anBoard'), boardHtml(data));
+    if (ch2DizzyNow(stA)) {
+      var dr = Math.round(20 + Math.abs(Math.sin(Date.now() / 300 + stA.handNo)) * 75);
+      paint($('anGauge'), '<div class="an-bar"><i style="width:' + dr + '%"></i></div>' +
+        '<div class="an-bar-lbl"><span>약함</span><span class="mid">🌀 어지러움 — 승률 ' + dr + '%</span><span>강함</span></div>');
+      paint($('anVs'), '<div class="an-tip ch2-dizzy-note">🌀 어지러움 — 상대 비교와 추천이 무작위로 흔들려 믿을 수 없습니다.</div>');
+      paint($('anBoard'), '');
+    } else {
+      paint($('anGauge'), gaugeHtml(data));
+      paint($('anVs'), vsHtml(data));
+      paint($('anBoard'), boardHtml(data));
+    }
     paint($('anRankList'), rankHtml());
   }
 
@@ -3055,6 +3110,7 @@
     document.body.classList.remove('my-turn');
     closeModal('resultModal');
     closeModal('refillModal');
+    ch2CleanupBoard();          // v8.6.0 — 🚉 상경 일기: 도시 배경·HUD 정리
   }
 
   function leaveToHome() {
@@ -3102,7 +3158,10 @@
       bCall.classList.remove('check');
       bCall.textContent = '체크 / 콜';
       bRaise.textContent = '레이즈';
+      bFold.textContent = '폴드';
+      bFold.classList.remove('silenced');
       box.classList.add('off');
+      ch2ApplyBtnOrder();
       return;
     }
     if (!myTurn) {
@@ -3110,13 +3169,21 @@
       bCall.classList.remove('check');
       bCall.textContent = '체크 / 콜';
       bRaise.textContent = '레이즈';
+      bFold.textContent = '폴드';
+      bFold.classList.remove('silenced');
       box.classList.add('off');
+      ch2ApplyBtnOrder();
       return;
     }
     var la = H.legal(st, mySeatIdx());
-    bFold.disabled = false;
+    var sil2 = ch2Silenced(st);          // v8.6.0 — 🤫 분노 침묵 판: 폴드 금지
+    bFold.disabled = sil2;
+    bFold.textContent = sil2 ? '🚫 폴드' : '폴드';
+    bFold.classList.toggle('silenced', sil2);
+    bFold.title = sil2 ? '🤫 분노 침묵 — 이번 판은 폴드할 수 없습니다' : '';
     bCall.disabled = false;
     bRaise.disabled = !la.canRaise;
+    ch2ApplyBtnOrder();
     box.classList.remove('off');
     if (la.toCall <= 0) { bCall.textContent = '체크'; bCall.classList.add('check'); }
     else { bCall.textContent = (la.allInCall ? '올인 콜 ' : '콜 ') + money(la.toCall); bCall.classList.remove('check'); }
@@ -3508,8 +3575,478 @@
     S.inHand = true;
     S.prevCount = 0;
     S.raiseValue = 0;
+    ch2OnNewHand(st);   // v8.6.0 — 🚉 상경 일기: 판 기믹 확정 · 부적 · 기억상실 타이머
     render();
     runLoop();
+  }
+
+  /* =========================================================
+     🚉 보스전 챕터2 「상경 일지」 (v8.6.0 · 섯다 v2.26.0 반영)
+     ---------------------------------------------------------
+     · 기믹은 판마다 굴림(b.roll)으로 정해지고, 카드 분배·족보 판정은 엔진 그대로 공정하다
+     · 손떨림=버튼 순서 섞임 · 기억상실=홀카드 3초 뒤 뒤집힘 · 깜깜이=프리플랍 1장 가림
+       출혈=판 종료 시 스택 2% 차감 · 흡혈=보스 승리 시 판돈 20% 회복 · 어지러움=분석 흔들림
+       판 엎기=지기 직전 판 무효(대결당 1회) · 분신=3인 테이블(둘 다 파산) · 분노 침묵=폴드 금지
+     ========================================================= */
+  var CH2_IDS = ['busan', 'daegu', 'daejeon', 'cheonan', 'suwon', 'seoul'];
+  function ch2Cat() { return (window.HMCat && window.HMCat.BOSS2) || null; }
+  function ch2Cfg(id) {
+    var c = ch2Cat();
+    if (c && c.gimmicks && c.gimmicks[id]) return c.gimmicks[id];
+    return { id: id, name: id, icon: '', chance: 0, showMs: 3000, rate: 0.02, potRatio: 0.3 };
+  }
+  function ch2B() { return (S.boss && S.boss.ch2) ? S.boss.ch2 : null; }
+  function ch2BossSeats(st) {
+    var out = [];
+    if (!st || !st.seats) return out;
+    st.seats.forEach(function (s, i) { if (i !== mySeatIdx() && s.isBot) out.push(i); });
+    return out;
+  }
+  function ch2BossAllOut(st) {
+    var seats = ch2BossSeats(st);
+    if (!seats.length) return false;
+    return seats.every(function (i) { return (st.seats[i].chips || 0) <= 0; });
+  }
+  function ch2Shuffle(arr) {
+    for (var i = arr.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = arr[i]; arr[i] = arr[j]; arr[j] = t; }
+    return arr;
+  }
+  function ch2Roll() {
+    var b = ch2B(); if (!b) return {};
+    var r = { tremble: false, amnesia: false, dark: false, bleed: false, drain: false, dizzy: false, silence: false };
+    ['tremble', 'amnesia', 'dark', 'bleed', 'drain', 'dizzy'].forEach(function (k) {
+      if ((b.gimmicks || []).indexOf(k) >= 0 && Math.random() < (ch2Cfg(k).chance || 0)) r[k] = true;
+    });
+    if (b.enrage) {
+      if (b.silenceFirst) { r.silence = true; b.silenceFirst = false; }
+      else if (Math.random() < 0.20) r.silence = true;
+    }
+    return r;
+  }
+  function ch2RollNames(roll) {
+    if (!roll) return '';
+    var out = [];
+    ['tremble', 'amnesia', 'dark', 'bleed', 'drain', 'dizzy', 'silence'].forEach(function (k) {
+      if (roll[k]) { var c = ch2Cfg(k); out.push(c.icon + ' ' + c.name); }
+    });
+    return out.join(' · ');
+  }
+  function ch2MaskInfo(st) {
+    st = st || S.table;
+    var none = { all: false, one: -1 };
+    var b = ch2B();
+    if (!b || !st || !st.seats) return none;
+    if (st.phase === 'showdown' || st.phase === 'handover' || st.phase === 'idle') return none;
+    if (st.handNo !== b.rollHandNo) return none;
+    var roll = b.roll || {};
+    if (b.memHide && roll.amnesia) return { all: true, one: -1 };
+    if (roll.dark && st.phase === 'preflop' && st.seats[mySeatIdx()] && (st.seats[mySeatIdx()].cards || []).length > b.darkIdx) return { all: false, one: b.darkIdx };
+    return none;
+  }
+  function ch2DizzyNow(st) {
+    st = st || S.table;
+    var b = ch2B();
+    if (!b || !st) return false;
+    if (st.phase === 'showdown' || st.phase === 'handover' || st.phase === 'idle') return false;
+    if (st.handNo !== b.rollHandNo) return false;
+    return !!(b.roll && b.roll.dizzy);
+  }
+  function ch2Silenced(st) {
+    st = st || S.table;
+    var b = ch2B();
+    if (!b || !st) return false;
+    if (st.phase === 'showdown' || st.phase === 'handover' || st.phase === 'idle') return false;
+    return !!b.silenceThisHand && st.handNo === b.rollHandNo;
+  }
+
+  /* 한 판 시작 — 기믹 확정 · 정화 부적 적용 · 기억상실 타이머 */
+  function ch2OnNewHand(st) {
+    var b = ch2B();
+    if (!b || !st) return;
+    b.memHide = false; b.memShowAt = Date.now(); b.silenceThisHand = false;
+    b.collude = false; b.strongSeat = -1; b.weakSeat = -1; b.raiseDone = {};
+    var roll = b.pending || ch2Roll();
+    b.pending = null;
+    var purified = [];
+    ['tremble', 'amnesia', 'dark', 'bleed', 'drain', 'dizzy', 'silence'].forEach(function (k) {
+      if (roll[k] && b.purifyLeft > 0) { b.purifyLeft--; roll[k] = false; purified.push(k); }
+    });
+    b.roll = roll; b.purified = purified;
+    b.darkIdx = Math.random() < 0.5 ? 0 : 1;
+    b.btnOrder = roll.tremble ? ch2Shuffle(['fold', 'call', 'raise']) : null;
+    b.silenceThisHand = !!roll.silence;
+    b.rollHandNo = st.handNo;
+    var announced = [];
+    if (purified.length) announced.push('🧿 정화 부적 — ' + purified.map(function (k) { return ch2Cfg(k).name; }).join(', ') + ' 해제');
+    var keys = ['tremble', 'amnesia', 'dark', 'bleed', 'drain', 'dizzy'].filter(function (k) { return roll[k]; });
+    if (keys.length) announced.push('기믹 발동 — ' + keys.map(function (k) { var c = ch2Cfg(k); return c.icon + ' ' + c.name; }).join(' · '));
+    if (b.silenceThisHand) announced.push('🤫 분노 침묵 — 이번 판은 폴드 금지 · 보스는 올인 불가');
+    if (announced.length) {
+      showNote(announced.join(' · '));
+      toast(announced.join(' · '));
+    }
+    if (roll.tremble) {
+      var felt = document.querySelector('.felt');
+      if (felt) { felt.classList.remove('ch2-tremble'); void felt.offsetWidth; felt.classList.add('ch2-tremble'); setTimeout(function () { felt.classList.remove('ch2-tremble'); }, 900); }
+    }
+    if (roll.amnesia) {
+      var ms = Math.max(80, Number(b.amnesiaMs) || Number(ch2Cfg('amnesia').showMs) || 3000);
+      var handNo = st.handNo;
+      clearTimeout(b.memTimer);
+      b.memTimer = setTimeout(function () {
+        if (ch2B() !== b || S.table !== st || st.handNo !== handNo) return;
+        b.memHide = true;
+        if (!onHome()) { render(); toast('🧠 기억상실 — 패를 잃었습니다 (다시 볼 수 없음)'); }
+      }, ms);
+    }
+  }
+
+  /* 판 종료 정산 — 출혈 · 흡혈 · 극복 카운터 · 분신 파산/분노 · 서울 2페이즈 */
+  function ch2OnHandEnd(st) {
+    var b = ch2B();
+    if (!b || !st || b.doneHandNo === st.handNo) return;
+    b.doneHandNo = st.handNo;
+    var res = st.results || {};
+    if (res.voidHand) { b.pending = ch2Roll(); return; }
+    var roll = b.roll || {};
+    var me = st.seats[mySeatIdx()];
+    var bossSeats = ch2BossSeats(st);
+    var winners = (res.winners || []).map(function (w) { return w.i; });
+    var meWon = winners.indexOf(mySeatIdx()) >= 0;
+    var bossWonIdx = -1;
+    bossSeats.forEach(function (i) { if (winners.indexOf(i) >= 0) bossWonIdx = i; });
+    if (roll.bleed && me && me.chips > 0) {
+      var amt = Math.min(me.chips, Math.max(1, Math.round(me.chips * (ch2Cfg('bleed').rate || 0.02))));
+      me.chips -= amt;
+      toast('🩸 출혈 — ' + money(amt) + '원이 빠져나갔어요' + (b.bleedLine ? ' 「' + b.bleedLine + '」' : ''));
+    }
+    if (roll.drain && bossWonIdx >= 0) {
+      var bs = st.seats[bossWonIdx];
+      var pot = 0;
+      (res.pots || []).forEach(function (p) { pot += p.amount || 0; });
+      var want = Math.round(pot * (ch2Cfg('drain').rate || 0.20));
+      var cap = bs.startStack || b.funds || bs.chips;
+      var heal = Math.min(Math.max(0, cap - bs.chips), want);
+      if (heal > 0) {
+        bs.chips += heal;
+        toast('🧛 흡혈 — 보스가 ' + money(heal) + '원을 회복했어요' + (b.drainLine ? ' 「' + b.drainLine + '」' : ''));
+      }
+    }
+    if (meWon) {
+      if (roll.amnesia) metaCall('ch2CntAdd', 'memoryWin');
+      if (roll.dizzy) metaCall('ch2CntAdd', 'dizzyWin');
+      if (roll.silence) metaCall('ch2CntAdd', 'silenceWin');
+      if (roll.tremble) metaCall('ch2CntAdd', 'trembleWin');
+      if (roll.dark) metaCall('ch2CntAdd', 'darkWin');
+      if (roll.bleed) metaCall('ch2CntAdd', 'bleedWin');
+      if (roll.drain) metaCall('ch2CntAdd', 'drainWin');
+    }
+    if (b.twins) {
+      var alive = [];
+      bossSeats.forEach(function (i) {
+        var s = st.seats[i];
+        if ((s.chips || 0) > 0) alive.push(i);
+        else if (!b.outSeats[i]) { b.outSeats[i] = true; toast('👥 ' + s.name + ' 파산 — 탈락'); }
+      });
+      if (!b.enrage && alive.length === 1) {
+        b.enrage = true; b.enrageSeat = alive[0]; b.silenceFirst = true;
+        var tw = b.twins[alive[0] - 1];
+        var line = (b.rage && tw && b.rage[tw.key]) || '';
+        toast('🤫 ' + st.seats[alive[0]].name + ' 분노 — ' + line + ' · 다음 판은 확정 침묵!');
+      }
+    }
+    if (b.id === 'seoul' && b.phase < 2) {
+      var left = 0;
+      bossSeats.forEach(function (i) { left += Math.max(0, st.seats[i].chips); });
+      if (left <= (b.funds || 1) * 0.30) {
+        b.phase = 2; b.phase2Reached = true;
+        if (b.gimmicks.indexOf('dizzy') < 0) b.gimmicks.push('dizzy');
+        toast('🔥 장회장 2페이즈! — ' + (b.phase2Line || '이제 진짜를 보여 주지') + ' (매 베팅 ½팟 이상 · 어지러움 추가)');
+      }
+    }
+    b.pending = ch2Roll();
+  }
+
+  /* 판 엎기 — 보스가 지기 직전이고 판돈이 보스 남은 자금의 30% 이상(또는 파산)이면 판을 무효로 엎는다 */
+  function ch2MaybeFlip(st) {
+    var b = ch2B();
+    if (!b || !b.flipAvail || b.flipUsed) return false;
+    var res = st.results;
+    if (!res || res.reason !== 'showdown') return false;
+    var winners = (res.winners || []).map(function (w) { return w.i; });
+    if (!winners.length) return false;
+    var bossSeats = ch2BossSeats(st);
+    if (winners.some(function (i) { return bossSeats.indexOf(i) >= 0; })) return false;
+    if (winners.indexOf(mySeatIdx()) < 0) return false;
+    var pot = 0;
+    (res.pots || []).forEach(function (p) { pot += p.amount || 0; });
+    var trigger = false;
+    bossSeats.forEach(function (i) {
+      var s = st.seats[i];
+      if (s.folded || s.out) return;
+      var left = Math.max(0, s.chips) + Math.max(0, s.totalBet);
+      if (s.chips <= 0 || pot >= left * (ch2Cfg('flip').potRatio || 0.30)) trigger = true;
+    });
+    if (!trigger) return false;
+    /* 쇼다운 정산 되돌리기 — 판돈을 모두 주인에게 돌려준다 */
+    (res.pots || []).forEach(function (p) {
+      (p.winners || []).forEach(function (w) { st.seats[w.i].chips -= w.amount; });
+    });
+    st.seats.forEach(function (s) {
+      s.winAmount = 0; s.revealed = false; s.hand = null; s.handName = null;
+      s.chips += Math.max(0, s.totalBet || 0);
+      s.totalBet = 0; s.bet = 0; s.acted = false; s.lastAction = null;
+      if ((s.chips || 0) > 0 && !s.out) s.allIn = false;
+    });
+    st.currentBet = 0; st.results = null; st.pots = []; st.toAct = null; st.needsAdvance = false;
+    b.flipUsed = true; b.flipSurvived = true; b.pending = null;
+    st.results = { reason: 'flip', voidHand: true, flip: true, pots: [], winners: [] };
+    st.phase = 'handover';
+    var line = b.flipLine || '이 판은 무효다 — 판을 엎는다!';
+    var title = b.id === 'daejeon' ? '🃏 다시 굽기!' : '🃏 판 엎기!';
+    showNote(title);
+    toast(title + ' ' + line);
+    var felt = document.querySelector('.felt');
+    if (felt) { felt.classList.remove('ch2-flip'); void felt.offsetWidth; felt.classList.add('ch2-flip'); setTimeout(function () { felt.classList.remove('ch2-flip'); }, 1050); }
+    return true;
+  }
+
+  /* 분신 협공 — 두 형제 중 한 명이 강한 패면 약한 쪽은 한 번 판돈을 키우고 다이 */
+  function ch2ColludeScan(st) {
+    var b = ch2B();
+    if (!b || !b.twins) return;
+    var seats = ch2BossSeats(st);
+    if (seats.length < 2) return;
+    var vals = seats.map(function (i) {
+      var s = st.seats[i];
+      if (s.folded || s.out || (s.chips || 0) <= 0 || !s.cards || s.cards.length < 2) return { i: i, v: -1 };
+      var liveOpp = st.seats.filter(function (o) { return o.i !== i && !o.folded; }).length;
+      var eq = 0;
+      try { eq = H.equity(s.cards, st.community, Math.min(3, Math.max(1, liveOpp)), 44); } catch (e) { eq = 0; }
+      return { i: i, v: eq };
+    }).sort(function (a, c) { return c.v - a.v; });
+    if (vals[0].v >= 0.68 && vals[1].v >= 0 && vals[0].v - vals[1].v >= 0.08) {
+      b.collude = true; b.strongSeat = vals[0].i; b.weakSeat = vals[1].i;
+    } else {
+      b.collude = false; b.strongSeat = -1; b.weakSeat = -1;
+    }
+  }
+  function ch2RaiseTo(st, la, frac) {
+    var pot = H.potOf(st) + (la.toCall || 0);
+    var target = st.currentBet + Math.max(st.lastRaiseSize || st.bb, Math.round(pot * frac));
+    target = Math.round(target / st.bb) * st.bb;
+    target = Math.max(la.minTo, Math.min(la.maxTo, target));
+    if (target <= st.currentBet) return 0;
+    return target;
+  }
+  function ch2NoAllin(st, i, act, la) {
+    var s = st.seats[i];
+    var allinLike = act.type === 'allin' ||
+      (act.type === 'raise' && Number(act.to) >= la.maxTo) ||
+      (act.type === 'call' && la.allInCall);
+    if (!allinLike) return act;
+    if (la.canRaise && la.minTo < la.maxTo) {
+      var target = ch2RaiseTo(st, la, 0.5);
+      if (target > st.currentBet && target < la.maxTo) return { type: 'raise', to: target };
+      if (la.minTo < la.maxTo) return { type: 'raise', to: Math.min(la.maxTo - 1, la.minTo) };
+    }
+    if (la.canCheck) return { type: 'check' };
+    if (la.toCall > 0 && la.toCall < (s.chips || 0)) return { type: 'call' };
+    return { type: 'fold' };
+  }
+  /* 보스 AI 보정 — 분신 협공 · 분노 침묵(보스 올인 금지) · 서울 2페이즈(½팟 이상) */
+  function ch2AiAct(st, i, act) {
+    var b = ch2B();
+    if (!b) return act;
+    var s = st.seats[i];
+    if (!s || !s.isBot) return act;
+    var la = H.legal(st, i);
+    if (b.twins) {
+      if (!b.collude) ch2ColludeScan(st);
+      if (b.collude && i === b.weakSeat) {
+        if (!b.raiseDone[i] && la.canRaise) {
+          var t = ch2RaiseTo(st, la, 0.5);
+          if (t > st.currentBet) { b.raiseDone[i] = true; return { type: 'raise', to: t }; }
+        }
+        if (la.canCheck) return { type: 'check' };
+        return { type: 'fold' };
+      }
+    }
+    if (b.silenceThisHand) act = ch2NoAllin(st, i, act, la);
+    if (b.id === 'seoul' && b.phase >= 2) {
+      if ((act.type === 'check' || act.type === 'call') && la.canRaise) {
+        var target = ch2RaiseTo(st, la, 0.5);
+        if (target > st.currentBet) act = { type: 'raise', to: target };
+      }
+    }
+    return act;
+  }
+
+  /* ---- 상단 HUD · 도시별 게임판 배경 ---- */
+  function ch2SceneHTML(id) {
+    if (id === 'busan') {
+      return '<div class="c2-bu-sky"></div><div class="c2-bu-moon"></div>' +
+        '<div class="c2-bu-sea"><i></i><i></i><i></i></div>' +
+        '<svg class="c2-bu-bridge" viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true"><path class="br-deck" d="M0 60 H300"/><path class="br-cable" d="M0 60 Q22 20 42 20 Q82 4 120 12 Q162 2 200 16 Q242 6 282 26 Q292 46 300 60"/><path class="br-tower" d="M42 60 V20 M120 60 V12 M200 60 V16 M282 60 V26"/></svg>' +
+        '<div class="c2-bu-dock"></div>' +
+        '<span class="c2-bu-gull g1" aria-hidden="true">🕊️</span><span class="c2-bu-gull g2" aria-hidden="true">🕊️</span>';
+    }
+    if (id === 'daegu') {
+      return '<div class="c2-dg-sky"></div><div class="c2-dg-stands"><i></i><i></i><i></i><i></i></div>' +
+        '<div class="c2-dg-lights"><i></i><i></i><i></i><i></i></div>' +
+        '<div class="c2-dg-beam b1"></div><div class="c2-dg-beam b2"></div>' +
+        '<div class="c2-dg-grass"></div><div class="c2-dg-mound"></div>' +
+        '<span class="c2-dg-ball" aria-hidden="true">⚾</span>';
+    }
+    if (id === 'daejeon') {
+      var shelf = '', fl = '';
+      for (var i = 0; i < 8; i++) shelf += '<i style="--i:' + i + '"></i>';
+      for (var j = 0; j < 7; j++) fl += '<i style="--i:' + j + '"></i>';
+      return '<div class="c2-dj-wall"></div><div class="c2-dj-shelf">' + shelf + '</div>' +
+        '<div class="c2-dj-oven"><i class="ovenfire"></i><i class="ovendoor"></i></div>' +
+        '<div class="c2-dj-counter"><i></i><i></i><i></i></div>' +
+        '<div class="c2-dj-flour">' + fl + '</div>';
+    }
+    if (id === 'cheonan') {
+      return '<div class="c2-cn-sky"></div>' +
+        '<div class="c2-cn-fork"><i class="road a"></i><i class="road b"></i><i class="road c"></i></div>' +
+        '<div class="c2-cn-shop"><i class="awn"></i><span class="walnut">🌰</span><b class="shop-sign">호두과자</b></div>' +
+        '<div class="c2-cn-table"><i class="half l"></i><i class="half r"></i><i class="crack cl"></i><i class="crack cr"></i></div>';
+    }
+    if (id === 'suwon') {
+      var em = '';
+      for (var k = 0; k < 10; k++) em += '<i style="--i:' + k + '"></i>';
+      return '<div class="c2-sw-sky"></div><div class="c2-sw-moon"></div>' +
+        '<div class="c2-sw-castle"><i class="t1"></i><i class="t2"></i><i class="wall"></i><i class="gate"></i></div>' +
+        '<div class="c2-sw-grill"><div class="coals"></div><div class="grates"></div></div>' +
+        '<div class="c2-sw-embers">' + em + '</div>';
+    }
+    var dots = '';
+    for (var d = 0; d < 24; d++) dots += '<i style="--i:' + d + '"></i>';
+    return '<div class="c2-se-window"><div class="c2-se-sky"></div><div class="c2-se-river"></div>' +
+      '<div class="c2-se-city">' + dots + '</div><div class="c2-se-bridge"></div>' +
+      '<div class="c2-se-tower"><i class="body"></i><i class="light"></i></div></div>' +
+      '<div class="c2-se-marble"><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="shine"></i></div>' +
+      '<div class="c2-se-crack"><i></i><i></i><i></i><i></i><i></i></div><div class="c2-se-red"></div>';
+  }
+  function ch2ApplyBoard(st) {
+    var felt = document.querySelector('.felt');
+    var scene = $('ch2Scene');
+    var b = ch2B();
+    if (!felt) return;
+    var on = !!(b && st);
+    felt.classList.toggle('ch2-on', on);
+    CH2_IDS.forEach(function (id) { felt.classList.remove('ch2-board-' + id); });
+    if (!on) {
+      if (scene) { scene.hidden = true; scene.innerHTML = ''; scene.dataset.board = ''; }
+      felt.classList.remove('ch2-p2', 'ch2-enrage', 'ch2-crack', 'ch2-silence');
+      return;
+    }
+    felt.classList.add('ch2-board-' + b.id);
+    if (scene) {
+      if (scene.dataset.board !== b.id) { scene.dataset.board = b.id; scene.innerHTML = ch2SceneHTML(b.id); }
+      scene.hidden = false;
+    }
+    felt.classList.toggle('ch2-p2', b.id === 'seoul' && b.phase >= 2);
+    felt.classList.toggle('ch2-enrage', !!b.enrage);
+    felt.classList.toggle('ch2-crack', !!b.twins && Object.keys(b.outSeats || {}).length > 0);
+    felt.classList.toggle('ch2-silence', !!b.silenceThisHand && st.phase !== 'showdown' && st.phase !== 'handover');
+  }
+  function ch2CleanupBoard() {
+    var felt = document.querySelector('.felt');
+    var scene = $('ch2Scene');
+    if (felt) {
+      felt.classList.remove('ch2-on', 'ch2-p2', 'ch2-enrage', 'ch2-crack', 'ch2-silence', 'ch2-tremble', 'ch2-flip');
+      CH2_IDS.forEach(function (id) { felt.classList.remove('ch2-board-' + id); });
+    }
+    if (scene) { scene.hidden = true; scene.innerHTML = ''; scene.dataset.board = ''; }
+    var hud = $('ch2Hud');
+    if (hud) { hud.hidden = true; hud.innerHTML = ''; hud.dataset.sig = ''; }
+  }
+  function renderCh2Hud(st) {
+    var el = $('ch2Hud');
+    if (!el) return;
+    var b = ch2B();
+    if (!b || !st) { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } return; }
+    el.hidden = false;
+    var bossSeats = ch2BossSeats(st);
+    var left = 0, start = 0;
+    bossSeats.forEach(function (i) {
+      var s = st.seats[i];
+      if (!s) return;
+      var inHand = !(st.phase === 'showdown' || st.phase === 'handover' || st.phase === 'idle');
+      left += Math.max(0, s.chips || 0) + (inHand ? Math.max(0, s.totalBet || 0) : 0);
+      start += (s.startStack || b.funds || 0);
+    });
+    var pct = start ? Math.max(0, Math.min(100, Math.round((left / start) * 100))) : 0;
+    var roll = b.roll || {};
+    var chips = [];
+    ['tremble', 'amnesia', 'dark', 'bleed', 'drain', 'dizzy'].forEach(function (k) {
+      if (roll[k]) { var c = ch2Cfg(k); chips.push('<span class="c2g on" title="' + esc(c.desc || '') + '"><i>' + c.icon + '</i>' + esc(c.name) + '</span>'); }
+    });
+    if (b.silenceThisHand) chips.push('<span class="c2g on"><i>🤫</i>분노 침묵</span>');
+    else if (b.enrage) chips.push('<span class="c2g enraged"><i>🤫</i>분노</span>');
+    if (b.twins) chips.push('<span class="c2g persist"><i>👥</i>분신</span>');
+    if (b.flipAvail) {
+      if (b.flipUsed) chips.push('<span class="c2g used"><i>🃏</i>판 엎기 사용함</span>');
+      else chips.push('<span class="c2g"><i>🃏</i>판 엎기</span>');
+    }
+    (b.gimmicks || []).forEach(function (k) {
+      if (k === 'flip' || k === 'twin' || k === 'silence' || roll[k]) return;
+      var c = ch2Cfg(k);
+      chips.push('<span class="c2g off" title="' + esc(c.desc || '') + '"><i>' + c.icon + '</i>' + esc(c.name) + '</span>');
+    });
+    if (!chips.length) chips.push('<span class="c2g off"><i>·</i>이번 판 기믹 없음</span>');
+    var fate = b.foresightOn ? ch2RollNames(b.pending) : '';
+    var charm = b.purifyLeft > 0 ? '<span class="c2h-charm" title="남은 정화 부적">🧿 ×' + b.purifyLeft + '</span>' : '';
+    var html = '<div class="c2h-row1">' +
+      '<span class="c2h-city">🚉 ' + esc(b.city) + '<i>' + esc(b.name) + (b.twins && b.enrage ? ' · 분노' : '') + '</i></span>' +
+      '<span class="c2h-hp' + (b.id === 'seoul' && b.phase >= 2 ? ' p2' : '') + '"><b>남은 자금 ' + pct + '%</b>' +
+        '<span class="c2h-bar"><i style="width:' + pct + '%"></i></span>' +
+        '<em>' + money(left) + ' / ' + money(start) + '원</em></span>' +
+      '</div>' +
+      '<div class="c2h-row2"><span class="c2h-gims">' + chips.join('') + charm + '</span>' +
+        (b.foresightOn ? '<span class="c2h-fate">🔮 다음 판: <b>' + (fate || '조용함') + '</b></span>' : '') +
+      '</div>';
+    if (el.dataset.sig !== html) { el.dataset.sig = html; el.innerHTML = html; }
+  }
+  function ch2ApplyBtnOrder() {
+    var b = ch2B();
+    var order = b && b.btnOrder;
+    var map = { fold: 'btnFold', call: 'btnCall', raise: 'btnRaise' };
+    ['fold', 'call', 'raise'].forEach(function (k) {
+      var el = $(map[k]);
+      if (!el) return;
+      el.style.order = (order && order.length === 3) ? String(order.indexOf(k)) : '';
+    });
+    var row = document.querySelector('.main-row');
+    if (row) row.classList.toggle('ch2-tremble', !!(order && order.length === 3));
+  }
+  function ch2ShowFlipResult(st, res) {
+    var b = ch2B() || {};
+    var titleEl = $('resultTitle');
+    if (titleEl) titleEl.textContent = (b.id === 'daejeon' ? '🃏 다시 굽기 — 무효' : '🃏 판 엎기 — 무효');
+    var body = $('resultBody');
+    body.innerHTML = '';
+    var hero = document.createElement('div');
+    hero.className = 'res-hero';
+    hero.innerHTML = '<div class="res-crown">🃏</div><div class="res-winner">' + esc(b.id === 'daejeon' ? '다시 굽기!' : '판 엎기!') + '</div>' +
+      '<div class="res-handname">' + esc(b.flipLine || '이 판은 무효다 — 판을 엎는다!') + '</div>' +
+      '<div class="res-pot">베팅을 모두 돌려받았습니다</div>';
+    body.appendChild(hero);
+    var banner = document.createElement('div');
+    banner.className = 'res-banner even';
+    banner.innerHTML = '이번 판은 무효예요 · 칩 변동 <b>0</b>';
+    body.appendChild(banner);
+    openModal('resultModal');
+    var sheet = $('resultModal').querySelector('.sheet');
+    if (sheet) sheet.scrollTop = 0;
+    var nb = $('btnNextHand');
+    if (nb) { nb.disabled = false; nb.textContent = '다음 핸드'; }
+    var hold = $('resultHold');
+    if (hold) { hold.hidden = S.mode === 'online'; hold.textContent = '보스가 판을 엎었어요 · 판돈은 그대로 돌려받았습니다'; }
+    renderLeaveReserve();
+    scheduleLeaveReserve(st);
   }
 
   /* ---------------- 1:1 보스전 ---------------- */
@@ -3531,17 +4068,53 @@
     S.actionHandler = null;
     S.matchDone = false;
     S.boss = { lv: Number(o.lv) || 1, name: String(o.name || '보스'), entry: entry, bb: Number(o.bb) || 0 };
+    var ch2 = o.ch2 || null;
+    if (ch2) {
+      var funds = Math.max(1, Math.floor(Number(ch2.funds) || entry));
+      S.boss.ch2 = {
+        id: ch2.id, city: ch2.city || '', cityTag: ch2.cityTag || '', name: ch2.name || S.boss.name, face: ch2.face || '👑',
+        fee: entry, mult: Number(ch2.mult) || 1, funds: funds, gimmicks: (ch2.gimmicks || []).slice(),
+        twins: ch2.twins || null, rage: ch2.rage || null,
+        flipLine: ch2.flipLine || '', bleedLine: ch2.bleedLine || '', drainLine: ch2.drainLine || '', phase2Line: ch2.phase2Line || '',
+        flipAvail: (ch2.gimmicks || []).indexOf('flip') >= 0, flipUsed: false, flipSurvived: false,
+        brought: ch2.brought || { purify: 0, foresight: 0 },
+        purifyLeft: (ch2.brought && ch2.brought.purify) || 0,
+        foresightOn: !!(ch2.brought && ch2.brought.foresight > 0),
+        roll: null, pending: null, purified: [],
+        memHide: false, memShowAt: 0, memTimer: 0, darkIdx: 0, amnesiaMs: Number(o.amnesiaMs) || 0,
+        silenceThisHand: false, enrage: false, enrageSeat: -1, silenceFirst: false,
+        phase: 1, phase2Reached: false,
+        btnOrder: null, collude: false, strongSeat: -1, weakSeat: -1, raiseDone: {},
+        outSeats: {}, doneHandNo: 0, rollHandNo: 0,
+        bossStart: funds * ((ch2.twins && ch2.twins.length) ? ch2.twins.length : 1)
+      };
+    }
     var bb = Math.max(MIN_UNIT * 2, Math.floor(S.boss.bb));
     var sb = Math.max(MIN_UNIT, Math.floor(Number(o.sb) || bb / 2));
     S.sb = sb; S.bb = bb;
-    S.count = 2;
-    var st = H.createTableFromSeats([
-      { name: '나', isBot: false, chips: entry },
-      { name: S.boss.name, isBot: true, chips: entry, style: o.style || H.AI_STYLES[0] }
-    ], { sb: sb, bb: bb });
+    var defs;
+    if (ch2) {
+      defs = [{ name: '나', isBot: false, chips: entry }];
+      if (ch2.twins && ch2.twins.length) {
+        ch2.twins.forEach(function (tw) {
+          defs.push({ name: tw.name || '보스', isBot: true, chips: Math.max(1, Math.floor(Number(ch2.funds) || entry)), style: tw.style || o.style || H.AI_STYLES[0] });
+        });
+      } else {
+        defs.push({ name: S.boss.name, isBot: true, chips: Math.max(1, Math.floor(Number(ch2.funds) || entry)), style: o.style || H.AI_STYLES[0] });
+      }
+    } else {
+      defs = [
+        { name: '나', isBot: false, chips: entry },
+        { name: S.boss.name, isBot: true, chips: entry, style: o.style || H.AI_STYLES[0] }
+      ];
+    }
+    S.count = defs.length;
+    var st = H.createTableFromSeats(defs, { sb: sb, bb: bb });
     st.stack = entry;
     st.bossLevel = S.boss.lv;
     st.bossName = S.boss.name;
+    st.ch2 = !!ch2;
+    st.seats.forEach(function (s) { s.startStack = s.chips; });
     S.table = st;
     S.eqCache = { sig: '', eq: null, best: null };
     S.anCache = { sig: '', data: null };
@@ -3554,6 +4127,7 @@
     S.spectate = false;
     S.rejoinChips = 0;
     S.extraSeats = []; S.extraSig = '';
+    if (S.boss.ch2) S.boss.ch2.pending = ch2Roll();
     closeAnalysis();
     closeHome();
     closeModal('settingsModal');
@@ -3570,8 +4144,14 @@
     // 핸드가 끝난 뒤(또는 대기)에만 파산을 판정한다
     if (st.phase !== 'showdown' && st.phase !== 'handover' && st.phase !== 'idle') return '';
     var me = st.seats[mySeatIdx()];
+    if (!me) return '';
+    if (ch2B()) {
+      if (ch2BossSeats(st).length && ch2BossAllOut(st)) return 'win';
+      if ((me.chips || 0) <= 0) return 'lose';
+      return '';
+    }
     var foe = st.seats[1];
-    if (!me || !foe) return '';
+    if (!foe) return '';
     if ((me.chips || 0) <= 0) return 'lose';
     if ((foe.chips || 0) <= 0) return 'win';
     return '';
@@ -3579,6 +4159,7 @@
 
   function finishBoss(result) {
     var b = S.boss;
+    var ch2 = b && b.ch2 ? b.ch2 : null;
     var lv = b ? b.lv : 0;
     var st = S.table;
     S.boss = null;
@@ -3587,6 +4168,16 @@
     if (st) syncWallet(st);
     flushWallet();
     clearTableForHome();
+    if (ch2) {
+      var res2 = metaCall('onBoss2End', result, {
+        id: ch2.id, brought: ch2.brought, flipUsed: !!ch2.flipUsed, flipSurvived: !!ch2.flipSurvived, phase2Reached: !!ch2.phase2Reached
+      });
+      openHome();
+      paintHome();
+      updateLeaveBtn();
+      metaCall('showBoss2Result', res2, result);
+      return;
+    }
     var res = metaCall('onBossEnd', result, { lv: lv });
     openHome();
     paintHome();
@@ -3680,6 +4271,7 @@
   function onHandEnd() {
     var st = S.table;
     S.inHand = false;
+    ch2OnHandEnd(st);                           // v8.6.0 — 🚉 상경 일기: 출혈·흡혈·카운터·분노·2페이즈
     render();                                   // 쇼다운: 한 사람씩 카드 공개 + 조합 안내
     if (st && st.results && st.results.reason === 'showdown') sfx('showdown');
     var hadSeq = seq.active;                    // 순차 공개가 돌고 있었는지 (폴드 승부면 바로 결과)
@@ -3725,6 +4317,8 @@
   function showResult(res) {
     var st = S.table;
     if (!st) return;
+    /* v8.6.0 — 🃏 판 엎기(무효 판): 전용 결과 화면 */
+    if (res && res.voidHand) { ch2ShowFlipResult(st, res); return; }
     if (res && res.winners && res.winners.some(function (w) { return w.i === mySeatIdx(); })) sfx('win');
     else if (st.seats[mySeatIdx()]) sfx('lose');
     $('resultTitle').textContent = res.reason === 'fold' ? '모두 폴드' : '쇼다운 결과';
@@ -3838,12 +4432,12 @@
     if (sheet) sheet.scrollTop = 0;              // 항상 승자·이유부터 보이게
     var nb = $('btnNextHand');
     var broke = !!(st.seats[mySeatIdx()] && st.seats[mySeatIdx()].chips <= 0);
-    var foeOut = !!(S.boss && st.seats[1] && st.seats[1].chips <= 0);
+    var foeOut = !!(S.boss && (ch2B() ? ch2BossAllOut(st) : (st.seats[1] && st.seats[1].chips <= 0)));
     if (nb) {
       var lastOfMatch = S.mode !== 'online' && matchLimit() > 0 && st.handNo >= matchLimit();
       nb.disabled = false;
       nb.textContent = S.boss
-        ? (foeOut ? '보스 격파 확인' : (broke ? '패배 확인' : '다음 핸드'))
+        ? (foeOut ? (ch2B() ? '상경 클리어 확인' : '보스 격파 확인') : (broke ? '패배 확인' : '다음 핸드'))
         : (lastOfMatch ? '최종 결과 보기' : (broke ? '관전하며 다음 핸드' : '다음 핸드'));
     }
     var hold = $('resultHold');
@@ -4182,6 +4776,7 @@
       await sleep(800 + Math.random() * 600);
       if (token !== S.loopToken) return;
       var act = H.aiDecide(st, i);
+      act = ch2AiAct(st, i, act);   // v8.6.0 — 🚉 상경 일기: 분신 협공 · 분노 침묵 · 서울 2페이즈
       var events = [];
       try { events = H.applyAction(st, i, act); }
       catch (e) {
@@ -4201,6 +4796,8 @@
   async function humanAct(action) {
     var st = S.table;
     if (!st || st.toAct !== mySeatIdx()) return;
+    /* v8.6.0 — 🤫 분노 침묵 판에서는 플레이어가 폴드할 수 없다 */
+    if (action && action.type === 'fold' && ch2Silenced(st)) { toast('🤫 분노 침묵 — 이번 판은 폴드할 수 없습니다'); return; }
     /* v7.3 — 폴드한 단계(프리플랍/플랍)를 기억한다 (칭호 「폴드의 미학」) */
     if (action && action.type === 'fold') S.myFoldPhase = st.phase;
     if (S.actionHandler) { S.actionHandler(action); S.raiseValue = 0; return; }
@@ -5100,7 +5697,80 @@
       },
       spectateCashOut: spectateCashOut, requestRejoin: requestRejoin, applyRejoin: applyRejoin,
       sendChat: sendChat, chatMessages: chatMessages,
-      get chat() { return chatMessages(); }
+      get chat() { return chatMessages(); },
+      /* v8.6.0 — 🚉 상경 일기 검증 훅 */
+      ch2: {
+        active: function () { return !!ch2B(); },
+        info: function () {
+          var b = ch2B();
+          if (!b || !S.table) return null;
+          var st = S.table;
+          var mi = ch2MaskInfo(st);
+          var hud = document.getElementById('ch2Hud');
+          var felt = document.querySelector('.felt');
+          var scene = document.getElementById('ch2Scene');
+          return {
+            id: b.id, city: b.city, name: b.name, phase: st.phase, handNo: st.handNo,
+            gimmicks: b.gimmicks.slice(), roll: Object.assign({}, b.roll || {}), pending: Object.assign({}, b.pending || {}),
+            purified: b.purified.slice(), purifyLeft: b.purifyLeft, foresightOn: b.foresightOn,
+            brought: Object.assign({}, b.brought),
+            silenceThisHand: b.silenceThisHand, enrage: b.enrage, enrageSeat: b.enrageSeat,
+            memHide: b.memHide, darkIdx: b.darkIdx, dizzy: ch2DizzyNow(st),
+            flipAvail: b.flipAvail, flipUsed: b.flipUsed, flipSurvived: b.flipSurvived,
+            phase2: b.phase, phase2Reached: b.phase2Reached,
+            collude: b.collude, strongSeat: b.strongSeat, weakSeat: b.weakSeat,
+            maskAll: mi.all, maskOne: mi.one,
+            seats: st.seats.map(function (s) { return { i: s.i, name: s.name, chips: s.chips, folded: s.folded, allIn: s.allIn, isBot: s.isBot, startStack: s.startStack || 0 }; }),
+            hud: hud ? { hidden: hud.hidden, text: String(hud.textContent || '').trim(), html: hud.innerHTML } : null,
+            btnOrder: b.btnOrder ? b.btnOrder.slice() : null,
+            actOrder: ['btnFold', 'btnCall', 'btnRaise'].map(function (id) { var el = document.getElementById(id); return { id: id, order: el ? el.style.order : '', disabled: el ? el.disabled : null, text: el ? el.textContent : '' }; }),
+            felt: felt ? { cls: felt.className, scene: scene ? { hidden: scene.hidden, board: scene.dataset.board || '', kids: scene.children.length } : null } : null,
+            holeCls: Array.prototype.map.call(document.querySelectorAll('#seats .seat.me .hole .card'), function (n) { return n.className; })
+          };
+        },
+        setPending: function (flags) { var b = ch2B(); if (!b) return null; b.pending = Object.assign({ tremble: false, amnesia: false, dark: false, bleed: false, drain: false, dizzy: false, silence: false }, flags || {}); return b.pending; },
+        patchHand: function (patch) {
+          var b = ch2B(); if (!b) return null;
+          Object.assign(b.roll || (b.roll = {}), patch || {});
+          if (patch && 'silence' in patch) b.silenceThisHand = !!patch.silence;
+          if (patch && 'tremble' in patch) b.btnOrder = patch.tremble ? ch2Shuffle(['fold', 'call', 'raise']) : null;
+          if (patch && 'amnesia' in patch) { if (patch.amnesia) b.memHide = false; }
+          render();
+          return Object.assign({}, b.roll);
+        },
+        setAmnesiaMs: function (ms) { var b = ch2B(); if (b) b.amnesiaMs = Number(ms) || 0; return b ? b.amnesiaMs : 0; },
+        setPurifyLeft: function (n) { var b = ch2B(); if (b) b.purifyLeft = Math.max(0, Math.floor(Number(n) || 0)); render(); return b ? b.purifyLeft : 0; },
+        setDarkIdx: function (n) { var b = ch2B(); if (!b) return -1; b.darkIdx = n === 1 ? 1 : 0; render(); return b.darkIdx; },
+        setChips: function (mine, bossArr) {
+          var b = ch2B(); if (!b || !S.table) return null;
+          var st = S.table;
+          if (mine != null) st.seats[mySeatIdx()].chips = Math.max(0, Math.round(Number(mine) || 0));
+          var bs = ch2BossSeats(st);
+          bs.forEach(function (i, k) {
+            var v = Array.isArray(bossArr) ? bossArr[k] : bossArr;
+            if (v != null) st.seats[i].chips = Math.max(0, Math.round(Number(v) || 0));
+          });
+          render();
+          return { me: st.seats[mySeatIdx()].chips, bosses: bs.map(function (i) { return st.seats[i].chips; }) };
+        },
+        forceFinish: function (out) { var b = ch2B(); if (!b) return null; finishBoss(out || 'win'); return true; },
+        rigCards: function (spec) {
+          var st = S.table; if (!st) return null;
+          var deck = H.createDeck();
+          var find = function (id) { for (var i = 0; i < deck.length; i++) if (H.cardId(deck[i]) === id) return deck[i]; return null; };
+          if (spec && spec.me) { var cs = spec.me.map(find).filter(Boolean); if (cs.length) st.seats[mySeatIdx()].cards = cs; }
+          if (spec && Array.isArray(spec.bots)) {
+            ch2BossSeats(st).forEach(function (i, k) { if (spec.bots[k]) { var c2 = spec.bots[k].map(find).filter(Boolean); if (c2.length) st.seats[i].cards = c2; } });
+          }
+          if (spec && spec.board) { var bd = spec.board.map(find).filter(Boolean); if (bd.length) st.community = bd; }
+          /* 시험용으로 끼운 카드는 덱에서 빼서 보드에 같은 카드가 또 나오지 않게 */
+          var used = {};
+          st.seats.forEach(function (s) { (s.cards || []).forEach(function (c) { if (c) used[H.cardId(c)] = 1; }); });
+          if (st.deck && st.deck.length) st.deck = st.deck.filter(function (c) { return !used[H.cardId(c)]; });
+          render();
+          return true;
+        }
+      }
     };
 
     window.HoldemApp = {

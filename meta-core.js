@@ -66,6 +66,8 @@
     claimed: {},        // 업적 id → 받은 시각
     chapClaimed: {},    // 챕터 n → 받은 시각
     boss: [],           // 클리어한 단계
+    /* v8.6.0 — 🚉 보스전 챕터2 「상경 일지」: 클리어한 도시 · 보유/챙긴 부적 · 극복 카운터 */
+    ch2: { cleared: [], purify: 0, foresight: 0, loadPurify: 0, loadForesight: 0, cnt: {} },
     friends: [],        // [{ name, code, at }]
     recent: [],         // 최근 만난 상대 [{ name, at }]
     today: { date: '', base: 0, spent: 0 },
@@ -151,6 +153,8 @@
     s.chapClaimed = (raw.chapClaimed && typeof raw.chapClaimed === 'object') ? raw.chapClaimed : {};
     s.boss = (Array.isArray(raw.boss) ? raw.boss : []).map(function (n) { return Math.max(0, Math.floor(num(n))); })
       .filter(function (n, i, arr) { return n >= 1 && n <= CAT.BOSSES.length && arr.indexOf(n) === i; });
+    /* v8.6.0 — 🚉 보스전 챕터2 진행 · 부적 · 카운터 정리 */
+    s.ch2 = normCh2(raw.ch2);
     s.friends = (Array.isArray(raw.friends) ? raw.friends : []).slice(0, 30).map(function (f) {
       return { name: String((f && f.name) || '').slice(0, 16), code: String((f && f.code) || '').slice(0, 12), at: num(f && f.at) };
     }).filter(function (f) { return !!f.name; });
@@ -894,6 +898,7 @@
       case 'boss4': return M.boss.indexOf(4) >= 0;
       case 'boss5': return M.boss.indexOf(5) >= 0;
       case 'boss6': return M.boss.indexOf(6) >= 0;
+      case 'ch2_seoul': return ch2Of().cleared.indexOf('seoul') >= 0;
       case 'rich1m': return assets() >= 2000000;
       case 'box20': return M.ach.boxes >= 20;
       /* v7.3 — 🏅 칭호 업적 */
@@ -1948,6 +1953,19 @@
       case 'foldWins': return a.foldWins;
       case 'bossWins': return a.bossWins;
       case 'bossMax': return a.bossMax;
+      /* v8.6.0 — 🚉 보스전 챕터2 「상경 일지」 업적 판정 */
+      case 'ch2_busan': case 'ch2_daegu': case 'ch2_daejeon': case 'ch2_cheonan': case 'ch2_suwon': case 'ch2_seoul':
+        return ch2Of().cleared.indexOf(stat.slice(4)) >= 0 ? 1 : 0;
+      case 'ch2_tremble': return ch2CntOf('trembleWin');
+      case 'ch2_memory': return ch2CntOf('memoryWin');
+      case 'ch2_dark': return ch2CntOf('darkWin');
+      case 'ch2_dizzy': return ch2CntOf('dizzyWin');
+      case 'ch2_silence': return ch2CntOf('silenceWin');
+      case 'ch2_flip': return ch2CntOf('flipWin');
+      case 'ch2_bleed': return ch2CntOf('bleedWin') + ch2CntOf('drainWin');
+      case 'ch2_nocharm': return ch2CntOf('noCharmClear');
+      case 'ch2_charms': return ch2CntOf('bothCharmClear');
+      case 'ch2_phase2': return ch2CntOf('phase2Win');
       case 'boxes': return M.ach.boxes;
       case 'friends': return (M.friends || []).length;
       case 'assets': return assets();
@@ -2348,6 +2366,239 @@
     return out;
   }
   HM.onBossEnd = onBossEnd;
+
+  /* =========================================================
+     🚉 보스전 챕터2 「상경 일지」 (v8.6.0 · 섯다 v2.26.0 반영)
+     ---------------------------------------------------------
+     · 챕터1 보스 6단계를 모두 격파하면 열린다 — 부산 → 대구 → 대전 → 천안 → 수원 → 서울
+     · 보석 부적(정화 60 · 예지 40)은 입장 전 최대 2개까지 챙기고 입장할 때 소모된다
+     · 진행·부적·극복 카운터는 기존 계정 meta(holdem_users/{uid}.meta) 안에 함께 저장된다
+     ========================================================= */
+  var CH2 = (CAT.BOSS2 || { bosses: [], gimmicks: {}, charms: {} });
+  var CH2_IDS = (CH2.bosses || []).map(function (b) { return b.id; });
+  var CH2_CNT_KEYS = ['memoryWin', 'dizzyWin', 'silenceWin', 'trembleWin', 'darkWin', 'bleedWin', 'drainWin', 'flipWin', 'phase2Win', 'noCharmClear', 'bothCharmClear'];
+  function normCh2(raw) {
+    var c = (raw && typeof raw === 'object') ? raw : {};
+    var cin = (c.cnt && typeof c.cnt === 'object') ? c.cnt : {};
+    var cnt = {};
+    CH2_CNT_KEYS.forEach(function (k) { cnt[k] = floor(cin[k]); });
+    var list = Array.isArray(c.cleared) ? c.cleared.map(String) : [];
+    return {
+      cleared: CH2_IDS.filter(function (id) { return list.indexOf(id) >= 0; }),
+      purify: Math.min(99, floor(c.purify)), foresight: Math.min(99, floor(c.foresight)),
+      loadPurify: Math.min(2, floor(c.loadPurify)), loadForesight: Math.min(2, floor(c.loadForesight)),
+      cnt: cnt
+    };
+  }
+  function ch2Of() {
+    if (!M.ch2 || typeof M.ch2 !== 'object' || !Array.isArray(M.ch2.cleared)) M.ch2 = normCh2(M.ch2);
+    return M.ch2;
+  }
+  function ch2Def(id) {
+    var list = CH2.bosses || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return list[0] || null;
+  }
+  HM.ch2Def = ch2Def;
+  function ch2Index(id) { for (var i = 0; i < CH2_IDS.length; i++) if (CH2_IDS[i] === id) return i; return -1; }
+  function ch2Cleared() { return ch2Of().cleared.slice(); }
+  HM.ch2Cleared = ch2Cleared;
+  function ch2Unlocked() { return M.boss.length >= CAT.BOSSES.length; }
+  HM.ch2Unlocked = ch2Unlocked;
+  function ch2CityUnlocked(id) {
+    if (!ch2Unlocked()) return false;
+    var i = ch2Index(id);
+    if (i < 0) return false;
+    return i <= 0 || ch2Of().cleared.indexOf(CH2_IDS[i - 1]) >= 0;
+  }
+  HM.ch2CityUnlocked = ch2CityUnlocked;
+  function ch2Funds(def) {
+    if (!def) return 0;
+    return Math.round((Number(def.fee) || 0) * (Number(def.mult) || 1) / 100) * 100;
+  }
+  HM.ch2Funds = ch2Funds;
+  function ch2G(id) { return (CH2.gimmicks && CH2.gimmicks[id]) || { id: id, name: id, icon: '', desc: '', chance: 0 }; }
+  HM.ch2G = ch2G;
+  function ch2CntAdd(key, n) {
+    var w = ch2Of();
+    if (CH2_CNT_KEYS.indexOf(String(key)) < 0) return 0;
+    w.cnt[key] = floor(w.cnt[key]) + Math.max(1, Math.floor(num(n) || 1));
+    save();
+    return w.cnt[key];
+  }
+  HM.ch2CntAdd = ch2CntAdd;
+  function ch2CntOf(key) { return floor(ch2Of().cnt[key]); }
+  HM.ch2CntOf = ch2CntOf;
+  function ch2BuyCharm(id, n) {
+    var c = CH2.charms && CH2.charms[id];
+    if (!c) return { err: '없는 부적이에요' };
+    var cnt = Math.max(1, Math.round(Number(n) || 1));
+    var cost = c.price * cnt;
+    var pay = payGems(cost);
+    if (pay.err) return pay;
+    var w = ch2Of();
+    w[id] = Math.min(99, floor(w[id]) + cnt);
+    save(true);
+    if (HM.onChange) HM.onChange();
+    return { ok: true, id: id, count: w[id], paid: cost };
+  }
+  HM.ch2BuyCharm = ch2BuyCharm;
+  function ch2SetLoad(id, n) {
+    var c = CH2.charms && CH2.charms[id];
+    if (!c) return { err: '없는 부적이에요' };
+    var w = ch2Of();
+    var own = floor(w[id]);
+    var otherLoad = floor(w[id === 'purify' ? 'loadForesight' : 'loadPurify']);
+    var maxByTotal = Math.max(0, (CH2.maxCharms || 2) - otherLoad);
+    var v = Math.max(0, Math.min(own, maxByTotal, Math.round(Number(n) || 0)));
+    w[id === 'purify' ? 'loadPurify' : 'loadForesight'] = v;
+    save();
+    if (HM.onChange) HM.onChange();
+    return { ok: true, id: id, load: v, total: floor(w.loadPurify) + floor(w.loadForesight) };
+  }
+  HM.ch2SetLoad = ch2SetLoad;
+  function ch2ConsumeLoad() {
+    var w = ch2Of();
+    var maxC = CH2.maxCharms || 2;
+    var p = Math.min(maxC, floor(w.loadPurify), floor(w.purify));
+    var f = Math.min(maxC, floor(w.loadForesight), floor(w.foresight));
+    if (p + f > maxC) f = Math.max(0, maxC - p);
+    if (p + f > maxC) p = Math.max(0, maxC - f);
+    w.purify = Math.max(0, floor(w.purify) - p);
+    w.foresight = Math.max(0, floor(w.foresight) - f);
+    w.loadPurify = 0; w.loadForesight = 0;
+    save(true);
+    return { purify: p, foresight: f };
+  }
+  function ch2State() {
+    var w = ch2Of();
+    return {
+      unlocked: ch2Unlocked(), cleared: w.cleared.slice(),
+      bosses: (CH2.bosses || []).map(function (b) {
+        return {
+          id: b.id, city: b.city, cityTag: b.cityTag, name: b.name, face: b.face, fee: b.fee, mult: b.mult,
+          funds: ch2Funds(b), twins: !!b.twins, gimmicks: (b.gimmicks || []).slice(),
+          unlocked: ch2CityUnlocked(b.id), cleared: w.cleared.indexOf(b.id) >= 0,
+          intro: b.intro, defeat: b.defeat, clear: { chips: (b.clear || {}).chips || 0, gems: (b.clear || {}).gems || 0 }
+        };
+      }),
+      charms: { purify: w.purify, foresight: w.foresight, loadPurify: w.loadPurify, loadForesight: w.loadForesight, max: CH2.maxCharms || 2 },
+      cnt: Object.assign({}, w.cnt)
+    };
+  }
+  HM.ch2State = ch2State;
+  /* 검증용 — 클리어한 도시를 직접 지정한다 */
+  HM.ch2SetCleared = function (arr) {
+    var w = ch2Of();
+    var list = Array.isArray(arr) ? arr.map(String) : [];
+    w.cleared = CH2_IDS.filter(function (id) { return list.indexOf(id) >= 0; });
+    save(true);
+    if (HM.onChange) HM.onChange();
+    return w.cleared.slice();
+  };
+  /* 검증용 — 보유 부적 수를 직접 지정한다 */
+  HM.ch2SetCharms = function (purify, foresight) {
+    var w = ch2Of();
+    w.purify = Math.max(0, Math.min(99, floor(purify)));
+    w.foresight = Math.max(0, Math.min(99, floor(foresight)));
+    save(true);
+    if (HM.onChange) HM.onChange();
+    return { purify: w.purify, foresight: w.foresight };
+  };
+
+  /* 도시 보스 입장 — 입장료를 내고(지갑→통장) 챙긴 부적을 소모한 뒤 app.js 에 테이블을 연다 */
+  function startBoss2(id) {
+    if (!ch2Unlocked()) return { err: '챕터1 보스 6단계를 모두 클리어해야 상경 일지가 열려요' };
+    var def = ch2Def(id);
+    if (!def) return { err: '없는 도시예요' };
+    if (!ch2CityUnlocked(def.id)) {
+      var prev = ch2Def(CH2_IDS[ch2Index(def.id) - 1]);
+      var pl = prev ? (prev.city.charCodeAt(prev.city.length - 1) - 0xAC00) % 28 === 0 ? '를' : '을' : '';
+      return { err: (prev ? prev.city + pl : '이전 도시를') + ' 먼저 클리어해 주세요' };
+    }
+    if (assets() < def.fee) return { err: '입장료가 모자라요 — 필요 ' + money(def.fee) + '원 · 보유 ' + money(assets()) + '원 (통장 포함)' };
+    var A = App();
+    if (!A || !A.startBossGame) return { err: '지금은 보스전을 시작할 수 없어요' };
+    var pay = payChips(def.fee);
+    if (pay.err) return pay;
+    if (pay.paid) A.walletAdd(pay.paid);     // 테이블 스택 몫 (startBoss 와 같은 지갑 모델)
+    var brought = ch2ConsumeLoad();
+    /* 서울 장회장 — 1페이즈 기믹 2종 랜덤 + 판 엎기 1회 */
+    var gims;
+    if (def.id === 'seoul') {
+      var pool = (CH2.seoul && CH2.seoul.pool ? CH2.seoul.pool : []).slice();
+      for (var i = pool.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp; }
+      gims = pool.slice(0, (CH2.seoul && CH2.seoul.pick) || 2).concat(['flip']);
+    } else gims = (def.gimmicks || []).slice();
+    var res = A.startBossGame({
+      lv: 0, name: def.name, ic: def.face, entry: def.fee, sb: def.sb, bb: def.bb, style: def.style,
+      ch2: {
+        id: def.id, city: def.city, cityTag: def.cityTag, name: def.name, face: def.face,
+        fee: def.fee, mult: def.mult, funds: ch2Funds(def), gimmicks: gims,
+        twins: def.twins ? def.twins.map(function (t) { return { key: t.key, name: t.name, face: t.face, style: t.style }; }) : null,
+        rage: def.rage || null, flipLine: def.flipLine || '', bleedLine: def.bleedLine || '', drainLine: def.drainLine || '',
+        phase2Line: def.phase2Line || '', brought: brought
+      }
+    });
+    if (res && res.err) {
+      var w = ch2Of();
+      w.purify += brought.purify; w.foresight += brought.foresight;
+      A.walletSet(Math.max(0, A.walletChips() - pay.paid));
+      if (pay.fromWallet) A.walletAdd(pay.fromWallet);
+      if (pay.fromBank) A.bankAdd ? A.bankAdd(pay.fromBank) : A.bankSet(bank() + pay.fromBank);
+      return res;
+    }
+    HM.sfx('boss');
+    save(true);
+    if (HM.onChange) HM.onChange();
+    return { ok: true, boss: def, city: def.city };
+  }
+  HM.startBoss2 = startBoss2;
+
+  /* 상경 보스전 종료 — app.js 가 결과를 알려 준다 */
+  function onBoss2End(result, info) {
+    info = info || {};
+    var def = ch2Def(info.id);
+    if (!def) return null;
+    var w = ch2Of();
+    var win = result === 'win';
+    var out = {
+      ch2: true, win: win, id: def.id, city: def.city, cityTag: def.cityTag, name: def.name, ic: def.face,
+      fee: def.fee, entry: def.fee, gems: 0, chips: 0, first: false, cleared: w.cleared.slice(),
+      nextId: '', next: null, items: []
+    };
+    if (win) {
+      var first = w.cleared.indexOf(def.id) < 0;
+      out.first = first;
+      if (first) {
+        w.cleared.push(def.id);
+        w.cleared = CH2_IDS.filter(function (id) { return w.cleared.indexOf(id) >= 0; });
+      }
+      var crw = def.clear || {};
+      var g = floor(crw.gems), c = floor(crw.chips);
+      out.gems = g; out.chips = c;
+      if (g) addGems(g);
+      if (c) rewardWon(c);
+      /* 극복 카운터 — 부적 없이/둘 다 챙겨 클리어, 판 엎기 당하고도 격파, 장회장 2페이즈 격파 */
+      if (!info.brought || (!info.brought.purify && !info.brought.foresight)) ch2CntAdd('noCharmClear', 1);
+      if (info.brought && info.brought.purify > 0 && info.brought.foresight > 0) ch2CntAdd('bothCharmClear', 1);
+      if (info.flipUsed && info.flipSurvived) ch2CntAdd('flipWin', 1);
+      if (def.id === 'seoul' && info.phase2Reached) ch2CntAdd('phase2Win', 1);
+      HM.sfx('win');
+    } else {
+      HM.sfx('lose');
+    }
+    var idx = ch2Index(def.id);
+    var nextDef = idx >= 0 && idx + 1 < CH2_IDS.length ? ch2Def(CH2_IDS[idx + 1]) : null;
+    out.cleared = w.cleared.slice();
+    out.nextId = nextDef ? nextDef.id : '';
+    out.next = nextDef || null;
+    save(true);
+    checkAchievements(false);
+    if (HM.onChange) HM.onChange();
+    return out;
+  }
+  HM.onBoss2End = onBoss2End;
 
   /* =========================================================
      순위표 (실제 공개 기록만 — 연습용 AI 라이벌 없음)
