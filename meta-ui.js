@@ -2765,6 +2765,26 @@
   }
   HM.openEvent = openEvent;
 
+  /* v8.4.7 — 홈 최상단 이벤트 배너: 오늘의 이벤트 이름 · 보상 준비 개수 · 열기/보상 받기 */
+  function paintEventBanner(n) {
+    var b = $('homeEvent');
+    if (!b) return;
+    var t = HM.events();
+    var names = t.list.map(function (ev) { return ev.ic + ' ' + ev.name; });
+    names.push(t.night.open ? (t.night.ic + ' ' + t.night.name + ' 열림')
+      : (t.night.ic + ' ' + t.night.name + ' ' + (t.night.from || 21) + '시 오픈'));
+    var sub = $('homeEventSub');
+    if (sub) sub.textContent = names.join(' · ');
+    var tag = $('homeEventTag');
+    if (tag) {
+      tag.textContent = n > 0 ? '보상 ' + n + '개 준비!' : '오늘 ' + t.list.length + '장 진행 중';
+      tag.classList.toggle('ready', n > 0);
+      tag.classList.toggle('live', !(n > 0));
+    }
+    var go = $('homeEventGo');
+    if (go) go.textContent = n > 0 ? '보상 받기 ›' : '열기 ›';
+  }
+
   function renderEvDot() {
     var n = HM.evClaimable();
     var dot = $('evDot');
@@ -2772,8 +2792,9 @@
     var b = $('homeEvent');
     if (b) {
       b.classList.toggle('has-claim', n > 0);
-      b.title = n > 0 ? n + '개의 이벤트 보상이 준비됐어요' : '🎉 라운지 이벤트 · 족보 퀴즈 · 럭키 카드';
+      b.title = n > 0 ? n + '개의 이벤트 보상이 준비됐어요' : '🎉 오늘의 라운지 이벤트 · 족보 퀴즈 · 럭키 카드';
     }
+    paintEventBanner(n);
   }
   HM.renderEvDot = renderEvDot;
 

@@ -14,12 +14,12 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
-<link rel="manifest" href="./manifest.json?v=20261218g" />
-<link rel="stylesheet" href="./styles.css?v=20261218g" />
-<link rel="stylesheet" href="./meta.css?v=20261218g" />
-<meta name="holdem-build" content="20261218g" />
-<meta name="app-version" content="8.4.6" />
-<meta name="app-build" content="20261218g" />
+<link rel="manifest" href="./manifest.json?v=20261218h" />
+<link rel="stylesheet" href="./styles.css?v=20261218h" />
+<link rel="stylesheet" href="./meta.css?v=20261218h" />
+<meta name="holdem-build" content="20261218h" />
+<meta name="app-version" content="8.4.7" />
+<meta name="app-build" content="20261218h" />
 <script>
 /* ===== 빌드(캐시) 버스팅 =====
  * GitHub Pages에 새 코드를 올려도 iOS Safari·홈 화면 앱(PWA)이 예전 app.js/online.js 를
@@ -29,7 +29,7 @@
  *     한 번만 새 주소로 다시 연다 (게임 중에는 끊지 않고 다음에 열 때 반영).
  */
 (function () {
-  var BUILD = '20261218g';
+  var BUILD = '20261218h';
   window.HOLDEM_BUILD = BUILD;
   function paint() {
     var el = document.getElementById('buildChip');
@@ -301,6 +301,17 @@
       </div>
     </header>
 
+    <!-- 🎉 오늘의 라운지 이벤트 — 홈 최상단 배너 (v8.4.7: 하단 바에서 위로 올림) -->
+    <button class="home-event-banner" id="homeEvent" type="button" aria-label="오늘의 라운지 이벤트 열기">
+      <span class="heb-ic" aria-hidden="true">🎉</span>
+      <span class="heb-tx">
+        <b class="heb-title">오늘의 라운지 이벤트<i class="ev-dot" id="evDot" hidden></i></b>
+        <span class="heb-sub" id="homeEventSub">매일 자정 새로 열려요 · 오늘의 라운지 이벤트 3장 + 미드나잇 라운지</span>
+      </span>
+      <span class="heb-tag live" id="homeEventTag">진행 중</span>
+      <span class="heb-go" id="homeEventGo" aria-hidden="true">열기 ›</span>
+    </button>
+
     <!-- 메인 3단 -->
     <div class="home-grid">
 
@@ -468,9 +479,8 @@
         <button class="pill util-key" type="button" id="homeFriends">👥 친구</button>
         <button class="pill util-key" type="button" id="homeSave">💾 저장 코드</button>
         <button class="pill util-key" type="button" id="homeAchBar">🏅 업적 <b>0/40</b></button>
-        <button class="pill util-key event-pill" type="button" id="homeEvent">🎉 이벤트<i class="ev-dot" id="evDot" hidden></i></button>
         <button class="pill" type="button" id="homeHistoryList">📜 최근 10핸드</button>
-        <button class="pill ver-pill" type="button" id="verChip" title="📋 패치 노트">📋 <b id="verChipText">v8.2.2</b></button>
+        <button class="pill ver-pill" type="button" id="verChip" title="📋 패치 노트">📋 <b id="verChipText">v8.4.7</b></button>
       </nav>
 
       <div class="invite" id="inviteBar">
@@ -707,13 +717,13 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
-<script src="./engine.js?v=20261218g"></script>
-<script src="./app.js?v=20261218g"></script>
-<script src="./qr.js?v=20261218g"></script>
-<script src="./online.js?v=20261218g"></script>
-<script src="./meta-catalog.js?v=20261218g"></script>
-<script src="./meta-core.js?v=20261218g"></script>
-<script src="./meta-ui.js?v=20261218g"></script>
-<script src="./update.js?v=20261218g"></script>
+<script src="./engine.js?v=20261218h"></script>
+<script src="./app.js?v=20261218h"></script>
+<script src="./qr.js?v=20261218h"></script>
+<script src="./online.js?v=20261218h"></script>
+<script src="./meta-catalog.js?v=20261218h"></script>
+<script src="./meta-core.js?v=20261218h"></script>
+<script src="./meta-ui.js?v=20261218h"></script>
+<script src="./update.js?v=20261218h"></script>
 </body>
 </html>
