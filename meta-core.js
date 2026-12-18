@@ -2261,11 +2261,16 @@
     if (!A || !A.startBossGame) return { err: '지금은 보스전을 시작할 수 없어요' };
     var pay = payChips(b.entry);
     if (pay.err) return pay;
+    /* v8.4.3 — 보스전 입장료는 테이블 스택이 된다. 지갑 모델은 '테이블 스택만큼이 지갑에 있다'고 보고
+     *  판 손익(스택 - 시작 스택)을 지갑에 반영하므로, 입장료를 낸 직후 지갑에 그 금액을 다시 얹어 둔다.
+     *  (예전에는 입장료를 낸 뒤 판에서 지면 syncWallet 이 입장료를 한 번 더 빼앗았다) */
+    if (pay.paid) A.walletAdd(pay.paid);
     var res = A.startBossGame({
       lv: lv, name: b.name, ic: b.ic, entry: b.entry, sb: b.sb, bb: b.bb, style: b.style
     });
     if (res && res.err) {
-      // 테이블을 열지 못했으면 입장료를 돌려준다
+      // 테이블을 열지 못했으면 방금 지갑에 얹어 둔 입장료를 거둬 원래 출처대로 돌려준다
+      A.walletSet(Math.max(0, A.walletChips() - pay.paid));
       if (pay.fromWallet) A.walletAdd(pay.fromWallet);
       if (pay.fromBank) A.bankAdd ? A.bankAdd(pay.fromBank) : A.bankSet(bank() + pay.fromBank);
       return res;

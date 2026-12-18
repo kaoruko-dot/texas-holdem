@@ -14,12 +14,12 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
-<link rel="manifest" href="./manifest.json?v=20261218c" />
-<link rel="stylesheet" href="./styles.css?v=20261218c" />
-<link rel="stylesheet" href="./meta.css?v=20261218c" />
-<meta name="holdem-build" content="20261218c" />
-<meta name="app-version" content="8.4.2" />
-<meta name="app-build" content="20261218c" />
+<link rel="manifest" href="./manifest.json?v=20261218d" />
+<link rel="stylesheet" href="./styles.css?v=20261218d" />
+<link rel="stylesheet" href="./meta.css?v=20261218d" />
+<meta name="holdem-build" content="20261218d" />
+<meta name="app-version" content="8.4.3" />
+<meta name="app-build" content="20261218d" />
 <script>
 /* ===== 빌드(캐시) 버스팅 =====
  * GitHub Pages에 새 코드를 올려도 iOS Safari·홈 화면 앱(PWA)이 예전 app.js/online.js 를
@@ -29,7 +29,7 @@
  *     한 번만 새 주소로 다시 연다 (게임 중에는 끊지 않고 다음에 열 때 반영).
  */
 (function () {
-  var BUILD = '20261218c';
+  var BUILD = '20261218d';
   window.HOLDEM_BUILD = BUILD;
   function paint() {
     var el = document.getElementById('buildChip');
@@ -189,14 +189,18 @@
         <span class="spec-bank">🏦 통장 <b id="specBank">0</b>원</span>
       </div>
       <div class="spec-cash" id="specCash">
-        <input class="spec-input" id="specAmount" type="text" inputmode="numeric" maxlength="12"
-               placeholder="환전할 원 (만원 단위)" aria-label="통장에서 환전할 금액" autocomplete="off">
-        <div class="spec-pct" id="specPct" role="group" aria-label="금액 비율">
-          <button type="button" data-spec-pct="25">25%</button>
-          <button type="button" data-spec-pct="50">50%</button>
-          <button type="button" data-spec-pct="100">전액</button>
+        <div class="spec-row">
+          <input class="spec-input" id="specAmount" type="text" inputmode="numeric" maxlength="12"
+                 placeholder="꺼낼 금액 (만원 단위)" aria-label="꺼내서 다시 참여할 금액" autocomplete="off">
+          <button class="spec-out" id="specWithdraw" type="button">💱 꺼내서 다시 참여</button>
         </div>
-        <button class="spec-out" id="specWithdraw" type="button">💱 통장에서 환전해 다시 참여</button>
+        <div class="spec-quick" id="specQuickAdd" role="group" aria-label="금액 간편 입력">
+          <button type="button" data-spec-add="10000">+1만</button>
+          <button type="button" data-spec-add="100000">+10만</button>
+          <button type="button" data-spec-add="500000">+50만</button>
+          <button type="button" data-spec-all="1">전액</button>
+        </div>
+        <p class="spec-avail" id="specAvail"></p>
       </div>
       <div class="spec-alt" id="specAlt" hidden>
         <button type="button" id="specQuick">⚡ 빠른 8인 대전</button>
@@ -703,13 +707,13 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
-<script src="./engine.js?v=20261218c"></script>
-<script src="./app.js?v=20261218c"></script>
-<script src="./qr.js?v=20261218c"></script>
-<script src="./online.js?v=20261218c"></script>
-<script src="./meta-catalog.js?v=20261218c"></script>
-<script src="./meta-core.js?v=20261218c"></script>
-<script src="./meta-ui.js?v=20261218c"></script>
-<script src="./update.js?v=20261218c"></script>
+<script src="./engine.js?v=20261218d"></script>
+<script src="./app.js?v=20261218d"></script>
+<script src="./qr.js?v=20261218d"></script>
+<script src="./online.js?v=20261218d"></script>
+<script src="./meta-catalog.js?v=20261218d"></script>
+<script src="./meta-core.js?v=20261218d"></script>
+<script src="./meta-ui.js?v=20261218d"></script>
+<script src="./update.js?v=20261218d"></script>
 </body>
 </html>

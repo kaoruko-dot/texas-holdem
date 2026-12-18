@@ -545,10 +545,12 @@
       if (stop) return;
       self._fetch('/doc?path=' + encodeURIComponent(path) + '&v=' + v + '&uid=' + encodeURIComponent(O.uid || ''))
         .then(function (j) {
+          if (stop) return;              // 구독을 끊은 뒤 도착한 응답은 버린다 (방을 나간 뒤 옛 스냅샷이 화면을 덮지 않게)
           netOk();
           if (j.v !== v) { v = j.v; cb(j.data); }
           if (!stop) setTimeout(loop, 120);
         }).catch(function (e) {
+          if (stop) return;
           netRetry();
           var now = Date.now();
           if (err && now - lastErr > 5000) { lastErr = now; err(e); }
@@ -2037,6 +2039,7 @@
   }
 
   function onRoom(room) {
+    if (!O.roomId) return;             // 이미 나간 방의 늦은 스냅샷은 버린다 (퇴장 후 옛 테이블·지갑 정산이 되살아나지 않게)
     O.lastSnapshotAt = Date.now();
     if (!room) {
       if (O.roomId) { toast('방이 닫혔어요'); leaveRoom(true); }
