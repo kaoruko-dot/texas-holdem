@@ -737,6 +737,10 @@
       s.out = out;
       s.allIn = out; s.acted = out; s.mayRaise = !out;
       s.lastAction = null; s.revealed = false; s.winAmount = 0; s.foldAt = null;
+      /* v8.4.6 — 판마다 지난 판의 족보·베스트 5장을 반드시 지운다.
+       *  (예전에는 쇼다운에서만 s.hand/handName 을 덮어써서, 모두 폴드로 끝난 판에
+       *   지난 판의 족보(카테고리·베스트 5장 카드)가 이번 판 결과인 것처럼 보였다) */
+      s.hand = null; s.handName = null;
       // 관전 좌석은 엔진 판정에서 빠져야 한다 (폴드 처리 + out 표시로 화면에서 구분)
       if (out) { s.folded = true; s.lastAction = 'out'; }
     });
@@ -887,6 +891,8 @@
     var refunds = refundUncalled(st.seats);
     st.refunds = refunds;
     var winner = liveSeats(st)[0];
+    /* v8.4.6 — 폴드 승부는 쇼다운이 아니므로 좌석에 족보를 남기지 않는다(지난 판 족보 재사용 방지) */
+    st.seats.forEach(function (s) { s.hand = null; s.handName = null; });
     var amount = 0;
     st.seats.forEach(function (s) { amount += s.totalBet; });
     winner.chips += amount;
@@ -983,6 +989,7 @@
       if (!s.folded) {
         s.revealed = true;
         s.hand = evaluate7(s.cards.concat(st.community));
+        s.hand.handNo = st.handNo;          // v8.4.6 — 어느 판의 족보인지 표시(다른 판 족보 재사용 방지)
         s.handName = describe(s.hand);
       }
     });

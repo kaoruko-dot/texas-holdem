@@ -3039,7 +3039,12 @@
     if (mySeat < 0 && myRoom) waiting = true;      // 내 자리는 아래 '참가 대기' 좌석으로 붙인다
     var seats = (g.seats || []).map(function (s, k) {
       var cards = [];
-      if (k === mySeat) cards = (O.myCards || []).map(parseCard);
+      if (k === mySeat) {
+        /* v8.4.6 — 내 홀카드 문서가 지금 판(handNo)의 것일 때만 보여 준다.
+         *  (다음 판 게임 상태가 먼저 오고 내 카드 문서가 한 박자 늦을 때, 지난 판 카드를 이번 판으로 착각하는 걸 막는다) */
+        var mine = (O.myCards && (O.myCardsHand == null || O.myCardsHand < 0 || Number(O.myCardsHand) === Number(g.handNo))) ? O.myCards : [];
+        cards = mine.map(parseCard);
+      }
       else if (s.cards) cards = s.cards.map(parseCard);
       else if (O.spectateCards && O.spectateCards[k]) cards = O.spectateCards[k].map(parseCard);
       /* v7.4.2 — 상대 좌석 카드 뒷면 (섯다 v2.19.1 「상대 좌석 카드 뒷면 복원」을 홀덤 방식으로)

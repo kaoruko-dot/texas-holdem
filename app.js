@@ -359,10 +359,12 @@
     if (!me) return;
     var base = (S.handBase && S.handBase[i] != null) ? S.handBase[i] : me.chips;
     var res = st.results || {};
-    var hand = me.hand || null;
-    if (!hand && me.cards && me.cards.length && st.community && st.community.length >= 3) {
-      try { hand = H.evaluate7(me.cards.concat(st.community)); } catch (e) { hand = null; }
+    // 실제 홀카드 + 보드가 있으면 그 카드로 새로 계산한다 (지난 판 s.hand 재사용 방지 — v8.4.6)
+    var hand = null;
+    if (me.cards && me.cards.length >= 2 && st.community && st.community.length >= 3) {
+      try { hand = H.evaluate7(me.cards.slice(0, 2).concat(st.community)); } catch (e) { hand = null; }
     }
+    if (!hand) hand = me.hand || null;
     var cat = hand ? hand.cat : null;
     var royal = !!(hand && hand.cat === 8 && hand.tie && hand.tie[0] === 14);
     var potTotal = (res.pots || []).reduce(function (a, p) { return a + (p.amount || 0); }, 0);
@@ -903,7 +905,7 @@
     if (st.community.length >= 3) {
       st.seats.forEach(function (s, i) {
         if (s.folded || !s.cards || s.cards.length < 2) return;
-        var h = s.hand || seatHandOf(st, i);
+        var h = seatHandOf(st, i);
         if (h) hands[i] = h;
         var txt = handComboText(h);
         if (txt) map[i] = txt;
@@ -3645,10 +3647,14 @@
       var top = winList[0];
       var topSeat = st.seats[top.i];
       // 어떤 카드로 이겼는지 제목만 봐도 보이게: '8 원 페어' · '하트 8 플러시' · '8 & K 풀 하우스'
-      var handName = (topSeat && topSeat.hand && topSeat.hand.tie ? handTitleOf(topSeat.hand) : '')
+      // v8.4.6 — 모두 폴드 승리도 지난 판의 s.hand 가 아니라 실제 내 홀카드 + 현재 보드로 계산한다
+      var topHand = seatHandOf(st, top.i);
+      var handName = (topHand && topHand.tie ? handTitleOf(topHand) : '')
         || (typeof top.hand === 'string' ? top.hand : '')
-        || (topSeat && topSeat.handName) || (res.reason === 'fold' ? '상대 전원 폴드' : '');
-      var topStrong = handName ? H.strongHand(seatHole(st, top.i) || [], st.community, seatHandOf(st, top.i)) : null;
+        || (st.community.length >= 3 && topSeat && topSeat.handName) || '';
+      var foldFallback = !handName && res.reason === 'fold';
+      if (foldFallback) handName = '상대 전원 폴드';
+      var topStrong = (!foldFallback && topHand) ? H.strongHand(seatHole(st, top.i) || [], st.community, topHand) : null;
       var topNet = nets[top.i] ? nets[top.i].net : top.amount;
       var potTotal = (res.pots || []).reduce(function (a, p) { return a + (p.amount || 0); }, 0);
       var isSplit = winList.length > 1;
@@ -3700,8 +3706,9 @@
     table.appendChild(head);
     rows.forEach(function (r, k) {
       var s = r.seat;
-      var dealt = s.cards && s.cards.length;
-      var handTxt = s.folded ? '폴드' : (dealt ? (s.hand && s.hand.tie ? handTitleOf(s.hand) : (s.handName || '')) : '—');
+      var dealt = !!(s.cards && s.cards.length);
+      var rowHand = (!s.folded && dealt) ? seatHandOf(st, r.i) : null;
+      var handTxt = s.folded ? '폴드' : (dealt ? (rowHand && rowHand.tie ? handTitleOf(rowHand) : (st.community.length >= 3 ? (s.handName || '') : '')) : '—');
       if (!s.folded && !handTxt) handTxt = res.reason === 'fold' ? '상대 폴드' : '—';
       var row = document.createElement('div');
       row.className = 'res-row' + (r.i === mySeatIdx() ? ' me' : '') + (winSet[r.i] ? ' won' : '') + (s.folded ? ' folded' : '');
@@ -3749,14 +3756,19 @@
     return s.cards.slice(0, 2);
   }
 
-  // 좌석의 최종 족보 — 엔진이 이미 판정했으면 그대로, 참가자 화면이면 공개된 카드로 직접 계산
+  // 좌석의 최종 족보 — 실제 홀카드 + 실제 공통 보드가 있으면 언제나 그 카드들로 새로 계산한다.
+  // v8.4.6 — 예전에는 좌석의 s.hand 를 먼저 믿어서, 모두 폴드로 끝난 판에 지난 판의 족보·베스트 5장이
+  //  그대로 보였다. 카드가 없을 때(온라인 참가자 화면의 비공개 좌석 등)만 s.hand 를 쓴다.
   function seatHandOf(st, i) {
     var s = st && st.seats[i];
     if (!s) return null;
-    if (s.hand) return s.hand;
     var hole = seatHole(st, i);
-    if (!hole || !st.community || st.community.length < 3) return null;
-    try { return H.evaluate7(hole.concat(st.community)); } catch (e) { return null; }
+    if (hole && st.community && hole.length + st.community.length >= 5) {
+      try { return H.evaluate7(hole.concat(st.community)); } catch (e) { /* 아래 fallback */ }
+    }
+    // 카드가 없을 때만 엔진 판정을 쓴다 — 단, 다른 판(handNo)의 족보면 버린다
+    if (s.hand && (s.hand.handNo == null || s.hand.handNo === st.handNo)) return s.hand;
+    return null;
   }
 
   // [[...]] 는 굵게
@@ -4323,7 +4335,6 @@
     var mine = null;
     var best = bestFive();
     if (best) mine = H.rankIndex(best.hand);
-    else if (S.table && S.table.seats[mySeatIdx()].hand) mine = H.rankIndex(S.table.seats[mySeatIdx()].hand);
     RANKS.forEach(function (r) {
       var row = document.createElement('div');
       row.className = 'rank-row' + (mine === r.n ? ' mine' : '');
