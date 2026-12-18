@@ -3651,10 +3651,13 @@
       var topStrong = handName ? H.strongHand(seatHole(st, top.i) || [], st.community, seatHandOf(st, top.i)) : null;
       var topNet = nets[top.i] ? nets[top.i].net : top.amount;
       var potTotal = (res.pots || []).reduce(function (a, p) { return a + (p.amount || 0); }, 0);
+      var isSplit = winList.length > 1;
       hero.innerHTML = '<div class="res-crown">👑</div>' +
-        '<div class="res-winner">' + esc(seatName(top.i)) + ' <b>승리!</b></div>' +
+        (isSplit
+          ? '<div class="res-winner">공동 승리! <b>' + winList.length + '명</b></div>'
+          : '<div class="res-winner">' + esc(seatName(top.i)) + ' <b>승리!</b></div>') +
         '<div class="res-prize">' + (topNet > 0 ? '+' : '') + money(topNet) + ' 원</div>' +
-        (winList.length > 1 ? '<div class="res-split">공동 승리 ' + winList.length + '명 · ' + winList.map(function (w) { return esc(seatName(w.i)); }).join(' · ') + '</div>' : '') +
+        (isSplit ? '<div class="res-split">' + winList.map(function (w) { return esc(seatName(w.i)); }).join(' · ') + '</div>' : '') +
         (handName ? '<div class="res-handname">' + (topStrong ? '🔥 ' : '') + esc(handName) + '</div>' : '') +
         (potTotal && potTotal !== topNet ? '<div class="res-pot">이번 판 팟 ' + money(potTotal) + ' 원</div>' : '');
     } else {
@@ -3682,6 +3685,13 @@
       if (b.net !== a.net) return b.net - a.net;
       return (b.seat.chips || 0) - (a.seat.chips || 0);
     });
+    // v8.4.5 — 순위 표기: 팟을 나눠 가진 공동 우승자는 모두 1위(👑1), 나머지는 손익이 같은 사람끼리 같은 순위
+    var nextRank = winList.length ? 2 : 1, prevNet = null, prevRank = 0;
+    rows.forEach(function (r) {
+      if (winSet[r.i]) { r.rank = 1; return; }
+      if (prevNet !== null && r.net === prevNet) { r.rank = prevRank; return; }
+      r.rank = nextRank; nextRank += 1; prevNet = r.net; prevRank = r.rank;
+    });
     var table = document.createElement('div');
     table.className = 'res-receipt';
     var head = document.createElement('div');
@@ -3695,7 +3705,7 @@
       if (!s.folded && !handTxt) handTxt = res.reason === 'fold' ? '상대 폴드' : '—';
       var row = document.createElement('div');
       row.className = 'res-row' + (r.i === mySeatIdx() ? ' me' : '') + (winSet[r.i] ? ' won' : '') + (s.folded ? ' folded' : '');
-      row.innerHTML = '<span class="rno">' + (winSet[r.i] ? '👑' : '') + (k + 1) + '</span>' +
+      row.innerHTML = '<span class="rno">' + (winSet[r.i] ? '👑' : '') + r.rank + '</span>' +
         '<span class="rname">' + esc(seatName(r.i)) + meBadge(r.i, seatName(r.i)) + '</span>' +
         '<span class="rhand' + ((handTxt || '').length >= 13 ? ' long' : '') + '">' + esc(handTxt || '') + '</span>' +
         '<span class="rnet ' + (r.net > 0 ? 'plus' : r.net < 0 ? 'minus' : 'zero') + '">' + netTxt(r.net) + '</span>';
@@ -3825,11 +3835,15 @@
     return col;
   }
 
-  // 결과 창 '승패 이유' 카드 — 상태(이김/짐/비김/폴드)에 맞는 문장과 내 패 vs 1등 패 비교
+  // 결과 창 '승패 이유' 카드 — 상태(이김/짐/비김/폴드)에 맞는 문장과 내 패 vs 상대 패 비교
+  // v8.4.5 — 내가 단독으로 이겼을 때 비교 상대를 '1등'으로 표기하던 오류 수정.
+  //  · 내가 단독 1등 → 오른쪽은 '2등 · 이름' (👑 없음)
+  //  · 내가 졌을 때 → 오른쪽은 '1등 · 이름' 👑 (여럿이 나눠 가졌으면 '공동 1등 · 이름')
+  //  · 공동 우승 → '공동 1등 · 이름' 👑
   function reasonPanel(st, res) {
     var myI = mySeatIdx();
     var mySeat = st.seats[myI];
-    var winners = (res.winners || []).slice().sort(function (a, b) { return (b.amount || 0) - (a.amount || 0); });
+    var winners = ((res && res.winners) || []).slice().sort(function (a, b) { return (b.amount || 0) - (a.amount || 0); });
     var winSet = {};
     winners.forEach(function (w) { winSet[w.i] = 1; });
     var top = winners[0] || null;
@@ -3837,36 +3851,102 @@
     var mine = null, theirs = null, otherName = '', splitNames = [];
     var theirsI = -1;
     var myFolded = !!(mySeat && mySeat.folded);
+    var theyTag = '1등';        // 오른쪽 비교 카드 제목 — 내가 이겼으면 2등, 공동 우승이면 공동 1등
+    var theyCrown = true;       // 👑는 실제 1등(공동 1등 포함)에게만
 
     if (myFolded) {
       status = 'fold';
       if (st.community.length >= 5) mine = seatHandOf(st, myI);   // 끝까지 갔다면 쓸 수 있던 5장
-      if (top) { theirsI = top.i; otherName = seatName(top.i); theirs = seatHandOf(st, top.i); }
+      var foldWinnerSeats = winners.filter(function (w) { return w.i !== myI && seatHandOf(st, w.i); });
+      var foldTop = foldWinnerSeats.length ? foldWinnerSeats[0] : top;
+      if (foldTop) {
+        theirsI = foldTop.i; theirs = seatHandOf(st, foldTop.i);
+        if (winners.length > 1) {
+          theyTag = '공동 1등';
+          otherName = winners.map(function (w) { return seatName(w.i); }).join(' · ');
+        } else otherName = seatName(foldTop.i);
+      }
     } else if (!winners.length) {
       return null;
-    } else if (winSet[myI]) {
-      mine = seatHandOf(st, myI);
-      if (winners.length > 1) {
-        status = 'split';
-        splitNames = winners.filter(function (w) { return w.i !== myI; }).map(function (w) { return seatName(w.i); });
-        var other = winners.filter(function (w) { return w.i !== myI; })[0];
-        if (other) { theirsI = other.i; theirs = seatHandOf(st, other.i); }
-        otherName = splitNames.join(' · ');
-      } else {
-        var rival = null;
-        st.seats.forEach(function (s, k) {
-          if (k === myI || s.folded) return;
-          var h = seatHandOf(st, k);
-          if (!h) return;
-          if (!rival || H.compare(h, rival.h) > 0) rival = { i: k, h: h };
-        });
-        if (rival && mine) { status = 'win'; theirsI = rival.i; theirs = rival.h; otherName = seatName(rival.i); }
-        else status = 'foldwin';
-      }
     } else {
       mine = seatHandOf(st, myI);
-      if (top) { theirsI = top.i; theirs = seatHandOf(st, top.i); otherName = seatName(top.i); }
-      status = (mine && theirs) ? 'lose' : 'none';
+      // 쇼다운이면 공개된 패로 실제 '1등 패'를 가린다 — 사이드 팟으로 상금을 나눠 받은 사람이
+      //  더 강한 패를 든 1등보다 앞에 표시되지 않도록 패 강도로 순위를 정한다.
+      var contenders = [];
+      st.seats.forEach(function (s, k) {
+        if (!s || s.folded) return;
+        var h = seatHandOf(st, k);
+        if (h) contenders.push({ i: k, h: h });
+      });
+      var bestH = null;
+      contenders.forEach(function (c) { if (!bestH || H.compare(c.h, bestH) > 0) bestH = c.h; });
+      var bestList = bestH ? contenders.filter(function (c) { return H.compare(c.h, bestH) === 0; }) : [];
+      var bestI = bestList.length ? bestList[0].i : -1;
+
+      if (mine && bestH && bestI >= 0) {
+        if (H.compare(mine, bestH) === 0) {
+          var co = bestList.filter(function (c) { return c.i !== myI; });
+          if (co.length) {
+            status = 'split';
+            splitNames = co.map(function (c) { return seatName(c.i); });
+            otherName = splitNames.join(' · ');
+            theirsI = co[0].i; theirs = co[0].h;
+            theyTag = '공동 1등'; theyCrown = true;
+          } else {
+            // 내가 단독 1등 — 비교 상대는 남은 사람 중 가장 강한 패 = 2등
+            var rival = null;
+            contenders.forEach(function (c) {
+              if (c.i === myI) return;
+              if (!rival || H.compare(c.h, rival.h) > 0) rival = c;
+            });
+            if (rival) {
+              status = 'win';
+              theirsI = rival.i; theirs = rival.h; otherName = seatName(rival.i);
+              theyTag = '2등'; theyCrown = false;
+            } else status = 'foldwin';
+          }
+        } else {
+          status = 'lose';
+          theirsI = bestI; theirs = bestH;
+          otherName = bestList.map(function (c) { return seatName(c.i); }).join(' · ');
+          theyTag = bestList.length > 1 ? '공동 1등' : '1등';
+          theyCrown = true;
+        }
+      } else if (winSet[myI]) {
+        // 패를 계산할 수 없는 화면(카드가 아직 없음 등) — 팟 승자 정보로 대신한다
+        if (winners.length > 1) {
+          var other = winners.filter(function (w) { return w.i !== myI; })[0];
+          if (other) {
+            status = 'split';
+            splitNames = winners.filter(function (w) { return w.i !== myI; }).map(function (w) { return seatName(w.i); });
+            otherName = splitNames.join(' · ');
+            theirsI = other.i; theirs = seatHandOf(st, other.i);
+            theyTag = '공동 1등'; theyCrown = true;
+          } else status = 'foldwin';
+        } else {
+          var r2 = null;
+          st.seats.forEach(function (s, k) {
+            if (k === myI || s.folded) return;
+            var h = seatHandOf(st, k);
+            if (h && (!r2 || H.compare(h, r2.h) > 0)) r2 = { i: k, h: h };
+          });
+          if (r2 && mine) {
+            status = 'win';
+            theirsI = r2.i; theirs = r2.h; otherName = seatName(r2.i);
+            theyTag = '2등'; theyCrown = false;
+          } else status = 'foldwin';
+        }
+      } else if (top) {
+        mine = seatHandOf(st, myI);
+        theirs = seatHandOf(st, top.i);
+        status = (mine && theirs) ? 'lose' : 'none';
+        theirsI = top.i;
+        otherName = winners.length > 1
+          ? winners.map(function (w) { return seatName(w.i); }).join(' · ')
+          : seatName(top.i);
+        theyTag = winners.length > 1 ? '공동 1등' : '1등';
+        theyCrown = true;
+      }
     }
     if (status === 'none') return null;
 
@@ -3888,12 +3968,16 @@
     line.innerHTML = rich(ex.sentence);
     box.appendChild(line);
 
-    // 내 패 vs 1등 패 — 베스트 5장 비교
+    // 내 패 vs 상대 패 — 베스트 5장 비교 (내가 1등이면 2등 패, 졌으면 1등 패, 공동 우승이면 공동 1등 패)
     var showCompare = !!(mine || theirs);
     if (showCompare) {
       var sub = document.createElement('div');
       sub.className = 'rr-sub';
-      sub.textContent = status === 'fold' ? '내가 폴드한 패 vs 1등 패' : '내 베스트 5장 vs 1등 베스트 5장';
+      sub.textContent = status === 'fold'
+        ? '내가 폴드한 패 vs ' + theyTag + ' 패'
+        : status === 'foldwin'
+          ? '내 패 · 상대는 모두 폴드'
+          : '내 베스트 5장 vs ' + theyTag + ' 베스트 5장';
       box.appendChild(sub);
 
       var grid = document.createElement('div');
@@ -3916,12 +4000,12 @@
       if (theirs) {
         var theirStrong = H.strongHand(seatHole(st, winnerI) || [], st.community, theirs);
         grid.appendChild(reasonColumn(st, winnerI, theirs, {
-          who: (status === 'split' ? '공동 우승 · ' : '1등 · ') + (otherName || ''),
-          crown: true, tone: 'won', strong: !!theirStrong, name: H.handLabel(theirs)
+          who: theyTag + (otherName ? ' · ' + otherName : ''),
+          crown: theyCrown, tone: status === 'win' ? '' : 'won', strong: !!theirStrong, name: H.handLabel(theirs)
         }));
       } else if (status === 'fold') {
         grid.appendChild(reasonColumn(st, -1, null, {
-          who: '1등 · ' + (otherName || ''), crown: true, tone: 'won', empty: '패 공개 안 됨'
+          who: theyTag + (otherName ? ' · ' + otherName : ''), crown: theyCrown, tone: 'won', empty: '패 공개 안 됨'
         }));
       }
       box.appendChild(grid);
