@@ -678,13 +678,24 @@
   function liveSeats(st) { return st.seats.filter(function (s) { return !s.folded; }); }
   function actorsLeft(st) { return st.seats.filter(function (s) { return !s.folded && !s.allIn; }); }
 
-  /* 올인 런아웃: 2명 이상 남았는데 더 베팅할 수 있는 사람이 1명 이하 → 남은 공통패만 깔린다 */
+  /* 더 이상 베팅할 수 없는 상태 — 폴드하지 않은 사람이 2명 이상인데 그중 칩이 남은 사람(!allIn)이 1명 이하이고,
+   * 그 1명도 낼 베팅이 없는(라운드가 끝난) 때.
+   *  v8.4.2 — 칩이 남은 사람이 2명 이상이면 둘이 서로 베팅(사이드 팟)할 수 있으므로 런아웃이 아니다.
+   *  칩이 남은 사람이 1명뿐이면 그 1명은 베팅할 상대가 없으므로 베팅 라운드를 열지 않고 런아웃한다. */
+  function noMoreBetting(st) {
+    if (!st || !st.seats) return false;
+    if (st.phase !== 'preflop' && st.phase !== 'flop' && st.phase !== 'turn' && st.phase !== 'river') return false;
+    var live = liveSeats(st);
+    if (live.length < 2) return false;
+    if (live.filter(function (s) { return !s.allIn; }).length > 1) return false;
+    return roundComplete(st);
+  }
+
+  /* 올인 런아웃: 더 이상 베팅할 수 없고 남은 스트리트가 있을 때만(리버 전까지) 남은 공통패를 깔아 쇼다운으로 간다 */
   function isRunout(st) {
     if (!st || !st.seats) return false;
     if (st.phase !== 'preflop' && st.phase !== 'flop' && st.phase !== 'turn') return false;
-    var live = liveSeats(st);
-    if (live.length < 2) return false;
-    return live.filter(function (s) { return !s.allIn; }).length <= 1;
+    return noMoreBetting(st);
   }
 
   /* 올인 런아웃: 남은 공통패를 깔기 전에, 폴드하지 않은 모든 좌석의 홀카드를 먼저 공개한다.
@@ -934,9 +945,12 @@
       st.phase = 'river';
       events.push({ t: 'street', name: 'river', cards: st.community.slice() });
     }
-    st.toAct = firstActor(st);
-    if (st.toAct === null) st.needsAdvance = true;
-    else st.needsAdvance = false;
+    /* v8.4.2 — 다음 스트리트에 베팅 턴을 열려면 칩이 남은 사람(!allIn)이 최소 2명이어야 한다.
+     *  칩이 남은 사람이 1명뿐이면 상대가 모두 올인이라 그 1명이 혼자 베팅할 수 없다 → 턴을 열지 않고(toAct=null)
+     *  바로 다음 스트리트/쇼다운으로 넘어가 런아웃한다. (예전에는 firstActor 가 그 1명을 반환해
+     *  패를 다 깐 뒤에도 그 사람에게 베팅 턴이 열렸다) */
+    st.toAct = actorsLeft(st).length >= 2 ? firstActor(st) : null;
+    st.needsAdvance = st.toAct === null;
     return events;
   }
 
@@ -1129,7 +1143,7 @@
     buildPots: buildPots, potOf: potOf, refundUncalled: refundUncalled,
     createTable: createTable, createTableFromSeats: createTableFromSeats, newHand: newHand, legal: legal, applyAction: applyAction,
     settle: settle, roundComplete: roundComplete, aiDecide: aiDecide, showdown: doShowdown,
-    firstActor: firstActor, forceFold: forceFold, isRunout: isRunout, revealLiveCards: revealLiveCards,
+    firstActor: firstActor, forceFold: forceFold, isRunout: isRunout, noMoreBetting: noMoreBetting, revealLiveCards: revealLiveCards,
     AI_STYLES: AI_STYLES, AI_NAMES: AI_NAMES, liveSeats: liveSeats
   };
   global.Holdem = api;
