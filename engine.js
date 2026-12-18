@@ -891,8 +891,9 @@
     var refunds = refundUncalled(st.seats);
     st.refunds = refunds;
     var winner = liveSeats(st)[0];
-    /* v8.4.6 — 폴드 승부는 쇼다운이 아니므로 좌석에 족보를 남기지 않는다(지난 판 족보 재사용 방지) */
-    st.seats.forEach(function (s) { s.hand = null; s.handName = null; });
+    /* v8.4.6 — 폴드 승부는 쇼다운이 아니므로 좌석에 족보를 남기지 않는다(지난 판 족보 재사용 방지)
+       v8.5.0 — 모두 폴드로 끝났으면 누구의 홀카드도 공개되지 않는다(마지막 승자 포함). 공개 플래그도 내린다 */
+    st.seats.forEach(function (s) { s.hand = null; s.handName = null; s.revealed = false; });
     var amount = 0;
     st.seats.forEach(function (s) { amount += s.totalBet; });
     winner.chips += amount;

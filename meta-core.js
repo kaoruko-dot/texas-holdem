@@ -668,18 +668,28 @@
     return found == null ? 0 : found;
   }
   HM.dealOff = dealOff;
-  /* 지금 이 상품의 실제 결제 금액 — 특가가 걸려 있으면 할인된 값 */
+  /* 지금 이 상품의 실제 결제 금액 — 특가가 걸려 있으면 할인된 값
+     v8.5.0 — 한 상품이 원(price)과 보석(gem) 둘 다로 팔릴 수 있다(🖼️ 사진 이모티콘 20종: 300만원/300💎 · 500만원/500💎).
+     chips·gems 를 각각 계산하고, base 는 원 기준가(원이 없으면 보석 기준가), gemBase 는 보석 기준가다. */
   function priceNow(kind, id) {
     var it = itemOf(kind, id);
-    if (!it) return { chips: 0, gems: 0, off: 0 };
+    if (!it) return { chips: 0, gems: 0, off: 0, base: 0, gemBase: 0, kind: '' };
     var off = dealOff(kind, id);
+    var out = { chips: 0, gems: 0, off: off, base: 0, gemBase: 0, kind: '' };
+    if (it.price) {
+      var p = floor(it.price);
+      var cut = Math.max(1, Math.round(p * (100 - off) / 100 / 100) * 100);
+      out.chips = off ? cut : p;
+      out.base = p;
+    }
     if (it.gem) {
       var g = floor(it.gem);
-      return { chips: 0, gems: Math.max(1, Math.round(g * (100 - off) / 100)), off: off, base: g, kind: 'gem' };
+      out.gems = Math.max(1, Math.round(g * (100 - off) / 100));
+      out.gemBase = g;
+      if (!out.base) out.base = g;
     }
-    var p = floor(it.price);
-    var cut = Math.max(1, Math.round(p * (100 - off) / 100 / 100) * 100);
-    return { chips: off ? cut : p, gems: 0, off: off, base: p, kind: 'chip' };
+    out.kind = (it.price && it.gem) ? 'both' : (it.gem ? 'gem' : 'chip');
+    return out;
   }
   HM.priceNow = priceNow;
 
@@ -712,8 +722,9 @@
   function sellValue(kind, id) {
     var it = itemOf(kind, id);
     if (!it) return { chips: 0, gems: 0 };
-    if (it.gem) return { chips: 0, gems: Math.max(1, Math.round(floor(it.gem) * 0.5)) };
+    /* v8.5.0 — 원·보석 둘 다 가격이 있는 상품(사진 이모티콘)은 예전처럼 원 기준가의 50%를 돌려준다 */
     if (it.price) return { chips: Math.max(1, Math.round(floor(it.price) * 0.5 / 100) * 100), gems: 0 };
+    if (it.gem) return { chips: 0, gems: Math.max(1, Math.round(floor(it.gem) * 0.5)) };
     return { chips: 0, gems: 0 };
   }
   HM.sellValue = sellValue;
@@ -1250,6 +1261,7 @@
     if (it.attend) return '출석 7일 완주';
     if (it.couponOnly && !packUnlocked(it.unlockPack)) return '🔒 쿠폰 해금 필요';
     if (it.gacha) return '상자 한정 · ' + (CAT.RARITY[it.rarity] || {}).name;
+    if (it.price && it.gem) return money(it.price) + '원 · 💎' + money(it.gem);
     if (it.price) return money(it.price) + '원';
     if (it.gem) return '💎 ' + money(it.gem);
     if (it.ch) return '챕터 ' + it.ch + ' 올클리어';
@@ -1276,8 +1288,17 @@
   }
   HM.equip = equip;
 
-  /* 칩/보석으로 구매 — ⚡ 오늘의 특가가 걸려 있으면 할인된 금액으로 결제한다 */
-  function buy(kind, id) {
+  /* v8.5.0 — 보석 1개 = 10,000원 기준 (사진 이모티콘 300💎 = 3,000,000원 · 500💎 = 5,000,000원과 같은 값) */
+  var GEM_WON = 10000;
+  /* 어떤 방법으로 살지 — 'chips'(원) · 'gem'(보석). 따로 고르지 않으면 원 가격이 있으면 원, 없으면 보석 */
+  function buyMethodOf(it, opts) {
+    var want = (typeof opts === 'string') ? opts : ((opts && opts.pay) || '');
+    if (want === 'gem' || want === 'chips') return want;
+    return it.price ? 'chips' : 'gem';
+  }
+  /* 칩/보석으로 구매 — ⚡ 오늘의 특가가 걸려 있으면 할인된 금액으로 결제한다
+     v8.5.0 — opts 로 결제 수단을 고를 수 있다: buy(kind, id) · buy(kind, id, 'gem') · buyWithGems(kind, id) */
+  function buy(kind, id, opts) {
     var it = itemOf(kind, id);
     if (!it) return { err: '없는 상품이에요' };
     if (owns(kind, id)) return { err: '이미 보유한 아이템이에요', already: true };
@@ -1289,26 +1310,33 @@
     if (it.req || it.ch) {
       if (!unlocked(it)) return { err: '아직 잠겨 있어요 — ' + reqText(it) + ' 조건을 달성하면 열려요' };
     }
+    var method = buyMethodOf(it, opts);
     var res;
     var dp = priceNow(kind, id);
-    if (it.gem) {
+    if (method === 'gem') {
+      if (!it.gem) return { err: '보석으로는 살 수 없는 상품이에요' };
       res = payGems(dp.gems);
       if (res.err) return res;
+      /* v8.5.0 — 보석으로 산 것도 🛒 누적 상점 소비에 쌓는다 (1💎 = 10,000원 기준) */
+      noteShopSpend(dp.gems * GEM_WON);
     } else if (it.price) {
       res = payChips(dp.chips);
       if (res.err) return res;
       spend(dp.chips);
       noteShopSpend(dp.chips);   /* v8.4.0 — 🛒 누적 상점 소비 */
     } else {
-      return { err: '구매할 수 없는 상품이에요' };
+      return { err: method === 'chips' ? '원으로는 살 수 없는 상품이에요' : '구매할 수 없는 상품이에요' };
     }
     grant(kind, id);
     save(true);
-    if (it.gem) HM.sfx('gem'); else HM.sfx('chip');
+    if (method === 'gem') HM.sfx('gem'); else HM.sfx('chip');
     if (HM.onChange) HM.onChange();
-    return { ok: true, paid: res.paid, off: dp.off, listPrice: it.gem || it.price };
+    return { ok: true, paid: res.paid, method: method, off: dp.off, listPrice: (method === 'gem' ? floor(it.gem) : floor(it.price)) };
   }
   HM.buy = buy;
+  /* v8.5.0 — 💎 보석으로 결제 (사진 이모티콘 300💎 / 500💎 등) */
+  function buyWithGems(kind, id) { return buy(kind, id, 'gem'); }
+  HM.buyWithGems = buyWithGems;
 
   /* =========================================================
      상자 뽑기

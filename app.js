@@ -3646,15 +3646,16 @@
     if (winList.length) {
       var top = winList[0];
       var topSeat = st.seats[top.i];
-      // 어떤 카드로 이겼는지 제목만 봐도 보이게: '8 원 페어' · '하트 8 플러시' · '8 & K 풀 하우스'
-      // v8.4.6 — 모두 폴드 승리도 지난 판의 s.hand 가 아니라 실제 내 홀카드 + 현재 보드로 계산한다
-      var topHand = seatHandOf(st, top.i);
-      var handName = (topHand && topHand.tie ? handTitleOf(topHand) : '')
-        || (typeof top.hand === 'string' ? top.hand : '')
-        || (st.community.length >= 3 && topSeat && topSeat.handName) || '';
-      var foldFallback = !handName && res.reason === 'fold';
-      if (foldFallback) handName = '상대 전원 폴드';
-      var topStrong = (!foldFallback && topHand) ? H.strongHand(seatHole(st, top.i) || [], st.community, topHand) : null;
+      // v8.5.0 — 모두 폴드(reason='fold')는 쇼다운이 아니다. 마지막 남은 승자의 홀카드·족보를 결과창에 까지 않는다.
+      //  (내가 이겼을 때 내 홀카드는 아래 「승패 이유」의 '내 패' 칸에서만 내 화면에 보인다)
+      var foldWinHand = res.reason === 'fold';
+      // 쇼다운에서 어떤 카드로 이겼는지 제목만 봐도 보이게: '8 원 페어' · '하트 8 플러시' · '8 & K 풀 하우스'
+      var topHand = foldWinHand ? null : seatHandOf(st, top.i);
+      var handName = foldWinHand ? '상대 전원 폴드'
+        : ((topHand && topHand.tie ? handTitleOf(topHand) : '')
+          || (typeof top.hand === 'string' ? top.hand : '')
+          || (st.community.length >= 3 && topSeat && topSeat.handName) || '');
+      var topStrong = (!foldWinHand && topHand) ? H.strongHand(seatHole(st, top.i) || [], st.community, topHand) : null;
       var topNet = nets[top.i] ? nets[top.i].net : top.amount;
       var potTotal = (res.pots || []).reduce(function (a, p) { return a + (p.amount || 0); }, 0);
       var isSplit = winList.length > 1;
@@ -3704,12 +3705,14 @@
     head.className = 'res-rhead';
     head.innerHTML = '<span>순위</span><span>이름</span><span>최종 패</span><span>손익</span>';
     table.appendChild(head);
+    var foldResult = res.reason === 'fold';
     rows.forEach(function (r, k) {
       var s = r.seat;
       var dealt = !!(s.cards && s.cards.length);
-      var rowHand = (!s.folded && dealt) ? seatHandOf(st, r.i) : null;
-      var handTxt = s.folded ? '폴드' : (dealt ? (rowHand && rowHand.tie ? handTitleOf(rowHand) : (st.community.length >= 3 ? (s.handName || '') : '')) : '—');
-      if (!s.folded && !handTxt) handTxt = res.reason === 'fold' ? '상대 폴드' : '—';
+      /* v8.5.0 — 모두 폴드 승부는 쇼다운이 아니라 아무의 족보도 공개하지 않는다 (마지막 승자 포함) */
+      var rowHand = (!foldResult && !s.folded && dealt) ? seatHandOf(st, r.i) : null;
+      var handTxt = s.folded ? '폴드' : (dealt ? (rowHand && rowHand.tie ? handTitleOf(rowHand) : (st.community.length >= 3 && !foldResult ? (s.handName || '') : '')) : '—');
+      if (!s.folded && !handTxt) handTxt = foldResult ? '상대 폴드' : '—';
       var row = document.createElement('div');
       row.className = 'res-row' + (r.i === mySeatIdx() ? ' me' : '') + (winSet[r.i] ? ' won' : '') + (s.folded ? ' folded' : '');
       row.innerHTML = '<span class="rno">' + (winSet[r.i] ? '👑' : '') + r.rank + '</span>' +
@@ -3865,14 +3868,16 @@
     var myFolded = !!(mySeat && mySeat.folded);
     var theyTag = '1등';        // 오른쪽 비교 카드 제목 — 내가 이겼으면 2등, 공동 우승이면 공동 1등
     var theyCrown = true;       // 👑는 실제 1등(공동 1등 포함)에게만
+    var foldResult = !!(res && res.reason === 'fold');
 
     if (myFolded) {
       status = 'fold';
-      if (st.community.length >= 5) mine = seatHandOf(st, myI);   // 끝까지 갔다면 쓸 수 있던 5장
-      var foldWinnerSeats = winners.filter(function (w) { return w.i !== myI && seatHandOf(st, w.i); });
+      if (st.community.length >= 5) mine = seatHandOf(st, myI);   // 내가 폴드한 내 카드만 (내 화면)
+      /* v8.5.0 — 모두 폴드로 끝났으면 마지막 승자(상대)의 패·족보는 절대 까지 않는다 */
+      var foldWinnerSeats = foldResult ? [] : winners.filter(function (w) { return w.i !== myI && seatHandOf(st, w.i); });
       var foldTop = foldWinnerSeats.length ? foldWinnerSeats[0] : top;
       if (foldTop) {
-        theirsI = foldTop.i; theirs = seatHandOf(st, foldTop.i);
+        theirsI = foldTop.i; theirs = foldResult ? null : seatHandOf(st, foldTop.i);
         if (winners.length > 1) {
           theyTag = '공동 1등';
           otherName = winners.map(function (w) { return seatName(w.i); }).join(' · ');
@@ -3880,6 +3885,14 @@
       }
     } else if (!winners.length) {
       return null;
+    } else if (foldResult) {
+      /* v8.5.0 — 내가 모두 폴드로 이겼을 때: 내 화면에는 내 홀카드만 '내 패'로, 상대 패는 전부 비공개 */
+      if (!winSet[myI]) { status = 'none'; }
+      else {
+        status = 'foldwin';
+        mine = seatHandOf(st, myI);
+        theirs = null;
+      }
     } else {
       mine = seatHandOf(st, myI);
       // 쇼다운이면 공개된 패로 실제 '1등 패'를 가린다 — 사이드 팟으로 상금을 나눠 받은 사람이

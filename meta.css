@@ -2399,3 +2399,14 @@ body.no-anim .tb-plate,body.no-anim .egg-rays,body.no-anim .egg-stars,body.no-an
 @media (max-width:760px){
   #seats:not(.has-tags) .seat .seat-tags{display:flex}
 }
+
+/* ==========================================================================
+   v8.5.0 (2026-12-18) — 🖼️ 사진 이모티콘: 원·💎 두 가지 결제 수단
+   · 상점 카드 가격 칸: 「3,000,000원 · 💎300」
+   · 카드 아래 결제 칩 두 개(원 / 💎) · 상세보기 버튼 두 개(원에 구매 / 💎로 구매)
+   ========================================================================== */
+#shopScroll .cos-item.price .ci-state.ci-both{font-size:9px; letter-spacing:-.25px; padding:0 5px}
+.meta-confirm .cf-no,.meta-confirm .cf-yes{white-space:nowrap; flex:0 0 auto}
+.meta-confirm .cf-txt{flex:1 1 0; min-width:0}
+.quickchip.buy.gem{color:#e8dcff; background:linear-gradient(180deg, rgba(146,110,214,.32), rgba(110,78,190,.18)); border-color:rgba(186,158,240,.5)}
+.btn.primary.gem{color:#f4eeff; background:linear-gradient(180deg,#8f6fe0,#6346b8); border-color:#4b3494}

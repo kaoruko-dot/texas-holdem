@@ -534,6 +534,8 @@
     if (it.couponOnly && !HM.packUnlocked(it.unlockPack)) return { key: 'locked', label: '🔒 쿠폰 해금 필요' };
     if (it.gacha) return { key: 'gacha', label: (CAT.RARITY[it.rarity] || {}).name + ' 상자' };
     var pr = HM.priceNow(kind, it.id);
+    /* v8.5.0 — 사진 이모티콘은 원·보석 둘 다로 살 수 있다 */
+    if (it.price && it.gem) return { key: 'price', label: money(pr.chips) + '원 · 💎' + money(pr.gems), off: pr.off, base: pr.base, gemBase: pr.gemBase };
     if (it.gem) return { key: 'gem', label: '💎 ' + money(pr.gems), off: pr.off, base: pr.base };
     if (it.price) return { key: 'price', label: money(pr.chips) + '원', off: pr.off, base: pr.base };
     if (it.req || it.ch) return HM.unlocked(it) ? { key: 'free', label: '받기' } : { key: 'lock', label: HM.reqText(it) };
@@ -654,10 +656,13 @@
       priceLine = '<span class="ci-state">' + esc(st.label) + '</span>';
     } else if (it.gacha) {
       priceLine = '<span class="ci-state">' + esc(st.label) + '</span>';
+    } else if (it.price && it.gem) {
+      /* v8.5.0 — 원 구매·보석 구매 둘 다 가능 (사진 이모티콘) */
+      priceLine = '<span class="ci-state ci-both">' + money(pr.chips) + '원 · 💎' + money(pr.gems) + '</span>';
     } else if (it.price) {
       priceLine = '<span class="ci-state">' + (pr.off ? '<s>' + money(pr.base) + '</s> ' : '') + money(pr.chips) + '원</span>';
     } else if (it.gem) {
-      priceLine = '<span class="ci-state">' + (pr.off ? '<s>💎' + money(pr.base) + '</s> ' : '') + '💎' + money(pr.gems) + '</span>';
+      priceLine = '<span class="ci-state">' + (pr.off ? '<s>💎' + money(pr.gemBase || pr.base) + '</s> ' : '') + '💎' + money(pr.gems) + '</span>';
     } else {
       priceLine = '<span class="ci-state">' + esc(st.label) + '</span>';
     }
@@ -680,19 +685,25 @@
   /* v8.4.0 — 카드 아래 한 번에 처리하는 칩 (섯다 v2.25.0 「바로 장착·바로 구매」)
      상세보기를 열지 않고도 예전처럼 바로 장착/해제·구매한다. */
   function quickChipHtml(from, kind, it) {
-    if (!it || kind === 'em') return '';
+    if (!it) return '';
     var owned = HM.owns(kind, it.id);
-    var on = HM.decor()[kind] === it.id;
+    var on = kind !== 'em' && HM.decor()[kind] === it.id;
     var q = ' data-qkind="' + kind + '" data-qid="' + esc(it.id) + '"';
     if (from === 'cos') {
+      if (kind === 'em') return '';
       if (on) return '<button class="quickchip on" type="button" data-quick="unequip"' + q + '>✔ 장착 중</button>';
       if (owned) return '<button class="quickchip" type="button" data-quick="equip"' + q + '>⚡ 바로 장착</button>';
       if ((it.req || it.ch) && HM.unlocked(it)) return '<button class="quickchip" type="button" data-quick="grant"' + q + '>받기</button>';
       return '';
     }
-    if (owned) return '<button class="quickchip" type="button" data-quick="godeco"' + q + '>🎨 꾸미기</button>';
+    if (owned) return kind === 'em' ? '' : '<button class="quickchip" type="button" data-quick="godeco"' + q + '>🎨 꾸미기</button>';
     if (it.price || it.gem) {
       var pr = HM.priceNow(kind, it.id);
+      /* v8.5.0 — 원·보석 둘 다 살 수 있는 상품은 결제 수단별로 칩을 나란히 */
+      if (it.price && it.gem) {
+        return '<button class="quickchip buy" type="button" data-quick="buy" data-pay="chips"' + q + '>⚡ ' + money(pr.chips) + '원</button>' +
+          '<button class="quickchip buy gem" type="button" data-quick="buy" data-pay="gem"' + q + '>⚡ 💎' + money(pr.gems) + '</button>';
+      }
       return '<button class="quickchip buy" type="button" data-quick="buy"' + q + '>⚡ ' +
         (it.gem ? '💎' + money(pr.gems) : money(pr.chips) + '원') + ' 바로 구매</button>';
     }
@@ -813,7 +824,7 @@
       content = '<div class="cos-sec"><h3>😀 이모티콘 <span>보유 ' + owned.length + '종 · 게임 중 😀 버튼</span></h3>' +
         '<div class="cos-grid">' + forSale.map(function (e) { return shopCell('em', e); }).join('') + '</div>' +
         (forSale.length ? '' : '<p class="cos-hint">살 수 있는 이모티콘을 모두 모았어요.</p>') +
-        (picLocked ? '<p class="cos-hint em-lock-hint">🔒 <b>사진 이모티콘 20종</b>은 아직 상점에 없어요 — 🎟 <b>쿠폰함</b>에 상점 해금 쿠폰을 입력하면 20종이 열립니다. (흰 글씨 9종 1,500,000원 · 노란 글씨 11종 2,500,000원)</p>' : '') +
+        (picLocked ? '<p class="cos-hint em-lock-hint">🔒 <b>사진 이모티콘 20종</b>은 아직 상점에 없어요 — 🎟 <b>쿠폰함</b>에 상점 해금 쿠폰을 입력하면 20종이 열립니다. (흰 글씨 9종 3,000,000원 또는 💎300 · 노란 글씨 11종 5,000,000원 또는 💎500)</p>' : '') +
         '<p class="cos-hint">이모티콘은 장착하지 않고, 게임 중 테이블 아래 <b>😀</b> 버튼에서 골라 보냅니다. 상자 한정 이모티콘은 되팔 수 없어요.</p></div>';
     } else {
       var items = shopKindList(shopTab);
@@ -828,20 +839,27 @@
       '<button class="btn ghost" type="button" data-pv-ach="1">🏆 업적</button></div>';
   }
 
-  /* 구매 확인 — 손 지갑 → 통장 순서, 모자라면 버튼 비활성 */
-  function showBuyConfirm(kind, id) {
+  /* 구매 확인 — 손 지갑 → 통장 순서, 모자라면 버튼 비활성
+     v8.5.0 — pay('chips' | 'gem') 로 결제 수단을 받는다. 사진 이모티콘처럼 원·보석 둘 다되는 상품은 고른 수단으로 결제 */
+  function showBuyConfirm(kind, id, pay) {
     var it = HM.itemOf(kind, id);
     var bar = $('metaConfirm');
     if (!it || !bar) return;
-    pendingBuy = { kind: kind, id: id };
     var pr = HM.priceNow(kind, id);
+    var method = (pay === 'gem' || pay === 'chips') ? pay : ((it.price && it.gem) ? 'chips' : (it.gem ? 'gem' : 'chips'));
+    if (method === 'gem' && !it.gem) method = 'chips';
+    if (method === 'chips' && !it.price) method = 'gem';
+    pendingBuy = { kind: kind, id: id, pay: method };
+    var dualNote = (it.price && it.gem)
+      ? (method === 'gem' ? ' · 또는 ' + money(pr.chips) + '원' : ' · 또는 💎' + money(pr.gems))
+      : '';
     var html = '';
-    if (it.gem) {
+    if (method === 'gem') {
       var g = HM.gems();
       var enoughG = g >= pr.gems;
       html = '<span class="cf-ico">💎</span><span class="cf-txt"><b>' + esc(it.name || it.e || '') + '</b> <i>' + (CAT.KIND_LABEL[kind] || '') + '</i>' +
         (pr.off ? ' <em class="cos-off">' + pr.off + '% OFF</em>' : '') +
-        '<span>' + (pr.off ? '<s>💎' + money(pr.base) + '</s> → ' : '') + '💎' + money(pr.gems) + ' · 영구 소장</span>' +
+        '<span>' + (pr.off ? '<s>💎' + money(pr.gemBase || pr.base) + '</s> → ' : '') + '💎' + money(pr.gems) + '로 결제 · 영구 소장' + dualNote + '</span>' +
         '<span class="cf-mix">' + (enoughG ? '보유 💎' + money(g) + ' → 결제 후 💎' + money(g - pr.gems) : '보석이 모자라요 · 💎' + money(pr.gems - g) + '개 부족 (보유 💎' + money(g) + ')') + '</span></span>' +
         '<button class="cf-no" type="button" data-cf="no">취소</button>' +
         '<button class="cf-yes" type="button" data-cf="yes"' + (enoughG ? '' : ' disabled') + '>구매</button>';
@@ -851,7 +869,7 @@
       var enough = w + b >= pr.chips;
       html = '<span class="cf-ico">🪙</span><span class="cf-txt"><b>' + esc(it.name || '') + '</b> <i>' + (CAT.KIND_LABEL[kind] || '') + '</i>' +
         (pr.off ? ' <em class="cos-off">' + pr.off + '% OFF</em>' : '') +
-        '<span>' + (pr.off ? '<s>' + money(pr.base) + '원</s> → ' : '') + money(pr.chips) + '원 · 영구 소장</span>' +
+        '<span>' + (pr.off ? '<s>' + money(pr.base) + '원</s> → ' : '') + money(pr.chips) + '원 · 영구 소장' + dualNote + '</span>' +
         '<span class="cf-mix">' + (enough
           ? '지갑 ' + money(fromW) + '원' + (fromB > 0 ? ' + 통장 ' + money(fromB) + '원' : '') + ' 로 결제'
           : '돈이 모자라요 · ' + money(pr.chips - w - b) + '원 부족 (지갑 ' + money(w) + ' + 통장 ' + money(b) + ')') + '</span></span>' +
@@ -957,9 +975,17 @@
     }
     if (it.req || it.ch) return '<p class="iv-price">🔒 ' + esc(HM.reqText(it)) + ' 조건을 달성하면 열립니다</p>';
     var pr = HM.priceNow(kind, it.id);
+    if (it.price && it.gem) {
+      /* v8.5.0 — 원·보석 둘 다 구매 가능 (사진 이모티콘) */
+      var g2 = HM.gems(), w2 = HM.wallet(), b2 = HM.bank();
+      var enoughP = w2 + b2 >= pr.chips, enoughG2 = g2 >= pr.gems;
+      return '<p class="iv-price"><b>' + money(pr.chips) + '원</b> 또는 <b>💎' + money(pr.gems) + '</b>' +
+        '<i class="iv-mix">' + (enoughP ? '지갑 ' + money(w2) + ' + 통장 ' + money(b2) + '로 결제 가능' : money(pr.chips - w2 - b2) + '원 부족 (지갑 ' + money(w2) + ' + 통장 ' + money(b2) + ')') +
+        ' · ' + (enoughG2 ? '보유 💎' + money(g2) + '로 결제 가능' : '💎' + money(pr.gems - g2) + '개 부족 (보유 💎' + money(g2) + ')') + '</i></p>';
+    }
     if (it.gem) {
       var g = HM.gems();
-      return '<p class="iv-price">' + (pr.off ? '<s>💎' + money(pr.base) + '</s> → ' : '') + '<b>💎' + money(pr.gems) + '</b>' +
+      return '<p class="iv-price">' + (pr.off ? '<s>💎' + money(pr.gemBase || pr.base) + '</s> → ' : '') + '<b>💎' + money(pr.gems) + '</b>' +
         (pr.off ? ' <em class="cos-off">' + pr.off + '% OFF</em>' : '') +
         '<i class="iv-mix">' + (g >= pr.gems ? '보유 💎' + money(g) + '로 바로 결제' : '💎' + money(pr.gems - g) + '개 부족 (보유 💎' + money(g) + ')') + '</i></p>';
     }
@@ -988,6 +1014,10 @@
       var pr = HM.priceNow(kind, it.id);
       if (it.couponOnly && HM.packUnlocked && !HM.packUnlocked(it.unlockPack)) {
         out.push('<span class="iv-note inline">🔒 쿠폰 해금 후 구매할 수 있어요</span>');
+      } else if (it.price && it.gem) {
+        /* v8.5.0 — 원 또는 💎 중 골라서 구매 */
+        out.push('<button class="btn primary sm" type="button" data-iv="buy" data-pay="chips">' + money(pr.chips) + '원에 구매</button>');
+        out.push('<button class="btn primary sm gem" type="button" data-iv="buy" data-pay="gem">💎 ' + money(pr.gems) + '로 구매</button>');
       } else {
         out.push('<button class="btn primary sm" type="button" data-iv="buy">' +
           (it.gem ? '💎 ' + money(pr.gems) + '로 구매' : money(pr.chips) + '원에 구매') + '</button>');
@@ -1103,11 +1133,14 @@
         if (act === 'yes' && pendingBuy) {
           var pb = pendingBuy;
           var bkind = buyKind;
-          var res = HM.buy(pb.kind, pb.id);
+          /* v8.5.0 — 고른 결제 수단으로 (원 / 💎 보석) */
+          var res = pb.pay === 'gem' ? HM.buyWithGems(pb.kind, pb.id) : HM.buy(pb.kind, pb.id, pb.pay || 'chips');
           hideAsk();
           if (res.err) { toast(res.err); HM.sfx('error'); return; }
           if (bkind !== 'em') HM.equip(pb.kind, pb.id);
-          toast(res.off ? '특가로 구매했어요! ' + res.off + '% 할인 · 바로 장착' : '구매했어요! 바로 장착할 수 있어요');
+          toast(bkind === 'em'
+            ? (pb.pay === 'gem' ? '💎 ' + money(res.paid) + '로 구매했어요! 게임 중 😀 버튼에서 보낼 수 있어요' : '구매했어요! 게임 중 😀 버튼에서 보낼 수 있어요')
+            : (res.off ? '특가로 구매했어요! ' + res.off + '% 할인 · 바로 장착' : '구매했어요! 바로 장착할 수 있어요'));
           paintShop(); paintCos(); paintAssets(); paintRank(); paintPreview();
           return;
         }
@@ -1132,10 +1165,10 @@
       }
       /* v8.4.0 — 카드 아래 「⚡ 바로 장착 · 바로 구매」 칩 */
       var qk = t.closest('[data-quick]');
-      if (qk) { quickAct(qk.dataset.quick, qk.dataset.qkind || '', qk.dataset.qid || ''); return; }
+      if (qk) { quickAct(qk.dataset.quick, qk.dataset.qkind || '', qk.dataset.qid || '', qk.dataset.pay || ''); return; }
       /* v8.4.0 — 상세보기 창 안의 장착/구매/되팔기 */
       var ivAct = t.closest('[data-iv]');
-      if (ivAct) { ivDo(ivAct.dataset.iv); return; }
+      if (ivAct) { ivDo(ivAct.dataset.iv, ivAct.dataset.pay || ''); return; }
       var sellBtn = t.closest('[data-sell]');
       if (sellBtn) {
         var parts = String(sellBtn.dataset.sell || '').split(':');
@@ -1188,12 +1221,12 @@
   }
 
   /* v8.4.0 — 「⚡ 바로 장착 · 바로 구매」 칩 */
-  function quickAct(act, kind, id) {
+  function quickAct(act, kind, id, pay) {
     var it = HM.itemOf(kind, id);
     if (!it) return;
     if (act === 'buy') {
       if (kind === 'em') openShop('em'); else openShop(kind);
-      showBuyConfirm(kind, id);
+      showBuyConfirm(kind, id, pay);
       HM.sfx('click');
       return;
     }
@@ -1225,7 +1258,7 @@
   }
 
   /* v8.4.0 — 상세보기 창의 버튼 (구매·되팔기는 기존 확인 줄을 그대로 거칩니다) */
-  function ivDo(act) {
+  function ivDo(act, pay) {
     if (!IV) return;
     var kind = IV.kind, id = IV.id;
     var it = HM.itemOf(kind, id);
@@ -1252,7 +1285,7 @@
     if (act === 'buy') {
       IV = null; closeModal('itemModal');
       if (kind === 'em') openShop('em'); else openShop(kind);
-      showBuyConfirm(kind, id);
+      showBuyConfirm(kind, id, pay);
       HM.sfx('click');
       return;
     }

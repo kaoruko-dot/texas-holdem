@@ -2490,13 +2490,31 @@
           folded: s.folded, allIn: s.allIn, lastAction: s.lastAction, mayRaise: s.mayRaise,
           revealed: s.revealed, winAmount: s.winAmount, left: !!s.left, out: !!s.out,
           foldAt: s.foldAt || null,
-          handName: s.handName || null,
+          /* v8.5.0 — 족보·카드는 공개(쇼다운)된 좌석만. 모두 폴드 승부에서는 아무것도 내보내지 않는다 */
+          handName: (s.revealed && s.handName) ? s.handName : null,
           cards: s.revealed ? s.cards.map(function (c) { return H.cardId(c); }) : null
         };
       }),
-      result: st.results || null,
+      result: foldSafeResult(st.results),
       pendingAction: null,
       updatedAt: Date.now()
+    };
+  }
+
+  /* v8.5.0 — 모두 폴드(reason='fold') 결과는 공개 상태에 족보 문자열·카드가 절대 섞이지 않게 한 번 더 걸러 낸다.
+     (마지막 승자의 패·족보가 publicState 로 다른 사람에게 새는 길을 막는다) */
+  function foldSafeResult(res) {
+    if (!res) return null;
+    if (res.reason !== 'fold') return res;
+    return {
+      reason: 'fold', mainPot: res.mainPot || 0,
+      winners: (res.winners || []).map(function (w) { return { i: w.i, amount: w.amount }; }),
+      pots: (res.pots || []).map(function (p) {
+        return {
+          amount: p.amount, level: p.level, eligible: p.eligible,
+          winners: (p.winners || []).map(function (w) { return { i: w.i, amount: w.amount, hand: null }; })
+        };
+      })
     };
   }
 
@@ -3037,15 +3055,17 @@
       mySeat = O.mySeat;
     }
     if (mySeat < 0 && myRoom) waiting = true;      // 내 자리는 아래 '참가 대기' 좌석으로 붙인다
+    /* v8.5.0 — 모두 폴드로 끝난 판에서는 내 카드만 내 화면에 (다른 좌석 카드·족보는 절대 받지 않는다) */
+    var foldEnd = !!(g.result && g.result.reason === 'fold');
     var seats = (g.seats || []).map(function (s, k) {
       var cards = [];
       if (k === mySeat) {
         /* v8.4.6 — 내 홀카드 문서가 지금 판(handNo)의 것일 때만 보여 준다.
          *  (다음 판 게임 상태가 먼저 오고 내 카드 문서가 한 박자 늦을 때, 지난 판 카드를 이번 판으로 착각하는 걸 막는다) */
-        var mine = (O.myCards && (O.myCardsHand == null || O.myCardsHand < 0 || Number(O.myCardsHand) === Number(g.handNo))) ? O.myCards : [];
-        cards = mine.map(parseCard);
+        var mineCards = (O.myCards && (O.myCardsHand == null || O.myCardsHand < 0 || Number(O.myCardsHand) === Number(g.handNo))) ? O.myCards : [];
+        cards = mineCards.map(parseCard);
       }
-      else if (s.cards) cards = s.cards.map(parseCard);
+      else if (s.revealed && s.cards && !foldEnd) cards = s.cards.map(parseCard);
       else if (O.spectateCards && O.spectateCards[k]) cards = O.spectateCards[k].map(parseCard);
       /* v7.4.2 — 상대 좌석 카드 뒷면 (섯다 v2.19.1 「상대 좌석 카드 뒷면 복원」을 홀덤 방식으로)
          방장 화면은 엔진 좌석에 실제 카드가 있어 공개 전에도 뒷면 2장이 보이는데,
@@ -3058,7 +3078,7 @@
       return {
         i: k, name: s.name, chips: s.chips, bet: s.bet, totalBet: s.totalBet,
         folded: s.folded, allIn: s.allIn, lastAction: s.lastAction, mayRaise: s.mayRaise !== false,
-        revealed: s.revealed, winAmount: s.winAmount || 0, handName: s.handName || null,
+        revealed: !foldEnd && !!s.revealed, winAmount: s.winAmount || 0, handName: foldEnd ? null : (s.handName || null),
         isHuman: true, cards: cards, backs: backs, hand: null, left: !!s.left, out: !!s.out, foldAt: s.foldAt || null,
         decor: rs ? (rs.decor || null) : null
       };
@@ -4079,6 +4099,7 @@
         publishSeatChips: publishSeatChips, pendingRoomSeats: pendingRoomSeats,
         showPendingSeats: showPendingSeats, syncRoomSeats: syncRoomSeatsIntoEngine,
         hostNewHand: hostNewHand, setRoom: function (r) { O.room = r; },
+        publicState: publicState, foldSafeResult: foldSafeResult, buildView: buildView,
         setLimits: function (n, a, stale, hostStale) {
           if (n) TURN_LIMIT_MS = n;
           if (a) AWAY_LIMIT_MS = a;
