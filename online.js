@@ -2127,6 +2127,10 @@
     var prev = g.seats || [];
     var order = room.order && room.order.length ? room.order : null;
     var playing = room.status === 'playing';
+    /* v8.5.1 — 방장이 결과 화면에서 나가거나 예약 퇴장으로 방장을 넘길 때,
+     *  이미 끝난 판(쇼다운·핸드 종료)은 팟이 좌석 칩에 정산돼 있으므로 totalBet 을 다시 더하지 않는다.
+     *  (예전에는 끝난 판의 totalBet 까지 더해 새 방장의 칩이 부풀었다) */
+    var handLive = playing && g.phase !== 'showdown' && g.phase !== 'handover';
     function idxOf(seatNo) {
       if (!order) return -1;
       var at = order.indexOf(seatNo);
@@ -2137,11 +2141,14 @@
       var src = at >= 0 ? prev[at] : null;
       var chips = Number(s.chips || 0);
       // 진행 중이던 판은 이어갈 수 없다(덱을 모른다) → 베팅을 돌려주고 새 판으로
-      if (playing && src && typeof src.totalBet === 'number') chips += Number(src.totalBet || 0);
+      if (handLive && src && typeof src.totalBet === 'number') chips += Number(src.totalBet || 0);
       return { name: s.name || '플레이어', isBot: !!s.isBot, uid: s.uid || null, chips: Math.max(0, chips), decor: s.decor || null };
     });
     var rsb = normSb(room.sb);
     var st = H.createTableFromSeats(defs, { sb: rsb, bb: (Number(room.bb) >= MIN_UNIT * 2 ? Number(room.bb) : rsb * 2) });
+    /* v8.5.1 — 판 번호는 이어 간다. 0 으로 되돌리면 다음 판이 다시 1번이 되어
+     *  남아 있는 다른 참가자의 결과 창·전적 집계(lastResultHand 비교)가 그 판을 지난 판으로 착각한다 */
+    st.handNo = Math.max(0, Number(g.handNo) || 0);
     st.button = defs.length - 1;
     attachDecor(st, defs);
     var myAt = -1;
@@ -2169,8 +2176,13 @@
     App.closeHome();
     App.closeModal('onlineModal');
     var hadHand = (g.handNo || 0) > 0;
-    toast(hadHand ? '방장이 끊겨 이어받았어요. 이번 판은 무효(베팅 반환)하고 새로 시작해요' : '방장 권한을 이어받아 게임을 이어가요');
+    toast(!hadHand ? '방장 권한을 이어받아 게임을 이어가요'
+      : (handLive ? '방장이 끊겨 이어받았어요. 이번 판은 무효(베팅 반환)하고 새로 시작해요'
+        : '방장이 나가서 이어받았어요. 다음 판을 시작해요'));
     O.phase = 'playing';
+    /* v8.5.1 — 결과 화면에서 방장을 넘겨받으면 지난 결과 창을 닫고 새 판을 보여 준다
+     *  (창이 새 판·턴 시계를 가린 채 남아 있던 문제) */
+    if (App.hideResult) App.hideResult();
     hostNewHand();
   }
 

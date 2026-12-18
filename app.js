@@ -61,6 +61,9 @@
     anVsOpen: { better: true, worse: true },
     deadline: null,
     pendingResult: null,  // 홈으로 나간 사이 끝난 판 (돌아올 때 결과 창을 띄운다)
+    leaveReserve: false,  // v8.5.1 — 이번 판 결과가 뜬 뒤 1초 뒤 자동으로 나가기 예약 (판 진행 중에만 켬)
+    leaveReserveHand: 0,  // 예약을 켠 판 번호
+    leaveReserveRoom: '', // 예약을 켠 온라인 방 코드 ('' = 싱글)
     mode: 'single',
     runoutHand: 0,        // 올인 런아웃 중인 핸드 번호 (0 = 아님)
     boardLimit: 0,        // 런아웃 중 화면에 보이는 공통패 수
@@ -78,6 +81,10 @@
     posMySeat: -1,
     posCount: 0
   };
+
+  /* v8.5.1 — 나가기 예약: 결과 창이 뜬 뒤 자동으로 나가기까지(ms) · 타이머는 하나만 두고 세대(token)로 늦은 울림을 무시한다 */
+  var RESERVE_LEAVE_MS = 1000;
+  var leaveReserveTimer = null, leaveReserveToken = 0;
 
   /* 메타(보석·업적·효과음) 연동 — meta-core.js 가 없어도 게임은 그대로 동작한다 */
   function meta() { return window.HM || null; }
@@ -1147,6 +1154,7 @@
       spectateTold = false;                 // 다시 앉았으니 다음 파산 때 한 번 더 안내
       if (S.rejoinChips > 0) S.rejoinChips = 0;   // 대기 중이던 재참여는 이미 반영됨
     }
+    renderLeaveReserve();                   // v8.5.1 — 나가기 예약 버튼·띠 상태를 판 단계에 맞춘다
     paintSpectatorBar();
 
     // 팟/보드
@@ -2878,6 +2886,7 @@
   function openHome() {
     var h = $('home');
     if (!h) return;
+    dropLeaveReserve(true);         // v8.5.1 — 홈으로 나가면 나가기 예약·타이머는 내린다
     repairQuickWallet(S.table);     // 빠른 대전 중 홈으로 나와도 지갑은 기준점 + 적립분 아래로 내려가지 않는다
     paintHome();
     h.hidden = false;
@@ -2920,9 +2929,107 @@
     if (!b) return;
     var inGame = !!(S.table && S.table.handNo > 0) || inOnlineRoom();
     b.hidden = !inGame || onHome();
+    renderLeaveReserve();
+  }
+
+  /* ---------------- 나가기 예약 (섯다 v2.25.2 방식) ----------------
+   * 판이 돌아가는 중에 상단 「나가기」를 누르면 바로 나가지 않고 예약으로 바뀐다.
+   * 이번 판 결과 창이 뜬 뒤 정확히 1초(1000ms) 후 자동으로 나가고,
+   * 결과 창의 「다음 핸드/결과 닫기」를 누르거나 예약을 취소하면 나가지 않는다.
+   * 온라인 방장은 남은 사람 중 첫 번째 사람에게 방장을 넘기고 나가며(백엔드 leave 규칙),
+   * 혼자 남으면 방이 닫힌다. 판·방이 바뀌면 늦게 울린 타이머는 무시하고 예약도 내린다. */
+  function handLiveForReserve() {
+    var st = S.table;
+    if (!st || !st.handNo || S.matchDone || onHome() || S.spectate) return false;
+    var ph = st.phase;
+    return ph === 'preflop' || ph === 'flop' || ph === 'turn' || ph === 'river';
+  }
+  function reserveRoomCode() {
+    var O = onlineState();
+    return (O && O.roomId) ? String(O.roomId) : '';
+  }
+  function clearLeaveReserveTimer() {
+    leaveReserveToken = (leaveReserveToken | 0) + 1;
+    if (leaveReserveTimer) { clearTimeout(leaveReserveTimer); leaveReserveTimer = null; }
+  }
+  function dropLeaveReserve(silent) {
+    S.leaveReserve = false;
+    clearLeaveReserveTimer();
+    if (!silent) renderLeaveReserve();
+  }
+  function renderLeaveReserve() {
+    /* 새 판·다른 방으로 바뀌었으면 지난 판 예약은 내린다 */
+    if (S.leaveReserve && ((S.table && S.leaveReserveHand && S.table.handNo && S.table.handNo !== S.leaveReserveHand) ||
+      reserveRoomCode() !== (S.leaveReserveRoom || ''))) {
+      S.leaveReserve = false;
+      clearLeaveReserveTimer();
+    }
+    var live = handLiveForReserve();
+    var b = $('btnLeave');
+    var arrow = b ? b.querySelector('.lp-arrow') : null;
+    var tx = $('btnLeaveTxt');
+    if (b) {
+      b.classList.toggle('reserve', live && !S.leaveReserve);
+      b.classList.toggle('on', live && S.leaveReserve);
+      b.setAttribute('aria-pressed', live ? String(!!S.leaveReserve) : 'false');
+      b.title = !live ? '' : (S.leaveReserve ? '누르면 나가기 예약을 취소해요' : '이번 판 결과가 뜨고 1초 뒤 자동으로 나가요');
+      b.setAttribute('aria-label', live ? (S.leaveReserve ? '나가기 예약 취소' : '이번 판 끝나고 나가기 예약') : '게임에서 나가기');
+    }
+    if (arrow) arrow.textContent = !live ? '←' : (S.leaveReserve ? '✓' : '⏳');
+    if (tx) tx.textContent = !live ? '나가기' : (S.leaveReserve ? '예약됨 ✕' : '나가기 예약');
+    var bar = $('leaveBar');
+    if (bar) bar.hidden = !(S.leaveReserve && !onHome());
+  }
+  function toggleLeaveReserve() {
+    if (!handLiveForReserve()) return false;
+    S.leaveReserve = !S.leaveReserve;
+    S.leaveReserveHand = S.table ? (S.table.handNo || 0) : 0;
+    S.leaveReserveRoom = reserveRoomCode();
+    if (!S.leaveReserve) clearLeaveReserveTimer();
+    renderLeaveReserve();
+    /* 예약할 때는 바로 아래 예약 띠(예약 띠와 버튼 라벨)이 안내를 대신한다 — 토스트가 띠를 가리지 않게 띄우지 않는다 */
+    if (!S.leaveReserve) toast('나가기 예약을 취소했어요');
+    return S.leaveReserve;
+  }
+  /* 결과 창이 뜨면 호출 — 예약돼 있으면 1초 뒤 자동 퇴장 타이머를 건다 */
+  function scheduleLeaveReserve(st) {
+    if (!S.leaveReserve) return;
+    if (onHome()) return;
+    var handNo = (st && st.handNo) || (S.table && S.table.handNo) || 0;
+    var room = reserveRoomCode();
+    if (S.leaveReserveHand !== handNo || (S.leaveReserveRoom || '') !== room) { dropLeaveReserve(); return; }
+    clearLeaveReserveTimer();
+    var token = leaveReserveToken;
+    leaveReserveTimer = setTimeout(function () {
+      leaveReserveTimer = null;
+      if (token !== leaveReserveToken || !S.leaveReserve) return;
+      if (onHome()) return;
+      if (reserveRoomCode() !== room) { dropLeaveReserve(); return; }
+      var cur = S.table;
+      var ended = !!(cur && cur.handNo === handNo && (cur.phase === 'showdown' || cur.phase === 'handover'));
+      if (!ended) { dropLeaveReserve(); return; }      // 새 판이 시작됐거나 화면이 바뀜 → 예약 해제
+      executeLeaveReserve();
+    }, RESERVE_LEAVE_MS);
+  }
+  /* 예약한 퇴장 실행 — 온라인은 방에서 정상 퇴장(방장이면 백엔드가 다음 사람에게 위임/혼자면 방 종료),
+     싱글은 홈으로(이어하기 가능). 보스전에서 승패가 갈렸으면 보상·결과 확정까지 마치고 홈으로. */
+  function executeLeaveReserve() {
+    dropLeaveReserve(true);
+    if (inOnlineRoom()) {
+      leaveToHome();
+      toast('예약대로 이번 판을 마치고 나갔어요');
+      return;
+    }
+    if (S.boss && S.table) {
+      var br = bossCheck(S.table);
+      if (br) { finishBoss(br); toast('예약대로 이번 판을 마치고 나갔어요'); return; }
+    }
+    leaveToHome();
+    toast('예약대로 이번 판을 마치고 나갔어요');
   }
 
   function clearTableForHome() {
+    S.leaveReserve = false; clearLeaveReserveTimer();   // v8.5.1 — 테이블을 접으면 나가기 예약도 내린다
     endQuickSession();          // 빠른 대전이면 수익만 확정하고 접는다
     stopShowdownReveal();       // 순차 공개가 돌고 있었으면 타이머 정리
     endRunout();
@@ -3303,6 +3410,7 @@
   // opts.quick = true 이면 ⚡ 빠른 8인 대전 (2,000원 고정 시작 · 수익만 적립)
   function startGame(opts) {
     opts = opts || {};
+    dropLeaveReserve(true);
     /* ⛔ 관리자 지령으로 정지된 계정은 새 게임을 시작할 수 없다 */
     var sp = metaCall('suspended');
     if (sp && sp.on) {
@@ -3409,6 +3517,7 @@
   //  보스도 같은 칩을 들고 앉는다. 한쪽이 전부 잃으면 끝나고, 이기면 보스 칩을 모두 가져온다.
   function startBossGame(o) {
     o = o || {};
+    dropLeaveReserve(true);
     var entry = Math.max(1, Math.floor(Number(o.entry) || 0));
     if (!entry) return { err: '입장료가 없어 보스전을 열 수 없어요' };
     if (S.table && S.table.handNo) {
@@ -3750,6 +3859,9 @@
             : (S.quick ? '빠른 대전 · 번 만큼만 통장에 적립돼요'
               : '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요')));
     }
+    /* v8.5.1 — 나가기 예약: 결과 창이 뜬 뒤 1초 후 자동 퇴장 타이머 */
+    renderLeaveReserve();
+    scheduleLeaveReserve(st);
   }
 
   /* ---------------- 승패 이유 패널 ---------------- */
@@ -4682,9 +4794,14 @@
     });
     // 나가기: 싱글은 바로 홈으로(이어하기 가능), 온라인은 짧은 확인 후 방 이탈
     $('btnLeave').addEventListener('click', function () {
+      // v8.5.1 — 판이 도는 중에는 '나가기 예약' 토글, 끝난 뒤에는 예전처럼 바로 나가기
+      if (handLiveForReserve()) { toggleLeaveReserve(); return; }
+      if (S.leaveReserve) dropLeaveReserve();
       if (inOnlineRoom()) { openModal('leaveModal'); return; }
       leaveToHome();
     });
+    var cancelReserveBtn = $('btnCancelReserve');
+    if (cancelReserveBtn) cancelReserveBtn.addEventListener('click', function () { if (S.leaveReserve) toggleLeaveReserve(); });
     $('btnLeaveCancel').addEventListener('click', function () { closeModal('leaveModal'); });
     $('btnLeaveConfirm').addEventListener('click', function () { leaveToHome(); });
     $('btnHelper').addEventListener('click', function (e) {
@@ -4821,6 +4938,7 @@
 
     // 결과/리필
     $('btnNextHand').addEventListener('click', function () {
+      if (S.leaveReserve) dropLeaveReserve();     // v8.5.1 — 결과 창에서 「다음 핸드」를 누르면 나가기 예약은 취소
       closeModal('resultModal');
       if (S.nextHandHandler) { S.nextHandHandler(); return; }
       newHand();
@@ -5050,6 +5168,8 @@
       isRunout: function (st) { return runoutSituation(st || S.table); },
       openQr: openQr,
       openLeaveConfirm: function () { openModal('leaveModal'); }, leaveToHome: leaveToHome,
+      toggleLeaveReserve: toggleLeaveReserve, dropLeaveReserve: function () { dropLeaveReserve(); },
+      leaveReserveOn: function () { return !!S.leaveReserve; }, handLiveForReserve: handLiveForReserve,
       getStats: function () {
         var out = [];
         var st = S.table;
