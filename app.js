@@ -2009,6 +2009,10 @@
 
   function closeAnalysis() {
     S.anOpen = false;
+    /* v8.4.4 — 채팅 입력칸에 포커스가 남으면 폰 소프트 키보드가 내려가지 않아 베팅 버튼을 가린다 */
+    var anEl = $('analysis');
+    var ae = document.activeElement;
+    if (anEl && ae && anEl.contains(ae) && ae.blur) { try { ae.blur(); } catch (e) { /* ignore */ } }
     $('analysis').classList.remove('open');
     var bd = $('anBackdrop');
     if (bd) bd.hidden = true;
@@ -2966,9 +2970,20 @@
     updateLeaveBtn();
   }
 
+  /* v8.4.4 — 지금 베팅 컨트롤 바의 높이를 CSS 변수(--actions-h)에 적어 둔다.
+     분석·채팅 바텀시트가 내 차례에 베팅 버튼 줄을 가리지 않도록, 시트를 그 높이만큼 위로 올리는 데 쓴다 */
+  function syncActionsHeight() {
+    var a = $('actions'), root = document.documentElement;
+    if (!a || !root) return;
+    var h = Math.round(a.getBoundingClientRect().height);
+    if (h < 0) h = 0;
+    if (root.style.getPropertyValue('--actions-h') !== h + 'px') root.style.setProperty('--actions-h', h + 'px');
+  }
+
   /* ---------------- 액션 영역 ---------------- */
   function renderActions() {
     updateLeaveBtn();
+    syncActionsHeight();
     var st = S.table;
     var me = st.seats[mySeatIdx()];
     var myTurn = st.toAct === mySeatIdx() && st.phase !== 'showdown' && st.phase !== 'handover';
@@ -3192,6 +3207,7 @@
     if (bar) bar.hidden = !spec;
     if (act) act.classList.toggle('spectate', spec);
     document.body.classList.toggle('spectating', spec);
+    syncActionsHeight();
     if (!spec) return;
     var phase = specPhase();
     setText('specBank', money(bankChips()));
@@ -4502,6 +4518,11 @@
     $('btnChat').addEventListener('click', function () {
       if (onHome()) { openHome(); return; }
       if (!isWide() && S.anOpen && S.panelTab === 'chat') { closeAnalysis(); return; }
+      /* v8.4.4 — 폰에서 내 차례에 채팅 시트를 열면 소프트 키보드·시트가 베팅 버튼을 가린다 → 턴이 끝난 뒤에 */
+      if (!isWide() && S.table && isMyTurnNow(S.table) && !isSpectating()) {
+        toast('내 차례예요 · 베팅을 고른 뒤에 채팅을 열어요');
+        return;
+      }
       openChatPanel();
       var btn = $('btnChat');
       if (btn) btn.setAttribute('aria-pressed', 'true');
@@ -4748,9 +4769,15 @@
       positionSeats();
       var sp = $('sdSpot');
       if (sp && sp.dataset.show === '1') spotPlace(sp);
+      syncActionsHeight();
     }
     window.addEventListener('resize', relayout);
+    window.addEventListener('orientationchange', relayout);
     if (window.visualViewport) window.visualViewport.addEventListener('resize', relayout);
+    syncActionsHeight();
+    if (window.ResizeObserver) {
+      try { new ResizeObserver(function () { syncActionsHeight(); }).observe($('actions')); } catch (e) { /* ignore */ }
+    }
 
     // 앱을 닫거나 화면을 벗어나는 순간: 그때까지의 손익을 확정하고 자산을 저장한다
     function settleAndFlush() {
