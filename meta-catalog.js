@@ -347,29 +347,6 @@
         { id: 'fold20', ic: '🧊', name: '냉정한 폴드', desc: '폴드로 침치기 20번', stat: 'folds', goal: 20, gems: 9, chips: 50000 },
         { id: 'st10', ic: '🔥', name: '10연승', desc: '10판 연속 우승', stat: 'bestStreak', goal: 10, gems: 40, chips: 600000 }
       ]
-    },
-    {
-      n: 6, name: '상경', tone: 'c6', ic: '🚉',
-      note: '보스전 챕터2 「상경 일지」 — 부산에서 서울까지 여섯 도시의 보스를 쓰러뜨리는 여정',
-      gems: 120, chips: 1500000, reward: { ti: 't17' },
-      list: [
-        { id: 'ch2_busan', ic: '🌉', name: '부산 상륙', desc: '보스전 챕터2 — 부산 항구도시 갈매기를 파산시킵니다', stat: 'ch2_busan', goal: 1, chips: 400000, gems: 25 },
-        { id: 'ch2_daegu', ic: '⚾', name: '대구 돌파', desc: '보스전 챕터2 — 대구 푸른피 에이스를 파산시킵니다', stat: 'ch2_daegu', goal: 1, chips: 450000, gems: 28 },
-        { id: 'ch2_daejeon', ic: '🥐', name: '대전 제압', desc: '보스전 챕터2 — 대전 튀김소보로 대마왕을 파산시킵니다', stat: 'ch2_daejeon', goal: 1, chips: 550000, gems: 32 },
-        { id: 'ch2_cheonan', ic: '🌰', name: '천안 분신 격파', desc: '보스전 챕터2 — 천안 호두 브라더스 형제를 모두 파산시킵니다', stat: 'ch2_cheonan', goal: 1, chips: 700000, gems: 40 },
-        { id: 'ch2_suwon', ic: '🏯', name: '수원 성문 통과', desc: '보스전 챕터2 — 수원 왕갈비 뱀파이어를 파산시킵니다', stat: 'ch2_suwon', goal: 1, chips: 900000, gems: 50 },
-        { id: 'ch2_seoul', ic: '👑', name: '서울 정복', desc: '보스전 챕터2 — 서울 장회장(하우스 주인)을 파산시킵니다', stat: 'ch2_seoul', goal: 1, chips: 1500000, gems: 80 },
-        { id: 'ch2_tremble', ic: '🫨', name: '흔들려도 승리', desc: '손떨림이 걸린 판에서 승리합니다', stat: 'ch2_tremble', goal: 1, chips: 350000, gems: 20 },
-        { id: 'ch2_memory', ic: '🧠', name: '기억 밖의 승리', desc: '기억상실 상태에서 한 판을 이깁니다', stat: 'ch2_memory', goal: 1, chips: 500000, gems: 30 },
-        { id: 'ch2_dark', ic: '🌑', name: '어둠 속 승리', desc: '깜깜이(프리플랍 홀카드 1장 가림) 판에서 승리합니다', stat: 'ch2_dark', goal: 1, chips: 450000, gems: 25 },
-        { id: 'ch2_dizzy', ic: '🌀', name: '어지러운 승리', desc: '어지러움이 발동한 판에서 승리합니다', stat: 'ch2_dizzy', goal: 1, chips: 600000, gems: 35 },
-        { id: 'ch2_silence', ic: '🤫', name: '침묵을 뚫고', desc: '분노 침묵이 걸린 판에서 승리합니다 (폴드 금지 · 보스 올인 금지)', stat: 'ch2_silence', goal: 1, chips: 650000, gems: 35 },
-        { id: 'ch2_flip', ic: '🃏', name: '엎은 판도 다시', desc: '판 엎기로 한 판을 무효로 당하고도 그 대결에서 끝내 보스를 파산시킵니다', stat: 'ch2_flip', goal: 1, chips: 650000, gems: 40 },
-        { id: 'ch2_bleed', ic: '🩸', name: '피를 흘려도', desc: '출혈 · 흡혈이 걸린 판에서 승리합니다', stat: 'ch2_bleed', goal: 1, chips: 500000, gems: 30 },
-        { id: 'ch2_nocharm', ic: '🚫', name: '맨몸 상경', desc: '부적을 하나도 챙기지 않고 도시 보스를 클리어합니다', stat: 'ch2_nocharm', goal: 1, chips: 700000, gems: 45 },
-        { id: 'ch2_charms', ic: '🧿', name: '부적의 지혜', desc: '정화 부적과 예지 부적을 모두 챙겨 도시 보스를 클리어합니다', stat: 'ch2_charms', goal: 1, chips: 450000, gems: 25 },
-        { id: 'ch2_phase2', ic: '🔥', name: '장회장의 진심', desc: '서울 장회장 2페이즈(자금 30% 이하)에 돌입한 뒤 그를 파산시킵니다', stat: 'ch2_phase2', goal: 1, chips: 1000000, gems: 60 }
-      ]
     }
   ];
 
@@ -378,7 +355,7 @@
      · 한 계열이 단계(stages)를 이어 가고, 지금 단계를 받으면 바로 다음 단계 목표가 열린다.
      · 누적 값은 이미 쌓여 있는 전적(meta-core 의 achVal)에서 읽으므로 예전 계정도 그대로 소급된다.
      · stat 은 achVal 이 아는 키, g 는 그 단계 목표, chips(원) · gems(보석) 는 그 단계 보상. */
-  CAT.CHAIN_TAB = 7;   /* v8.6.0 — Chapter 6 「상경」이 생겨 누적(체인) 탭은 7번으로 밀린다 */
+  CAT.CHAIN_TAB = 6;
   CAT.CHAINS = [
     {
       id: 'clPlay', ic: '🎴', name: '총 플레이', desc: '모든 모드 합쳐 누적 판 수', unit: '판', stat: 'hands',
@@ -557,105 +534,12 @@
     }
   ];
 
-  /* ---------------- 🚉 보스전 챕터2 「상경 일지」 (v8.6.0 · 섯다 v2.26.0 반영) ----------------
-     · 챕터1(1:1 보스전) 1~6단계를 모두 클리어하면 열린다 (부산 → 대구 → 대전 → 천안 → 수원 → 서울)
-     · 홀덤에 맞게 다시 설계한 기믹 9종 — 분신은 3인 테이블(호·두), 어지러움은 패 분석의 승률·추천을 흔든다
-     · 입장료 · 보스 자금 배율 · 기믹 확률 · 부적 가격은 이 한 곳에서 조절한다
-     · 카드 분배는 기존 엔진 셔플 그대로 100% 공정 — 기믹은 정보·조작·자금만 방해한다 */
-  CAT.BOSS2 = {
-    maxCharms: 2,
-    charms: {
-      purify: { id: 'purify', name: '정화 부적', icon: '🧿', price: 60, desc: '판에 걸린 기믹 1개를 해제합니다 (판 엎기 · 분신은 해제 불가)' },
-      foresight: { id: 'foresight', name: '예지 부적', icon: '🔮', price: 40, desc: '이번 대결 동안 다음 판에 걸릴 기믹을 미리 보여 줍니다' }
-    },
-    gimmicks: {
-      tremble: { id: 'tremble', name: '손떨림', icon: '🫨', chance: 0.50, desc: '이번 판 베팅 버튼(폴드 · 체크/콜 · 레이즈) 위치가 무작위로 섞입니다' },
-      amnesia: { id: 'amnesia', name: '기억상실', icon: '🧠', chance: 0.25, showMs: 3000, desc: '내 홀카드를 3초간 보여준 뒤 뒷면으로 뒤집습니다 — 다시 볼 수 없습니다' },
-      dark: { id: 'dark', name: '깜깜이', icon: '🌑', chance: 0.20, desc: '프리플랍 동안 내 홀카드 1장을 뒷면으로 표시합니다' },
-      bleed: { id: 'bleed', name: '출혈', icon: '🩸', chance: 0.70, rate: 0.02, desc: '판이 끝날 때마다 내 테이블 칩의 2%가 차감됩니다' },
-      drain: { id: 'drain', name: '흡혈', icon: '🧛', chance: 0.50, rate: 0.20, desc: '보스가 판을 이기면 판돈의 20%를 보스 자금에 추가로 회복합니다' },
-      dizzy: { id: 'dizzy', name: '어지러움', icon: '🌀', chance: 0.10, desc: '패 분석의 승률 · 추천이 무작위로 흔들려 믿을 수 없게 됩니다' },
-      flip: { id: 'flip', name: '판 엎기', icon: '🃏', once: 1, potRatio: 0.30, desc: '보스가 지기 직전 판을 무효로 뒤엎습니다 — 대결당 1회' },
-      twin: { id: 'twin', name: '분신', icon: '👥', desc: '두 형제(호 · 두)와 3인 테이블 — 둘 다 파산시켜야 클리어' },
-      silence: { id: 'silence', name: '분노 침묵', icon: '🤫', chance: 0.20, desc: '폴드 버튼 비활성화 · 보스는 올인 불가 (카드를 받기 전에 미리 알림)' }
-    },
-    seoul: { pool: ['tremble', 'amnesia', 'dark', 'bleed', 'drain'], pick: 2, phase2: 0.30 },
-    bosses: [
-      {
-        id: 'busan', city: '부산', cityTag: '항구도시 갈매기', name: '항구도시 갈매기', face: '🕊️',
-        fee: 1000000, mult: 2, sb: 50000, bb: 100000,
-        style: { key: 'ch2_busan', label: '노련', aggr: 0.58, bluff: 0.18, tight: 0.03, callThresh: 0.0 },
-        gimmicks: ['tremble'],
-        intro: '어이, 선착장에 발 들였으면 배가 출렁일 때 네 손도 같이 출렁인다는 걸 알아 둬라.',
-        defeat: '큭… 파도에 밀려난 건 이번이 처음이군. 대구 녀석은 발이 빠르니 단단히 잡아라.',
-        clear: { chips: 1500000, gems: 30 }
-      },
-      {
-        id: 'daegu', city: '대구', cityTag: '푸른피 에이스', name: '푸른피 에이스', face: '⚾',
-        fee: 1000000, mult: 2, sb: 50000, bb: 100000,
-        style: { key: 'ch2_daegu', label: '정밀', aggr: 0.48, bluff: 0.10, tight: 0.06, callThresh: 0.04 },
-        gimmicks: ['amnesia'],
-        intro: '…자욱… 내 공을 받아 본 순간부터, 넌 네 패가 뭔지 기억하지 못할 거다.',
-        defeat: '…구자욱을 보내고도… 결국 내 공도 무너지는군. 대전의 빵집 주인은 나보다 독하다.',
-        clear: { chips: 1500000, gems: 30 }
-      },
-      {
-        id: 'daejeon', city: '대전', cityTag: '튀김소보로 대마왕', name: '튀김소보로 대마왕', face: '🥐',
-        fee: 1500000, mult: 2, sb: 100000, bb: 200000,
-        style: { key: 'ch2_daejeon', label: '블러프', aggr: 0.68, bluff: 0.30, tight: 0.05, callThresh: -0.02 },
-        gimmicks: ['flip', 'dark'],
-        intro: '어서 오세요~ 갓 구운 튀김소보로 하나… 밀가루 좀 날려도 놀라지 마세요.',
-        defeat: '아이고~ 이 반죽은 덜 부풀었네요… 다음은 천안, 호두 형제가 기다릴 거예요.',
-        flipLine: '이 판은 덜 익었어. 다시 굽는다!',
-        clear: { chips: 2200000, gems: 40 }
-      },
-      {
-        id: 'cheonan', city: '천안', cityTag: '호두 브라더스', name: '호두 브라더스', face: '🌰',
-        fee: 2000000, mult: 2.5, sb: 200000, bb: 400000,
-        style: { key: 'ch2_cheonan', label: '계산', aggr: 0.52, bluff: 0.08, tight: 0.06, callThresh: 0.03 },
-        gimmicks: ['twin', 'silence'],
-        twins: [
-          { key: 'ho', name: '호', face: '🌰', style: { key: 'ch2_ho', label: '냉정', aggr: 0.50, bluff: 0.08, tight: 0.06, callThresh: 0.03 } },
-          { key: 'du', name: '두', face: '🌰', style: { key: 'ch2_du', label: '다혈질', aggr: 0.82, bluff: 0.22, tight: 0.02, callThresh: -0.06 } }
-        ],
-        intro: '…호두 한 알을 반으로 쪼개면 우리 둘이다. 어느 쪽이 남아도 껍질에 손을 베이지 마라.',
-        defeat: '…두… 형아…',
-        rage: { ho: '…두를 건드렸군', du: '형아!! 가만 안 둬!' },
-        clear: { chips: 3000000, gems: 50 }
-      },
-      {
-        id: 'suwon', city: '수원', cityTag: '왕갈비 뱀파이어', name: '왕갈비 뱀파이어', face: '🧛',
-        fee: 3000000, mult: 2.5, sb: 300000, bb: 600000,
-        style: { key: 'ch2_suwon', label: '압박', aggr: 0.78, bluff: 0.20, tight: 0.04, callThresh: -0.05 },
-        gimmicks: ['bleed', 'drain'],
-        intro: '성문 앞을 지나려면 통행세는 피로 내야지… 네 칩에서 한 방울씩 빨아 가겠다.',
-        defeat: '붉은 달이… 지네. 성문이 그대를 통과시키는군. 서울의 장회장은 나와 급이 다르다.',
-        bleedLine: '갈비 뜯기듯 빠져나가는구나!',
-        drainLine: '피가 냉큼 빨려 들어오는군!',
-        clear: { chips: 4500000, gems: 65 }
-      },
-      {
-        id: 'seoul', city: '서울', cityTag: '장회장 (하우스 주인)', name: '장회장', face: '👑',
-        fee: 5000000, mult: 3, sb: 500000, bb: 1000000,
-        style: { key: 'ch2_seoul', label: '냉혹', aggr: 0.62, bluff: 0.15, tight: 0.10, callThresh: 0.01 },
-        gimmicks: ['flip'],
-        intro: '천만 인구의 도시에서 천만 원을 쥐고 앉았다. 내 테이블에 올랐으면 끝까지 버텨 보시지.',
-        defeat: '…내 펜트하우스 아래 한강이 이처럼 차갑게 내려다보이는군. 서울의 밤은 이제 네 것이다.',
-        phase2Line: '…재미있군. 이제 진짜를 보여 주지.',
-        clear: { chips: 10000000, gems: 120 }
-      }
-    ]
-  };
-
   /* 보스전 보상 칭호(1단계)는 카탈로그에 없으면 자동 추가된다 (meta-core) */
   CAT.TITLES.push({ id: 't14', name: '첫 관문', req: 'boss1' });
   /* v8.4.0 — 🛒 누적 상점 소비 마지막 단계 보상 칭호 (업적으로만 열린다 · 상점·상자에 나오지 않음) */
   CAT.TITLES.push({ id: 't16', name: '소비의 제왕', achOnly: true, desc: '🛒 상점·상자 누적 소비 3,000만원' });
   /* v7 — 이벤트 챕터 완주 보상 칭호 */
   CAT.TITLES.push({ id: 't15', name: '라운지 마스터', ch: 5 });
-  /* v8.6.0 — 🚉 보스전 챕터2 「상경 일지」 칭호 (챕터6 올클리어 · 서울 클리어) */
-  CAT.TITLES.push({ id: 't17', name: '상경의 지배자', ch: 6 });
-  CAT.TITLES.push({ id: 't18', name: '서울의 주인', req: 'ch2_seoul' });
 
   /* ---------------- 쿠폰형 보너스 없음(기존 쿠폰은 app.js) ---------------- */
 

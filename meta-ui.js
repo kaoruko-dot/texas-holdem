@@ -194,25 +194,13 @@
     var nx = $('ccBox');
     if (nx) nx.title = HM.anyFreeBox() ? '무료로 열 수 있는 상자가 있어요' : '상자 뽑기';
     var bp = $('bossProg');
-    if (bp) {
-      var ch2Un = HM.ch2Unlocked ? HM.ch2Unlocked() : false;
-      var ch2Cl = HM.ch2Cleared ? HM.ch2Cleared().length : 0;
-      bp.textContent = ch2Un ? '🚉 ' + ch2Cl + '/6' : HM.bossMax() + '/' + CAT.BOSSES.length;
-    }
+    if (bp) bp.textContent = HM.bossMax() + '/' + CAT.BOSSES.length;
     var ap = $('achProg');
     if (ap) ap.textContent = pr.done + '/' + pr.total;
     var bs = $('bossSub');
     if (bs) {
       var mx = HM.bossMax();
-      if (HM.ch2Unlocked && HM.ch2Unlocked()) {
-        var st2 = HM.ch2State();
-        var cl2 = st2.cleared.length;
-        var nxt2 = null;
-        st2.bosses.forEach(function (b) { if (!nxt2 && b.unlocked && !b.cleared) nxt2 = b; });
-        bs.textContent = cl2 >= 6 ? '🚉 상경 일지 완주 · 서울 정복!' : ('🚉 상경 ' + cl2 + '/6 · ' + (nxt2 ? '다음 ' + nxt2.city + ' ' + nxt2.name : '서울로'));
-      } else {
-        bs.textContent = mx >= CAT.BOSSES.length ? '전설의 샤크 격파!' : (mx ? mx + '단계 클리어 · 다음 ' + CAT.BOSSES[mx].name : '루키 → 전설의 샤크 6단계');
-      }
+      bs.textContent = mx >= CAT.BOSSES.length ? '전설의 샤크 격파!' : (mx ? mx + '단계 클리어 · 다음 ' + CAT.BOSSES[mx].name : '루키 → 전설의 샤크 6단계');
     }
     /* 다음 목표 — 왼쪽 자산 카드의 빈 공간을 의미 있게 채운다 */
     var goal = $('ccGoal');
@@ -1580,16 +1568,9 @@
   HM.showBox = showBox;
 
   /* =========================================================
-     1:1 보스전 · 🚉 챕터2 「상경 일지」 (v8.6.0 · 섯다 v2.26.0 반영)
+     1:1 보스전
      ========================================================= */
   var bossConfirm = 0;
-  var bossTab = 1;        // 1 = 챕터1 · 1:1 보스전 · 2 = 챕터2 · 상경 일지
-  var boss2Sel = '';      // 챕터2 지도에서 고른 도시
-  var CH2_ORDER = ['busan', 'daegu', 'daejeon', 'cheonan', 'suwon', 'seoul'];
-  var CH2_MAP_PTS = {
-    busan: { x: 80, y: 74 }, daegu: { x: 67, y: 63 }, daejeon: { x: 53, y: 52 },
-    cheonan: { x: 41, y: 41 }, suwon: { x: 31, y: 30 }, seoul: { x: 22, y: 19 }
-  };
   function rewardText(b) {
     var out = [];
     if (b.gems) out.push('💎 ' + b.gems);
@@ -1599,25 +1580,12 @@
     if (rw.ti) out.push('칭호 ' + (HM.itemOf('ti', rw.ti) || {}).name);
     return out.filter(Boolean).join(' · ');
   }
-  function bossTabsHtml() {
-    var u2 = HM.ch2Unlocked ? HM.ch2Unlocked() : false;
-    var cl = HM.ch2Cleared ? HM.ch2Cleared().length : 0;
-    return '<div class="bs-tabs">' +
-      '<button type="button" data-bstab="1"' + (bossTab === 1 ? ' class="on"' : '') + '>⚔️ 챕터1 · 1:1 보스전</button>' +
-      '<button type="button" data-bstab="2"' + (bossTab === 2 ? ' class="on"' : '') + (u2 ? '' : ' disabled') + '>🚉 챕터2 · 상경 일지 ' + (u2 ? '(' + cl + '/6)' : '🔒 챕터1 올클리어') + '</button>' +
-      '</div>';
-  }
   function paintBoss() {
     var body = $('bossBody');
     if (!body) return;
     var g = $('bossGems'); if (g) g.textContent = '💎 ' + money(HM.gems());
-    var h2 = body.parentNode ? body.parentNode.querySelector('.sheet-head h2') : null;
-    if (h2) h2.textContent = (bossTab === 2 && HM.ch2Unlocked && HM.ch2Unlocked()) ? '🚉 보스전 챕터2 · 상경 일지' : '1:1 보스전';
-    if (bossTab === 2 && HM.ch2Unlocked && HM.ch2Unlocked()) { paintBoss2(body); return; }
-    if (bossTab === 2) bossTab = 1;
     var maxLv = HM.bossMax();
-    var all = maxLv >= CAT.BOSSES.length;
-    body.innerHTML = bossTabsHtml() +
+    body.innerHTML =
       '<div class="boss-hero"><div class="bh-l"><span class="bh-tag">최고 기록</span><b>' + (maxLv ? maxLv + '단계' : '도전 전') + '</b></div>' +
       '<div class="bh-r"><span>보유 <b>' + money(HM.assets()) + '</b>원</span><span class="bh-sub">지갑 + 통장으로 입장료를 냅니다</span></div></div>' +
       '<div class="boss-list">' + CAT.BOSSES.map(function (b) {
@@ -1637,169 +1605,12 @@
             '<button type="button" data-boss-no="1">취소</button><button type="button" data-boss-yes="' + b.lv + '">시작</button></div>' : '') +
         '</article>';
       }).join('') + '</div>' +
-      (all ? '<div class="boss-rescue"><b>챕터1 올클리어!</b> 1~6단계 보스를 모두 격파했습니다. 어느 단계든 다시 도전할 수 있습니다.<br>🚉 <b>보스전 챕터2 「상경 일지」</b>가 열렸습니다 — [챕터2 · 상경 일지] 탭에서 부산부터 서울까지 떠나세요!</div>' : '') +
       '<p class="cos-hint">보스와 나는 같은 금액으로 시작해요. 한쪽이 모두 잃으면 끝나고, 이기면 <b>보스의 스택을 전부</b> 가져옵니다. 클리어 보상은 단계당 1회.</p>';
-  }
-
-  /* ---- 🚉 챕터2 「상경 일지」 지도 화면 · 도시 상세 · 보석 부적 ---- */
-  function ch2Chip(id, cls) {
-    var c = HM.ch2G(id);
-    return '<span class="c2g ' + (cls || 'on') + '" title="' + esc(c.desc || '') + '"><i>' + c.icon + '</i>' + esc(c.name) + '</span>';
-  }
-  function ch2BossGimmickHtml(def) {
-    if (def.id === 'seoul') {
-      return ch2Chip('flip') + '<span class="c2g off"><i>🎲</i>1페이즈 기믹 2종 랜덤</span>' +
-        '<span class="c2g p2"><i>🔥</i>2페이즈: 자금 30% 이하 — 자금 바 붉게 · 매 베팅 ½팟 이상 + 어지러움</span>' +
-        '<div class="c2d-gnote">1페이즈: 손떨림 · 기억상실 · 깜깜이 · 출혈 · 흡혈 중 <b>2개 랜덤</b> + 판 엎기 1회 보유. 2페이즈 돌입 시 어지러움이 더해집니다.</div>';
-    }
-    var main = (def.gimmicks || []).map(function (id) { return ch2Chip(id); }).join('');
-    if (def.id === 'cheonan') return main + '<div class="c2d-gnote">형 <b>호</b>(냉정 · 계산)와 동생 <b>두</b>(다혈질)가 각자 ' + money(def.funds) + '원씩 들고 3인 테이블 — <b>둘 다 파산</b>시켜야 클리어. 한 명이 파산하면 남은 쪽이 분노 상태로 돌입해 첫 판은 확정 침묵, 이후 판마다 20% 확률로 침묵합니다.</div>';
-    if (def.id === 'daejeon') return main + '<div class="c2d-gnote">깜깜이는 <b>밀가루 폭탄</b>(프리플랍 내 홀카드 1장이 하얀 밀가루에 덮임), 판 엎기는 <b>다시 굽기</b> — 「이 판은 덜 익었어. 다시 굽는다!」와 함께 판이 무효가 됩니다.</div>';
-    if (def.id === 'busan') return main + '<div class="c2d-gnote">손떨림이 발동하면 테이블이 흔들리며 베팅 버튼(폴드 · 체크/콜 · 레이즈) 위치가 무작위로 뒤섞입니다 (판마다 50%).</div>';
-    if (def.id === 'daegu') return main + '<div class="c2d-gnote">기억상실이 발동하면 홀카드를 3초간 보여준 뒤 뒷면으로 뒤집습니다 — 패 분석도 함께 가려집니다 (판마다 25%).</div>';
-    if (def.id === 'suwon') return main + '<div class="c2d-gnote">출혈은 판이 끝날 때마다 내 테이블 칩의 2%를 갉아먹고(70%), 흡혈은 보스가 판을 이기면 판돈의 20%를 보스가 추가로 회복합니다(50%).</div>';
-    return main;
-  }
-  function paintBoss2(body) {
-    var st = HM.ch2State();
-    var cleared = st.cleared;
-    var sel = null;
-    st.bosses.forEach(function (b) { if (b.id === boss2Sel) sel = b; });
-    if (!sel) {
-      var nxt = null;
-      st.bosses.forEach(function (b) { if (!nxt && b.unlocked && !b.cleared) nxt = b; });
-      sel = nxt || st.bosses[0];
-      boss2Sel = sel.id;
-    }
-    var def = HM.ch2Def(sel.id);
-    var own = HM.ch2State().charms;
-    var chips = HM.wallet(), bank = HM.bank();
-    var afford = HM.assets() >= sel.fee;
-    var unlockedAll = st.unlocked;
-    var done = sel.cleared, open = sel.unlocked;
-    var fundsTxt = sel.twins ? money(sel.funds) + '원 × 2 (형 호 · 동생 두) = ' + money(sel.funds * 2) + '원' : money(sel.funds) + '원 (입장료의 ' + sel.mult + '배)';
-    var crw = sel.clear || {};
-    var pts = CH2_ORDER.map(function (id) { return CH2_MAP_PTS[id]; });
-    var nodes = st.bosses.map(function (b) {
-      var d = b.cleared, o = b.unlocked, pt = CH2_MAP_PTS[b.id];
-      var cls = d ? 'done' : o ? 'open' : 'lock';
-      return '<button type="button" class="c2node ' + cls + (b.id === sel.id ? ' sel' : '') + '" data-c2city="' + b.id + '" style="left:' + pt.x + '%;top:' + pt.y + '%" title="' + esc(b.city + ' · ' + b.name) + '">' +
-        '<span class="c2n-pin"><i class="c2n-face">' + (d ? '✅' : o ? b.face : '🔒') + '</i></span>' +
-        '<span class="c2n-city">' + esc(b.city) + '</span>' +
-        '<span class="c2n-name">' + esc(b.cityTag) + '</span>' +
-        (d ? '<span class="c2stamp" aria-label="클리어">CLEAR</span>' : '') +
-        (o && !d ? '<span class="c2n-now">도전</span>' : '') +
-      '</button>';
-    }).join('');
-    var segs = CH2_ORDER.slice(0, -1).map(function (id, i) {
-      var a = pts[i], b = pts[i + 1];
-      var on = cleared.indexOf(id) >= 0;
-      return '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" class="c2route-seg' + (on ? ' on' : '') + '"/>' +
-        '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" class="c2route-move' + (on ? ' on' : '') + '"/>';
-    }).join('');
-    var goDisabled = !(open && afford);
-    var prevDef = null;
-    var myIdx = CH2_ORDER.indexOf(sel.id);
-    if (myIdx > 0) prevDef = st.bosses[myIdx - 1];
-    var prevPl = prevDef ? (((prevDef.city.charCodeAt(prevDef.city.length - 1) - 0xAC00) % 28 === 0) ? '를' : '을') : '를';
-    var goTxt = !unlockedAll ? '🔒 챕터1 6단계 올클리어 필요' : !open ? '🔒 ' + esc(prevDef ? prevDef.city : '이전 도시') + prevPl + ' 먼저 클리어' : done ? '재도전 입장' : '입장';
-    var charmsHtml = ['purify', 'foresight'].map(function (id) {
-      var c = CAT.BOSS2.charms[id];
-      var owned = own[id], load = id === 'purify' ? own.loadPurify : own.loadForesight;
-      var totalLoad = own.loadPurify + own.loadForesight;
-      var canPlus = owned > load && totalLoad < own.max;
-      return '<div class="c2ch" data-id="' + id + '">' +
-        '<span class="c2ch-ic">' + c.icon + '</span>' +
-        '<span class="c2ch-txt"><b>' + esc(c.name) + ' <em>💎' + money(c.price) + '</em></b><small>' + esc(c.desc) + '</small><i>보유 <b>' + money(owned) + '</b>개 · 챙김 <b>' + load + '</b>개</i></span>' +
-        '<span class="c2ch-btns">' +
-          '<button type="button" class="c2ch-buy" data-c2buy="' + id + '">💎' + money(c.price) + ' 구매</button>' +
-          '<span class="c2ch-step">' +
-            '<button type="button" data-c2load="' + id + '" data-d="-1"' + (load <= 0 ? ' disabled' : '') + ' aria-label="덜 챙기기">−</button>' +
-            '<b>' + load + '</b>' +
-            '<button type="button" data-c2load="' + id + '" data-d="1"' + (canPlus ? '' : ' disabled') + ' aria-label="더 챙기기">+</button>' +
-          '</span>' +
-        '</span>' +
-      '</div>';
-    }).join('');
-    body.innerHTML = bossTabsHtml() +
-      '<div class="c2map">' +
-        '<div class="c2map-bg" aria-hidden="true">' +
-          '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="c2map-land" d="M30 2 L46 4 L54 12 L58 22 L64 30 L60 40 L66 50 L74 60 L84 70 L88 82 L80 94 L66 98 L54 94 L46 84 L36 76 L24 70 L16 58 L12 44 L18 30 L22 16 Z"/></svg>' +
-          '<svg viewBox="0 0 100 100" preserveAspectRatio="none" class="c2route">' + segs + '</svg>' +
-        '</div>' +
-        nodes +
-        '<span class="c2map-compass" aria-hidden="true">N ↑</span>' +
-        '<span class="c2map-title">🚉 상경 일지 <i>부산 → 서울</i></span>' +
-        '<span class="c2map-prog">클리어 ' + cleared.length + ' / 6</span>' +
-      '</div>' +
-      '<div class="c2detail">' +
-        '<div class="c2d-head">' +
-          '<span class="c2d-face">' + sel.face + '</span>' +
-          '<div class="c2d-title"><b>' + esc(sel.city) + ' · ' + esc(sel.name) + '</b><span>입장료 ' + money(sel.fee) + '원 · 보스 자금 ' + fundsTxt + ' · 블라인드 ' + money(def.sb) + ' / ' + money(def.bb) + '원</span></div>' +
-          (done ? '<span class="c2d-done">클리어 ✓</span>' : '') +
-        '</div>' +
-        '<p class="c2d-line">“' + esc(sel.intro) + '”</p>' +
-        '<div class="c2d-gims">' + ch2BossGimmickHtml(Object.assign({}, sel, { id: sel.id })) + '</div>' +
-        '<p class="c2d-etc">🎁 클리어 보상 <b>+' + money(crw.chips) + '원 + 💎' + money(crw.gems) + '</b> (매 클리어마다) · 지금 지갑 <b>' + money(chips) + '원</b>' + (bank ? ' · 통장 <b>' + money(bank) + '원</b>' : '') + '</p>' +
-        '<div class="rowbtns c2d-btns">' +
-          (chips < sel.fee && bank > 0 ? '<button class="btn ghost" id="c2Bank" type="button">통장에서 출금하기</button>' : '') +
-          '<button class="btn primary" id="c2Go" type="button" data-c2go="' + sel.id + '"' + (goDisabled ? ' disabled' : '') + '>' + goTxt + (open && afford ? ' · 입장료 ' + money(sel.fee) + '원' : '') + '</button>' +
-        '</div>' +
-        (open && !afford ? '<p class="c2d-warn">입장료 ' + money(sel.fee) + '원이 필요합니다 — 지금 ' + money(HM.assets()) + '원 (' + money(sel.fee - HM.assets()) + '원 부족)</p>' : '') +
-      '</div>' +
-      '<section class="c2charms">' +
-        '<h3>🧿 보석 부적 <span>보유 💎<b data-gemval>' + money(HM.gems()) + '</b> · 입장 전 최대 ' + own.max + '개를 챙겨 갑니다 (입장 시 소모) · 보스전 챕터2 전용</span></h3>' +
-        '<div class="c2chlist">' + charmsHtml + '</div>' +
-        '<p class="c2ch-note">정화 부적은 판에 걸린 기믹 1개를 해제합니다(판 엎기·분신 해제 불가). 예지 부적은 이번 대결 동안 다음 판에 걸릴 기믹을 미리 보여 줍니다. 챙긴 부적은 입장할 때 소모됩니다.</p>' +
-      '</section>' +
-      '<div class="rowbtns c2foot-btns">' +
-        '<button class="btn ghost" id="c2ToCh1" type="button">← 챕터1 · 1:1 보스전</button>' +
-        '<button class="btn ghost" data-mclose="bossModal" type="button">닫기</button>' +
-      '</div>';
   }
   function bindBoss() {
     var host = $('metaHost');
     host.addEventListener('click', function (e) {
       var t = e.target;
-      var tab = t.closest('[data-bstab]');
-      if (tab) {
-        if (tab.disabled) return;
-        bossTab = Number(tab.dataset.bstab) === 2 ? 2 : 1;
-        bossConfirm = 0;
-        paintBoss();
-        HM.sfx('click');
-        return;
-      }
-      var city = t.closest('[data-c2city]');
-      if (city) { boss2Sel = city.dataset.c2city; paintBoss(); HM.sfx('click'); return; }
-      var buy = t.closest('[data-c2buy]');
-      if (buy) {
-        var rb = HM.ch2BuyCharm(buy.dataset.c2buy, 1);
-        if (rb && rb.err) { toast(rb.err); HM.sfx('error'); }
-        else { toast('🧿 부적을 구매했어요 — 보유 ' + rb.count + '개'); HM.sfx('gem'); }
-        paintBoss(); return;
-      }
-      var load = t.closest('[data-c2load]');
-      if (load) {
-        var st0 = HM.ch2State().charms;
-        var id = load.dataset.c2load;
-        var cur = id === 'purify' ? st0.loadPurify : st0.loadForesight;
-        var rl = HM.ch2SetLoad(id, cur + (Number(load.dataset.d) || 0));
-        if (rl && rl.err) { toast(rl.err); HM.sfx('error'); }
-        paintBoss(); return;
-      }
-      var go2 = t.closest('[data-c2go]');
-      if (go2) {
-        if (go2.disabled) return;
-        var cityId = go2.dataset.c2go;
-        var r2 = HM.startBoss2(cityId);
-        if (r2.err) { toast(r2.err); HM.sfx('error'); paintBoss(); return; }
-        closeModal('bossModal');
-        toast('🚉 ' + r2.city + ' · ' + r2.boss.name + '전 시작!');
-        return;
-      }
-      if (t.closest('#c2Bank')) { closeModal('bossModal'); toast('홈의 통장 카드에서 출금한 뒤 다시 도전해 주세요'); return; }
-      if (t.closest('#c2ToCh1')) { bossTab = 1; paintBoss(); HM.sfx('click'); return; }
       var no = t.closest('[data-boss-no]');
       if (no) { bossConfirm = 0; paintBoss(); return; }
       var go = t.closest('[data-boss]');
@@ -2680,59 +2491,10 @@
   }
   HM.showBossResult = showBossResult;
 
-  /* v8.6.0 — 🚉 보스전 챕터2 「상경 일지」 결과 화면 */
-  function showBoss2Result(res, result) {
-    buildModals();
-    var m = $('boss2EndModal');
-    if (!m) {
-      m = document.createElement('div');
-      m.className = 'modal meta-modal';
-      m.id = 'boss2EndModal';
-      m.innerHTML = '<div class="sheet bossend"><div class="be-body" id="be2Body"></div></div>';
-      document.body.appendChild(m);
-    }
-    var body = $('be2Body');
-    if (!res || !res.ch2) {
-      if (body) body.innerHTML = '<h2 class="be-tt">상경 보스전 종료</h2>' +
-        '<div class="be-btns"><button type="button" data-be2-close="1">확인</button></div>';
-      openModal('boss2EndModal');
-      return;
-    }
-    var win = !!res.win;
-    var next = res.next;
-    body.innerHTML =
-      '<div class="be-hero ' + (win ? 'win' : 'lose') + '">' +
-        '<span class="be-mark">' + (win ? '🚉' : '💀') + '</span>' +
-        '<b class="be-tt">' + (win ? (res.id === 'seoul' ? '서울 정복!' : esc(res.city) + ' 클리어!') : '상경 패배…') + '</b>' +
-        '<span class="be-sub">' + esc((res.ic || '') + ' ' + res.city + ' · ' + res.name) + '</span>' +
-      '</div>' +
-      (win
-        ? '<div class="be-rewards">' +
-            (res.chips ? '<div class="be-rw"><span>💰 클리어 보상</span><b>+' + money(res.chips) + '원</b></div>' : '') +
-            (res.gems ? '<div class="be-rw"><span>💎 보석</span><b>+' + money(res.gems) + '</b></div>' : '') +
-            '<p class="be-note">' + (res.first ? '첫 클리어! 도시가 기록되었습니다' : '재도전 클리어 보상도 함께 지급됩니다') + '</p>' +
-          '</div>'
-        : '<p class="be-note">입장료 ' + money(res.fee) + '원은 돌려받지 못해요. 같은 도시에 다시 도전할 수 있습니다.</p>') +
-      (win && next
-        ? '<p class="be-bank">다음 도시 <b>' + esc(next.city + ' · ' + next.name) + '</b> 열림 · 입장료 ' + money(next.fee) + '원</p>'
-        : (win && !next ? '<p class="be-bank">🏆 상경 루트를 모두 정복했습니다!</p>' : '')) +
-      '<p class="be-bank">지갑 <b>' + money(HM.wallet()) + '</b>원 · 통장 <b>' + money(HM.bank()) + '</b>원 · 💎 ' + money(HM.gems()) + '</p>' +
-      '<div class="be-btns">' +
-        '<button type="button" class="be-home" data-be2-close="1">홈으로</button>' +
-        '<button type="button" class="be-again" data-be2-retry="' + res.id + '">다시 도전 · ' + money(res.fee) + '원</button>' +
-        (win && next ? '<button type="button" class="be-next" data-be2-retry="' + next.id + '">다음 도시 · ' + esc(next.city) + '</button>' : '') +
-      '</div>';
-    openModal('boss2EndModal');
-    HM.sfx(win ? 'rare' : 'lose');
-    paintAssets(); paintRank();
-  }
-  HM.showBoss2Result = showBoss2Result;
-
   function bindBossEnd() {
     document.addEventListener('click', function (e) {
       var t = e.target;
       if (t.closest && t.closest('[data-be-close]')) { closeModal('bossEndModal'); return; }
-      if (t.closest && t.closest('[data-be2-close]')) { closeModal('boss2EndModal'); return; }
       var r = t.closest && t.closest('[data-be-retry]');
       if (r) {
         var lv = Number(r.dataset.beRetry) || 0;
@@ -2740,15 +2502,6 @@
         if (res.err) { toast(res.err); HM.sfx('error'); return; }
         closeModal('bossEndModal');
         toast('보스 ' + res.boss.name + '전 시작!');
-        return;
-      }
-      var r2 = t.closest && t.closest('[data-be2-retry]');
-      if (r2) {
-        var cid = r2.dataset.be2Retry || '';
-        var res2 = HM.startBoss2(cid);
-        if (res2.err) { toast(res2.err); HM.sfx('error'); return; }
-        closeModal('boss2EndModal');
-        toast('🚉 ' + res2.city + ' · ' + res2.boss.name + '전 시작!');
       }
     });
   }
