@@ -1614,9 +1614,23 @@ button.pill:hover{background:rgba(255,255,255,.08); color:#eef6f0}
 /* 결과 창: '다음 핸드'는 항상 화면 아래에 보이게 (스크롤해도 유지) */
 #resultModal .sheet-actions{
   position:sticky; bottom:-14px; margin-top:2px; padding:8px 0 2px;
+  flex-direction:column; align-items:stretch; gap:7px;
   background:linear-gradient(180deg, rgba(10,26,20,0), #0a1a14 38%);
 }
-.res-hold{margin:8px 0 0; font-size:9.5px; color:#7e9488; text-align:center}
+.res-hold{margin:0; width:100%; font-size:9.5px; line-height:1.45; color:#a9bdb1; text-align:center;
+  padding:4px 8px; border-radius:8px; background:rgba(10,26,20,.9)}
+.res-hold[hidden]{display:none}
+/* v8.5.3 — 결과 창 + 나가기 예약: 「다음 핸드」 대신 1초 뒤 자동 퇴장 안내와 예약 취소 */
+.res-hold.reserving{
+  display:flex; flex-direction:column; gap:2px; padding:8px 10px; border-radius:10px;
+  border:1px solid rgba(239,203,131,.48); background:linear-gradient(180deg,#2b2415,#1b170e);
+  color:#ffe9b8; font-size:11.5px; font-weight:800; line-height:1.4;
+  box-shadow:0 4px 14px rgba(0,0,0,.45);
+}
+.res-hold.reserving .rh-sub{color:#cfdcd2; font-size:10px; font-weight:600}
+#resultModal .sheet-actions .btn{flex:0 0 auto; width:100%}
+.res-hold{flex:0 0 auto}
+#resultModal .sheet-actions .btn[hidden]{display:none}
 
 /* 넓은 화면: 결과 창을 넓혀 내 패와 1등 패를 나란히 (스크롤 없이 한눈에) */
 @media (min-width:900px){

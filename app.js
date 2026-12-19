@@ -2952,10 +2952,41 @@
     leaveReserveToken = (leaveReserveToken | 0) + 1;
     if (leaveReserveTimer) { clearTimeout(leaveReserveTimer); leaveReserveTimer = null; }
   }
+  function resultModalOpen() {
+    var m = $('resultModal');
+    return !!(m && !m.hidden);
+  }
+  /* v8.5.3 — 결과 창 + 나가기 예약 상태를 맞춘다.
+   *  · 예약 중이면 결과 창의 「다음 핸드」(온라인은 「다음 핸드/결과 닫기」) 버튼을 숨기고
+   *    1초 뒤 홈(온라인은 방)에서 나간다는 안내와 「예약 취소」 버튼만 보여 준다.
+   *  · 예약이 취소·해제되면 버튼을 다시 보이고 원래 안내 문구로 되돌린다. */
+  function syncResultReserve() {
+    var nb = $('btnNextHand');
+    if (!nb) return;
+    var hold = $('resultHold');
+    var cancel = $('btnResultCancelReserve');
+    var reserving = !!S.leaveReserve && resultModalOpen();
+    nb.hidden = reserving;
+    if (cancel) cancel.hidden = !reserving;
+    if (!hold) return;
+    if (reserving) {
+      var online = inOnlineRoom();
+      hold.hidden = false;
+      hold.classList.add('reserving');
+      hold.innerHTML = '<span class="rh-title">🚪 나가기 예약됨 · 1초 뒤 ' + (online ? '방에서' : '홈으로') + ' 나갑니다</span>' +
+        '<small class="rh-sub">계속 플레이하려면 「예약 취소」를 눌러 주세요</small>';
+    } else {
+      hold.classList.remove('reserving');
+      if (hold.dataset.defaultText != null) {
+        hold.textContent = hold.dataset.defaultText;
+        hold.hidden = hold.dataset.defaultHidden === '1';
+      }
+    }
+  }
   function dropLeaveReserve(silent) {
     S.leaveReserve = false;
     clearLeaveReserveTimer();
-    if (!silent) renderLeaveReserve();
+    if (!silent) renderLeaveReserve(); else syncResultReserve();
   }
   function renderLeaveReserve() {
     /* 새 판·다른 방으로 바뀌었으면 지난 판 예약은 내린다 */
@@ -2979,9 +3010,14 @@
     if (tx) tx.textContent = !live ? '나가기' : (S.leaveReserve ? '예약됨 ✕' : '나가기 예약');
     var bar = $('leaveBar');
     if (bar) bar.hidden = !(S.leaveReserve && !onHome());
+    syncResultReserve();
   }
   function toggleLeaveReserve() {
-    if (!handLiveForReserve()) return false;
+    /* v8.5.3 — 결과 창이 떠 있는 동안에는 취소만 받는다 (버튼은 숨기고 1초 뒤 자동 퇴장 중) */
+    if (!handLiveForReserve()) {
+      if (S.leaveReserve && resultModalOpen()) { dropLeaveReserve(); toast('나가기 예약을 취소했어요'); }
+      return false;
+    }
     S.leaveReserve = !S.leaveReserve;
     S.leaveReserveHand = S.table ? (S.table.handNo || 0) : 0;
     S.leaveReserveRoom = reserveRoomCode();
@@ -3848,8 +3884,8 @@
     }
     var hold = $('resultHold');
     if (hold) {
-      hold.hidden = S.mode === 'online';
-      hold.textContent = S.boss
+      var holdHidden = S.mode === 'online';
+      var holdText = S.boss
         ? (foeOut ? '보스 스택을 모두 가져왔어요 · 결과와 보상을 확인해 보세요'
           : (broke ? '내 스택을 모두 잃었어요 · 결과를 확인해 보세요'
             : '보스전 진행 중 · 다음 핸드를 누르면 계속해요'))
@@ -3858,6 +3894,11 @@
           : (broke ? '파산했어요 · 다음 핸드부터 관전 모드로 상대 패를 볼 수 있어요 ↕ 통장의 원을 환전하면 다시 참여해요'
             : (S.quick ? '빠른 대전 · 번 만큼만 통장에 적립돼요'
               : '천천히 봐도 돼요 · 다음 핸드는 직접 눌러 주세요')));
+      hold.dataset.defaultText = holdText;
+      hold.dataset.defaultHidden = holdHidden ? '1' : '';
+      hold.classList.remove('reserving');
+      hold.hidden = holdHidden;
+      hold.textContent = holdText;
     }
     /* v8.5.1 — 나가기 예약: 결과 창이 뜬 뒤 1초 후 자동 퇴장 타이머 */
     renderLeaveReserve();
@@ -4256,7 +4297,10 @@
     if (m) { m.hidden = false; }
     if (id !== 'onlineModal' && !isWide()) closeAnalysis();
   }
-  function closeModal(id) { var m = $(id); if (m) m.hidden = true; }
+  function closeModal(id) {
+    var m = $(id); if (m) m.hidden = true;
+    if (id === 'resultModal') syncResultReserve();
+  }
 
   function syncSegs() {
     Array.prototype.forEach.call($('countSeg').children, function (b) {
@@ -4802,6 +4846,8 @@
     });
     var cancelReserveBtn = $('btnCancelReserve');
     if (cancelReserveBtn) cancelReserveBtn.addEventListener('click', function () { if (S.leaveReserve) toggleLeaveReserve(); });
+    var resCancelBtn = $('btnResultCancelReserve');
+    if (resCancelBtn) resCancelBtn.addEventListener('click', function () { if (S.leaveReserve) toggleLeaveReserve(); });
     $('btnLeaveCancel').addEventListener('click', function () { closeModal('leaveModal'); });
     $('btnLeaveConfirm').addEventListener('click', function () { leaveToHome(); });
     $('btnHelper').addEventListener('click', function (e) {
