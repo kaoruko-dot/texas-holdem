@@ -1573,6 +1573,7 @@
   var bossConfirm = 0;
   function rewardText(b) {
     var out = [];
+    if (b.chips) out.push(money(b.chips) + '원');
     if (b.gems) out.push('💎 ' + b.gems);
     var rw = b.reward || {};
     if (rw.av) out.push('아바타 ' + (HM.itemOf('av', rw.av) || {}).name);
@@ -2474,6 +2475,7 @@
       '</div>' +
       (win
         ? '<div class="be-rewards">' +
+            (res.chips ? '<div class="be-rw"><span>💰 돈</span><b>+' + money(res.chips) + '원</b></div>' : '') +
             (res.gems ? '<div class="be-rw"><span>💎 보석</span><b>+' + money(res.gems) + '</b></div>' : '') +
             (itemTxt ? '<div class="be-rw"><span>해금</span><b>' + esc(itemTxt) + '</b></div>' : '') +
             (res.first ? '' : '<p class="be-note">이미 클리어한 단계라 보상은 없어요 · 클리어 보상은 단계당 1회</p>') +

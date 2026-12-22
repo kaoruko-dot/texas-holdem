@@ -500,37 +500,37 @@
       lv: 1, name: '루키', ic: '🎯', tone: 'b1', entry: 100000, sb: 10000, bb: 20000,
       style: { key: 'rookie', label: '공격적', aggr: 0.72, bluff: 0.16, tight: 0.0, callThresh: -0.04 },
       tag: '첫 테이블의 루키', note: '무턱대고 베팅하는 편 — 좋은 패에 콜하면 이겨요',
-      gems: 25, chips: 40000, reward: { ti: 't14', fr: '' }
+      gems: 35, chips: 100000, reward: { ti: 't14', fr: '' }
     },
     {
       lv: 2, name: '그라인더', ic: '🧊', tone: 'b2', entry: 300000, sb: 10000, bb: 20000,
       style: { key: 'grinder', label: '신중', aggr: 0.34, bluff: 0.06, tight: 0.12, callThresh: 0.06 },
       tag: '지치지 않는 신중파', note: '아무 패로도 들어오지 않아요 — 블러프로 흔들어 보세요',
-      gems: 40, chips: 120000, reward: { av: 'a9', ti: '' }
+      gems: 55, chips: 300000, reward: { av: 'a9', ti: '' }
     },
     {
       lv: 3, name: '블러퍼', ic: '🎭', tone: 'b3', entry: 600000, sb: 20000, bb: 40000,
       style: { key: 'bluffer', label: '블러프', aggr: 0.68, bluff: 0.32, tight: 0.06, callThresh: -0.02 },
       tag: '얼굴에 거짓말을 쓰는 자', note: '큰 베팅의 절반은 블러프 — 쉽게 접지 마세요',
-      gems: 70, chips: 360000, reward: { fr: 'f7', ti: '' }
+      gems: 95, chips: 700000, reward: { fr: 'f7', ti: '' }
     },
     {
       lv: 4, name: '카르텔', ic: '🕴️', tone: 'b4', entry: 1000000, sb: 50000, bb: 100000,
       style: { key: 'cartel', label: '계산', aggr: 0.52, bluff: 0.12, tight: 0.08, callThresh: 0.03 },
       tag: '확률로 사람을 이기는 자', note: '배당과 승률을 정확히 계산해요 — 팟 오즈를 지키세요',
-      gems: 110, chips: 1000000, reward: { av: 'a8', ti: '' }
+      gems: 150, chips: 1500000, reward: { av: 'a8', ti: '' }
     },
     {
       lv: 5, name: '하이롤러', ic: '🥂', tone: 'b5', entry: 2000000, sb: 100000, bb: 200000,
       style: { key: 'highroller', label: '압박', aggr: 0.82, bluff: 0.26, tight: 0.05, callThresh: -0.08 },
       tag: '칩을 두려워하지 않는 자', note: '계속 압박해 옵니다 — 강한 패를 기다렸다 받아치세요',
-      gems: 180, chips: 3000000, reward: { fr: 'f10', ti: '' }
+      gems: 240, chips: 4000000, reward: { fr: 'f10', ti: '' }
     },
     {
       lv: 6, name: '전설의 샤크', ic: '🦈', tone: 'b6', entry: 5000000, sb: 200000, bb: 400000,
       style: { key: 'shark', label: '냉혹', aggr: 0.7, bluff: 0.22, tight: 0.1, callThresh: 0.0 },
       tag: '라운지의 마지막 문지기', note: '성향을 바꿔 가며 덤벼요 — 한 번의 실수도 놓치지 않아요',
-      gems: 300, chips: 8000000, reward: { av: 'a17', fr: 'bf5', ti: 't5' }
+      gems: 400, chips: 12000000, reward: { av: 'a17', fr: 'bf5', ti: 't5' }
     }
   ];
 
