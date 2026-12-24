@@ -14,12 +14,13 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
-<link rel="manifest" href="./manifest.json?v=20261222a" />
-<link rel="stylesheet" href="./styles.css?v=20261222a" />
-<link rel="stylesheet" href="./meta.css?v=20261222a" />
-<meta name="holdem-build" content="20261222a" />
-<meta name="app-version" content="8.5.4" />
-<meta name="app-build" content="20261222a" />
+<link rel="manifest" href="./manifest.json?v=20261224a" />
+<link rel="stylesheet" href="./styles.css?v=20261224a" />
+<link rel="stylesheet" href="./meta.css?v=20261224a" />
+<link rel="stylesheet" href="./buzzer.css?v=20261224a" />
+<meta name="holdem-build" content="20261224a" />
+<meta name="app-version" content="8.6.0" />
+<meta name="app-build" content="20261224a" />
 <script>
 /* ===== 빌드(캐시) 버스팅 =====
  * GitHub Pages에 새 코드를 올려도 iOS Safari·홈 화면 앱(PWA)이 예전 app.js/online.js 를
@@ -29,7 +30,7 @@
  *     한 번만 새 주소로 다시 연다 (게임 중에는 끊지 않고 다음에 열 때 반영).
  */
 (function () {
-  var BUILD = '20261222a';
+  var BUILD = '20261224a';
   window.HOLDEM_BUILD = BUILD;
   function paint() {
     var el = document.getElementById('buildChip');
@@ -320,6 +321,24 @@
       <span class="heb-go" id="homeEventGo" aria-hidden="true">열기 ›</span>
     </button>
 
+          <!-- 미니게임 · 부저 잭팟 (온라인 최대 5인 · 홀덤 통장 연동) -->
+          <button class="mode-card m-buzzer" id="homeBuzzer" type="button" aria-label="미니게임 부저 잭팟 열기 — 최대 5인 · 통장 연동">
+            <span class="bz-card-ico" aria-hidden="true">
+              <svg viewBox="0 0 64 64" focusable="false">
+                <circle cx="32" cy="35" r="15" fill="none" stroke="#f0d79a" stroke-width="2.4"/>
+                <circle cx="32" cy="35" r="9.5" fill="#a3163c" stroke="#e04461" stroke-width="1.6"/>
+                <path d="M32 12v4.5M32 25v1.5M20 35h2.6M41.4 35h2.6" stroke="#f0d79a" stroke-width="2" stroke-linecap="round"/>
+                <path d="M15 53h34" stroke="#7fd6ab" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M23 53c0-4.4 4-7.5 9-7.5s9 3.1 9 7.5" fill="none" stroke="#7fd6ab" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="mbody">
+              <b class="mtitle">부저 잭팟 <span class="bz-mini">미니게임</span></b>
+              <span class="msub">최대 5인 · 통장 연동 · 비밀 최소 상금 부저</span>
+            </span>
+            <span class="bz-card-go" aria-hidden="true">열기 ›</span>
+          </button>
+
     <!-- 메인 3단 -->
     <div class="home-grid">
 
@@ -488,7 +507,7 @@
         <button class="pill util-key" type="button" id="homeSave">💾 저장 코드</button>
         <button class="pill util-key" type="button" id="homeAchBar">🏅 업적 <b>0/40</b></button>
         <button class="pill" type="button" id="homeHistoryList">📜 최근 10핸드</button>
-        <button class="pill ver-pill" type="button" id="verChip" title="📋 패치 노트">📋 <b id="verChipText">v8.5.4</b></button>
+        <button class="pill ver-pill" type="button" id="verChip" title="📋 패치 노트">📋 <b id="verChipText">v8.6.0</b></button>
       </nav>
 
       <div class="invite" id="inviteBar">
@@ -725,14 +744,266 @@
   </div>
 </div>
 
+
+<!-- ===== 부저 잭팟 (미니게임 · 온라인 최대 5인 · 홀덤 계정·통장 연동) v8.6.0 ===== -->
+<div id="bzOverlay" class="bz-root" hidden aria-label="부저 잭팟">
+  <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false">
+    <defs>
+      <g id="g-stroke" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></g>
+    </defs>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-login" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5"/><circle cx="12" cy="3.5" r="1.2"/><path d="M9 13h.01M15 13h.01"/><path d="M9 17h6"/><path d="M2 13v3M22 13v3"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="i-volume-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+    <symbol id="i-coins" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18"/><path d="M4 8l4.2 4L12 5l3.8 7L20 8l-1.6 8H5.6z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><path d="M12 15v2"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.3 2.9-5.5 6.5-5.5s6.5 2.2 6.5 5.5"/><path d="M16 5.2a3.2 3.2 0 0 1 0 5.6"/><path d="M18.5 14.8c1.9.8 3 2.6 3 5.2"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7.5"/><circle cx="12" cy="13" r="3.2"/><path d="M12 2v2.5M5.2 5.8l1.6 1.6M18.8 5.8l-1.6 1.6"/></symbol>
+  </svg>
+
+  <!-- ===== 입장: 바이인 · 방 만들기 · 코드 입장 ===== -->
+  <section id="bz-scr-entry" class="screen home-screen">
+    <header class="bz-topbar">
+      <button id="bzBtnClose" class="icon-btn" type="button" aria-label="닫기"><svg class="ic" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+      <h2 class="topbar-title">부저 잭팟</h2>
+      <span class="code-chip" id="bzBankChip">🏦 통장 —</span>
+      <button class="icon-btn sound-toggle" type="button" aria-label="효과음 끄기">
+        <svg class="ic ic-sound-on" aria-hidden="true"><use href="#i-volume"/></svg>
+        <svg class="ic ic-sound-off" aria-hidden="true"><use href="#i-volume-off"/></svg>
+      </button>
+    </header>
+    <div class="bz-scroll">
+      <header class="home-head">
+        <div class="logo-kicker">BUZZER JACKPOT</div>
+        <h1 class="logo-title">부저 잭팟</h1>
+        <p class="logo-sub">비밀 최소 상금을 넘긴 순간, 가장 먼저 눌러라</p>
+      </header>
+
+      <div id="bzLoginNote" class="bz-card login-note" hidden>
+        <b>온라인 부저 잭팟은 홀덤 로그인 후 이용할 수 있어요</b>
+        <p>홀덤 계정의 원화 통장과 연결돼요. 로그인하면 통장에서 <b>들고 들어갈 금액(바이인)</b>만큼만 가져가 최대 5명이 함께 즐길 수 있어요.</p>
+        <button id="bzBtnLogin" class="bz-btn bz-btn-primary bz-btn-big" type="button"><svg class="ic" aria-hidden="true"><use href="#i-login"/></svg><span>홀덤 로그인하기</span></button>
+      </div>
+
+      <div class="bz-card home-card" id="bzEntryCard">
+        <div class="buyin-block">
+          <label class="bz-field" for="bzBuyIn">
+            <span>들고 들어갈 금액 (바이인)</span>
+          </label>
+          <div class="buyin-input-row">
+            <input id="bzBuyIn" type="text" inputmode="numeric" maxlength="12" placeholder="최소 1,000원" autocomplete="off" spellcheck="false" aria-label="들고 들어갈 금액 (바이인)" />
+            <span class="won">원</span>
+          </div>
+          <div class="quick-row" id="bzQuickRow" role="group" aria-label="바이인 금액 빠른 선택">
+            <button type="button" class="chip" data-bz-quick="25">25%</button>
+            <button type="button" class="chip" data-bz-quick="50">50%</button>
+            <button type="button" class="chip" data-bz-quick="100">전액</button>
+          </div>
+          <p class="buyin-preview" id="bzBuyInPreview">통장 잔액 —</p>
+          <p class="tiny">들고 들어간 금액이 <b>부저 보유금(stack)</b>이 돼요. 남은 통장은 안전하게 보관되고, 베팅·시간 차감·패널티는 보유금에서만 빠져요. 방을 나가면 남은 보유금 전액이 통장으로 돌아옵니다.</p>
+        </div>
+        <button id="bzBtnCreate" class="bz-btn bz-btn-primary bz-btn-big" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>방 만들기</span></button>
+        <div class="join-row">
+          <input id="bzCodeInput" type="text" maxlength="4" placeholder="방 코드" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="방 코드 4자리" />
+          <button id="bzBtnJoin" class="bz-btn bz-btn-secondary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-login"/></svg><span>코드로 입장</span></button>
+        </div>
+        <p class="home-note">최대 5인 · 홀덤 계정·통장 연동 · 초기 베팅은 참가자 평균 보유금의 10% 자동 계산 · 비밀 최소 상금은 시작 상금의 100%~1,000%</p>
+      </div>
+
+      <div class="bz-card rules-card">
+        <h2><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span>게임 방법</span></h2>
+        <ol class="rules-list">
+          <li>방을 만들거나 들어갈 때 <b>통장에서 들고 들어갈 금액(바이인)</b>을 정합니다. 그 금액이 <b>부저 보유금(stack)</b>이 되고, 남은 통장은 그대로 안전하게 보관돼요.</li>
+          <li>라운드가 시작되면 <b>초기 베팅금 = 참가자 평균 보유금의 10%</b>가 자동으로 정해집니다. 각자 <b>초기 베팅금(부족하면 보유금 전액)</b>을 내고, 시작 상금은 참가자들이 낸 베팅금 합계예요.</li>
+          <li>생존 중인 참가자는 매초 <b>초기 베팅금의 5%</b>씩 <b>보유금에서만</b> 실시간으로 차감됩니다. 상금은 그만큼 계속 오르고 <b>시간 제한은 없어요</b>. 보유금이 0원이 되면 차감이 멈추고 남은 통장은 절대 건드리지 않아요.</li>
+          <li>라운드 시작 때 시스템이 <b>비밀 최소 상금</b>을 시작 상금의 <b>100% ~ 1,000%</b> 사이 어딘가에 숨겨 둡니다. 아무도 그 값을 모릅니다.</li>
+          <li>비밀 최소 상금에 닿기 <b>전에</b> 부저를 누르면 <b>즉시 탈락</b> + 탈락 시점 실시간 보유금의 <b>10%</b>가 패널티로 상금에 보태집니다.</li>
+          <li>비밀 최소 상금에 닿은 <b>뒤</b> 가장 먼저 부저를 누르면 <b>상금 전액 독식</b>, 라운드 즉시 종료! 다른 사람이 모두 조기 탈락해 <b>한 명만 남으면</b> 최후 생존자 <b>자동 우승</b>이에요.</li>
+          <li>라운드가 끝나면 정산된 보유금이 내 몫으로 바로 반영되고, 숨겨졌던 비밀 최소 상금이 공개되며 커밋 해시로 공정성을 검증할 수 있어요.</li>
+          <li><b>방을 나가면 남은 보유금 전액이 통장으로 돌아갑니다.</b> (입장 전 통장 = 라운드 중 남은 통장 + 보유금 = 퇴장 후 통장)</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 대기실 ===== -->
+  <section id="bz-scr-lobby" class="screen lobby-screen" hidden>
+    <header class="bz-topbar">
+      <button id="bzBtnLobbyLeave" class="icon-btn" type="button" aria-label="방 나가기"><svg class="ic" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+      <h2 class="topbar-title">대기실</h2>
+      <span id="bzLobbyCodeChip" class="code-chip">····</span>
+      <button class="icon-btn sound-toggle" type="button" aria-label="효과음 끄기">
+        <svg class="ic ic-sound-on" aria-hidden="true"><use href="#i-volume"/></svg>
+        <svg class="ic ic-sound-off" aria-hidden="true"><use href="#i-volume-off"/></svg>
+      </button>
+    </header>
+    <div class="lobby-body" id="bzLobbyScroll">
+      <div class="bz-card invite-card">
+        <div class="invite-label">방 코드 · 친구에게 알려 주세요</div>
+        <div class="invite-code" id="bzLobbyCodeBig">····</div>
+        <button id="bzBtnCopyLink" class="bz-btn bz-btn-secondary bz-btn-sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg><span>초대 링크 복사</span></button>
+      </div>
+
+      <div class="bz-card players-card">
+        <h3><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg><span>참가자</span><span id="bzLobbyCount" class="muted count-pill">0/5</span></h3>
+        <div id="bzLobbyPlayers" class="lobby-players"></div>
+      </div>
+
+      <div class="bz-card stack-card">
+        <h3><svg class="ic" aria-hidden="true"><use href="#i-coins"/></svg><span>내 보유금 · 통장</span></h3>
+        <div class="stack-split">
+          <div class="stack-half"><span class="shl">부저 보유금<span>stack</span></span><b id="bzMyStack">0원</b></div>
+          <div class="stack-half bank"><span class="shl">남은 통장<span>안전 보관</span></span><b id="bzMyBank">0원</b></div>
+        </div>
+        <div class="refill-row" id="bzRefillRow">
+          <input id="bzAddInput" type="text" inputmode="numeric" maxlength="12" placeholder="추가 충전 금액 (원)" autocomplete="off" spellcheck="false" aria-label="추가 충전 금액" />
+          <button id="bzBtnAddStack" class="bz-btn bz-btn-secondary bz-btn-sm" type="button"><span>＋ 충전</span></button>
+        </div>
+        <p class="tiny" id="bzStackNote">추가 충전은 대기실에서만 돼요(라운드 중에는 변경 불가). 방을 나가면 남은 보유금 전액이 통장으로 돌아갑니다.</p>
+      </div>
+
+      <div class="bz-card auto-bet-card" id="bzAutoBetCard">
+        <h3><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span>초기 베팅금 자동 계산</span></h3>
+        <div class="ab-lines" id="bzAutoBetBody"></div>
+      </div>
+
+      <div class="lobby-actions">
+        <button id="bzBtnStartRound" class="bz-btn bz-btn-primary bz-btn-big" type="button"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>라운드 시작</span></button>
+      </div>
+      <p id="bzLobbyHint" class="hint-line"></p>
+      <button id="bzBtnLeaveRoom" class="bz-btn bz-btn-ghost bz-btn-sm" type="button"><span>방 나가기 (남은 보유금 통장으로 반환)</span></button>
+    </div>
+  </section>
+
+  <!-- ===== 게임 진행 ===== -->
+  <section id="bz-scr-play" class="screen play-screen" hidden>
+    <header class="bz-topbar">
+      <button id="bzBtnPlayLeave" class="icon-btn" type="button" aria-label="나가기"><svg class="ic" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+      <span class="round-chip">라운드 <b id="bzPlayRoundNo">1</b></span>
+      <span id="bzPlayCodeChip" class="code-chip">····</span>
+      <button class="icon-btn sound-toggle" type="button" aria-label="효과음 끄기">
+        <svg class="ic ic-sound-on" aria-hidden="true"><use href="#i-volume"/></svg>
+        <svg class="ic ic-sound-off" aria-hidden="true"><use href="#i-volume-off"/></svg>
+      </button>
+    </header>
+    <div class="play-main">
+      <div class="play-left">
+        <div class="pot-zone" id="bzPotZone">
+          <div class="pot-label"><span>현재 상금</span><span class="pot-mult" id="bzPotMult">×1.00</span></div>
+          <div class="pot-amount" id="bzPotAmount">0<span class="pot-won">원</span></div>
+          <div class="pot-sub"><span id="bzPotRate">매초 +0원</span><span class="dot">·</span><span id="bzPotElapsed">0.0초 경과</span></div>
+          <div class="pot-drain" id="bzPotDrain">생존 0명 · 각자 -0원/초 → 상금 +0원/초</div>
+        </div>
+        <div class="players-strip" id="bzPlayersStrip"></div>
+      </div>
+      <div class="buzzer-zone">
+        <div id="bzPlayStatus" class="play-status" hidden></div>
+        <button id="bzBuzzerBtn" class="buzzer" type="button" aria-label="부저 누르기">
+          <span class="buzzer-bezel" aria-hidden="true"></span>
+          <span class="buzzer-dome" aria-hidden="true"></span>
+          <span class="buzzer-ring" aria-hidden="true"></span>
+          <span class="buzzer-core">
+            <span class="buzzer-title" id="bzBuzzerTitle">부저</span>
+            <span class="buzzer-sub" id="bzBuzzerSub">지금 누르기</span>
+          </span>
+        </button>
+        <p class="buzzer-hint" id="bzBuzzerHint">너무 일찍 누르면 탈락! · 비밀 최소 상금은 아무도 몰라요</p>
+      </div>
+    </div>
+  </section>
+
+  <div id="bzFlash" class="flash" aria-hidden="true"></div>
+  <div id="bzPressToast" class="press-toast" aria-hidden="true"></div>
+
+  <!-- ===== 결과: 비밀 최소 상금 공개 + 정산 내역 ===== -->
+  <section id="bz-scr-result" class="screen result-screen" hidden>
+    <header class="bz-topbar">
+      <button id="bzBtnResLeave" class="icon-btn" type="button" aria-label="나가기"><svg class="ic" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+      <span class="round-chip">라운드 <b id="bzResRoundNo">1</b> 결과</span>
+      <span id="bzResCodeChip" class="code-chip">····</span>
+      <button class="icon-btn sound-toggle" type="button" aria-label="효과음 끄기">
+        <svg class="ic ic-sound-on" aria-hidden="true"><use href="#i-volume"/></svg>
+        <svg class="ic ic-sound-off" aria-hidden="true"><use href="#i-volume-off"/></svg>
+      </button>
+    </header>
+    <div class="result-scroll" id="bzResultScroll">
+      <div class="result-hero" id="bzResultHero">
+        <div class="result-kicker" id="bzResKicker">라운드 종료</div>
+        <h2 class="result-winner" id="bzResWinner">우승!</h2>
+        <div class="res-winpot" id="bzResWinPot">+0원</div>
+        <div class="res-winsub" id="bzResWinSub"></div>
+      </div>
+
+      <div class="bz-card gauge-card">
+        <div class="gauge-head">
+          <span class="gauge-title"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><span>비밀 최소 상금 공개</span></span>
+          <span class="gauge-mult" id="bzGaugeSecretMult">×?</span>
+          <strong id="bzGaugeSecret">???</strong>
+        </div>
+        <div class="gauge" id="bzGauge">
+          <div class="gauge-track">
+            <div class="gauge-fill" id="bzGaugeFill"></div>
+            <div class="gauge-mark gauge-mark-start" id="bzMarkStart"><i></i><span>시작</span></div>
+            <div class="gauge-mark gauge-mark-cap" id="bzMarkCap"><i></i><span>1,000% 상한</span></div>
+            <div class="gauge-mark gauge-mark-secret" id="bzMarkSecret"><i></i><span>비밀 최소</span></div>
+            <div class="gauge-mark gauge-mark-win" id="bzMarkWin"><i></i><span>우승</span></div>
+          </div>
+        </div>
+        <div class="gauge-legend">
+          <div><b>시작 상금</b><span id="bzLgStart">-</span></div>
+          <div><b>비밀 최소 상금</b><span id="bzLgSecret">-</span></div>
+          <div><b>우승 상금</b><span id="bzLgWin">-</span></div>
+          <div><b>패널티 합계</b><span id="bzLgPenalty">-</span></div>
+        </div>
+        <div class="gauge-verify" id="bzGaugeVerify">커밋 해시 검증 중…</div>
+      </div>
+
+      <div class="bz-card breakdown-card">
+        <h3><svg class="ic" aria-hidden="true"><use href="#i-coins"/></svg><span>정산 내역</span></h3>
+        <div id="bzResEntries" class="res-entries"></div>
+        <p class="tiny" id="bzResHashLine"></p>
+      </div>
+
+      <div class="result-actions" id="bzResActions">
+        <button id="bzBtnNextRound" class="bz-btn bz-btn-primary bz-btn-big" type="button"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>다음 라운드</span></button>
+        <button id="bzBtnToLobby" class="bz-btn bz-btn-secondary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span>대기실로</span></button>
+        <button id="bzBtnResultLeave" class="bz-btn bz-btn-ghost" type="button"><svg class="ic" aria-hidden="true"><use href="#i-arrow-left"/></svg><span>방 나가기</span></button>
+      </div>
+      <p id="bzResWait" class="wait-text" hidden></p>
+      <p id="bzResBank" class="wait-text" hidden></p>
+    </div>
+  </section>
+
+  <!-- 토스트 -->
+  <div id="bzToast" class="bz-toast" hidden role="status" aria-live="polite">
+    <span id="bzToastMsg"></span>
+    <button id="bzToastAct" class="bz-toast-action" type="button" hidden></button>
+    <button id="bzToastClose" class="bz-toast-close" type="button" aria-label="닫기">✕</button>
+  </div>
+  <!-- 로딩 가림막 -->
+  <div id="bzBusy" class="busy" hidden><div class="busy-box"><span class="spinner"></span><span id="bzBusyMsg">연결 중…</span></div></div>
+</div>
+
 <div class="toast" id="toast" hidden></div>
-<script src="./engine.js?v=20261222a"></script>
-<script src="./app.js?v=20261222a"></script>
-<script src="./qr.js?v=20261222a"></script>
-<script src="./online.js?v=20261222a"></script>
-<script src="./meta-catalog.js?v=20261222a"></script>
-<script src="./meta-core.js?v=20261222a"></script>
-<script src="./meta-ui.js?v=20261222a"></script>
-<script src="./update.js?v=20261222a"></script>
+<script src="./engine.js?v=20261224a"></script>
+<script src="./app.js?v=20261224a"></script>
+<script src="./qr.js?v=20261224a"></script>
+<script src="./online.js?v=20261224a"></script>
+<script src="./meta-catalog.js?v=20261224a"></script>
+<script src="./meta-core.js?v=20261224a"></script>
+<script src="./meta-ui.js?v=20261224a"></script>
+<script src="./buzzer-engine.js?v=20261224a"></script>
+<script src="./buzzer-audio.js?v=20261224a"></script>
+<script src="./buzzer-online.js?v=20261224a"></script>
+<script src="./buzzer-ui.js?v=20261224a"></script>
+<script src="./update.js?v=20261224a"></script>
 </body>
 </html>
