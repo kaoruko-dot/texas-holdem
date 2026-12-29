@@ -365,21 +365,47 @@
     stopJudgeLoop();
   }
 
-  function cleanupRoomIfAlone(code, uid) {
-    var playersRef = db().ref(roomPath(code, 'players'));
-    return playersRef.once('value').then(function (snap) {
+  function removeRoomNodes(code) {
+    var base = db().ref(roomPath(code));
+    return Promise.all([
+      base.child('meta').remove().catch(function () { }),
+      base.child('players').remove().catch(function () { }),
+      base.child('round').remove().catch(function () { }),
+      base.child('secret').remove().catch(function () { })
+    ]);
+  }
+  /* v8.6.1 — 방장이 나가도 다른 참가자가 남아 있으면 방을 지우지 않고 방장을 넘긴다.
+   *  · 접속 중(online !== false, 하트비트 살아 있음) 사람을 먼저, 없으면 가장 먼저 들어온 사람.
+   *  · 남은 사람이 0명일 때만 방 노드를 정리한다. */
+  function afterPlayerRemoved(code, uid) {
+    return db().ref(roomPath(code, 'players')).once('value').then(function (snap) {
       var all = snap.val() || {};
-      var others = Object.keys(all).filter(function (u) { return u !== uid; });
-      if (others.length > 0) return;
-      var base = db().ref(roomPath(code));
-      return Promise.all([
-        base.child('meta').remove().catch(function () { }),
-        base.child('players').remove().catch(function () { }),
-        base.child('round').remove().catch(function () { }),
-        base.child('secret').remove().catch(function () { })
-      ]);
+      var others = Object.keys(all).filter(function (u) { return u !== uid && all[u]; });
+      if (!others.length) return removeRoomNodes(code);
+      return db().ref(roomPath(code, 'meta')).once('value').then(function (ms) {
+        var meta = ms.val();
+        if (!meta || meta.hostUid !== uid) return null;
+        var now = serverNow();
+        var fresh = others.filter(function (u) {
+          var p = all[u];
+          return p && p.online !== false && (!p.lastSeen || (now - Number(p.lastSeen) <= E.HOST_STALE_MS));
+        });
+        var pool = (fresh.length ? fresh : others).slice().sort(function (a, b) {
+          return (Number(all[a].joinedAt) || 0) - (Number(all[b].joinedAt) || 0);
+        });
+        var pick = pool[0];
+        if (!pick) return null;
+        return db().ref(roomPath(code, 'meta')).transaction(function (cur) {
+          if (!cur || cur.hostUid !== uid) return;
+          cur.hostUid = pick;
+          cur.hostName = (all[pick] && all[pick].name) || myName();
+          cur.updatedAt = serverNow();
+          return cur;
+        });
+      });
     }).catch(function () { });
   }
+  function cleanupRoomIfAlone(code, uid) { return afterPlayerRemoved(code, uid); }
 
   /* 방 나가기: (진행 중이면 자동 부저→탈락 정산) → 남은 stack 을 통장으로 반환 → 내 자리 정리 */
   O.leaveRoom = function () {
@@ -412,7 +438,7 @@
         var stack = my ? Math.max(0, floor(my.stack)) : 0;
         return pref.remove().catch(function () { }).then(function () {
           if (stack > 0) addBank(stack);
-          return cleanupRoomIfAlone(code, uid).then(function () {
+          return afterPlayerRemoved(code, uid).then(function () {
             O.code = null; O.meta = null; O.players = null; O.round = null; O.isHost = false; O.leaving = false; O.refs = null;
             clearActive();
             return { stack: stack, code: code };

@@ -24,9 +24,10 @@
   };
   var ID_DOMAIN = 'allowance.app';
   var MOCK = /[?&]mock=1/.test(location.search);
-  var TURN_LIMIT_MS = 30000;        // 내 턴 제한 (연결 중)
-  var AWAY_LIMIT_MS = 60000;        // 연결이 끊긴 사람의 복귀 대기 1분
-  var AWAY_STALE_MS = 22000;        // 하트비트가 이 시간보다 오래되면 '자리 비움'으로 본다
+  var TURN_LIMIT_MS = 30000;        // 내 턴 제한
+  /* v8.6.1 — 연결이 끊긴 사람의 '재접속 대기' 유예시간은 없다.
+   *  하트비트가 AWAY_STALE_MS 를 넘기거나 onDisconnect(0) 신호가 오면 즉시 나감 처리한다. */
+  var AWAY_STALE_MS = 22000;        // 하트비트가 이 시간보다 오래되면 '연결 끊김'으로 보고 즉시 나감 처리
   var HOST_STALE_MS = 15000;        // 방장 하트비트가 이만큼 끊기면 다음 사람이 이어받는다
   var HOST_TICK_MS = 2500;          // 워치독 점검 주기
   var STALL_MS = 20000;             // 턴이 이만큼 그대로면 교착으로 보고 자동 복구
@@ -104,6 +105,8 @@
     pubDirty: false,          // 쓰는 중에 상태가 또 바뀜 → 끝나면 최신 상태를 한 번 더
     pubBusy: null,            // 진행 중인 상태 쓰기 promise
     pubSig: '',               // 마지막으로 올린 상태 서명 (같은 내용 재전송 방지)
+    reapBusy: false, reapAt: 0,   // v8.6.1 — 연결 끊김 참가자 정리 중복 방지
+    evictedCode: '', evictedNoticeShown: ''   // v8.6.1 — 연결 끊김으로 나감 처리된 뒤 안내
   };
 
   /* ================= Firebase 로딩 / 인증 ================= */
@@ -409,6 +412,17 @@
     return run;
   }
 
+  /* v8.6.1 — 방장이 나갈 때 다음 방장: 접속(하트비트)이 살아 있는 사람을 먼저 고른다 */
+  function pickNextHost(humans, presence, now) {
+    var pres = presence || {};
+    var t = now || Date.now();
+    var fresh = humans.filter(function (s) {
+      var v = Number(pres[s.uid] || 0);
+      return v > 0 && (t - v) <= HOST_STALE_MS;
+    });
+    return fresh[0] || humans[0];
+  }
+
   function FirestoreBackend() { }
   FirestoreBackend.prototype.ref = function (path) { return O.db.doc(path); };
   FirestoreBackend.prototype.get = function (path) {
@@ -480,8 +494,12 @@
         var data = snap.data() || {};
         var seats = (data.seats || []).filter(function (s) { return s.uid !== uid; });
         var patch = { seats: seats, updatedAt: Date.now() };
-        var humans = seats.filter(function (s) { return !s.isBot; });
-        if (data.hostUid === uid && humans.length) { patch.hostUid = humans[0].uid; patch.hostName = humans[0].name; }
+        var humans = seats.filter(function (s) { return s && !s.isBot && s.uid; });
+        /* v8.6.1 — 남은 사람이 있으면 방을 끝내지 않고 방장을 넘긴다 (접속 중인 사람 우선) */
+        if (data.hostUid === uid && humans.length) {
+          var pick = pickNextHost(humans, data.presence, Date.now());
+          patch.hostUid = pick.uid; patch.hostName = pick.name;
+        }
         if (!humans.length) { patch.status = 'ended'; }
         tx.update(ref, patch);
         data.seats = seats;
@@ -1019,8 +1037,12 @@
         if (!data) return null;
         var seats = asArr(data.seats).filter(function (s) { return s && s.uid !== uid; });
         var patch = { seats: rtClean(seats), updatedAt: Date.now() };
-        var humans = seats.filter(function (s) { return s && !s.isBot; });
-        if (data.hostUid === uid && humans.length) { patch.hostUid = humans[0].uid; patch.hostName = humans[0].name; }
+        var humans = seats.filter(function (s) { return s && !s.isBot && s.uid; });
+        /* v8.6.1 — 남은 사람이 있으면 방을 끝내지 않고 방장을 넘긴다 (접속 중인 사람 우선) */
+        if (data.hostUid === uid && humans.length) {
+          var pick = pickNextHost(humans, data.presence, Date.now());
+          patch.hostUid = pick.uid; patch.hostName = pick.name;
+        }
         if (!humans.length) patch.status = 'ended';
         return patch;
       });
@@ -1843,6 +1865,7 @@
       }
     })().then(function () {
       O.isHost = true; O.myRoomSeat = 0; O.phase = 'waiting';
+      O.evictedCode = ''; O.evictedNoticeShown = '';
       subscribeRoom();
       try { history.replaceState(null, '', location.pathname + '?room=' + O.roomId); } catch (e) { /* ignore */ }
       paintOnline();
@@ -1895,6 +1918,7 @@
         var room = await O.backend.join(roomPath(), { uid: O.uid, name: nick(), chips: myChips, isBot: false, decor: myDecor() });
         O.room = room; O.phase = room && room.status === 'playing' ? 'playing' : 'waiting';
         O.isHost = !!(room && room.hostUid === O.uid);
+        O.evictedCode = ''; O.evictedNoticeShown = '';
         O.nearbyMode = false; O.nearbyState = 'idle';
         var mine = ((room && room.seats) || []).filter(function (s) { return s.uid === O.uid; })[0];
         O.myRoomSeat = mine ? mine.seat : -1;
@@ -1980,6 +2004,7 @@
   function leaveRoom(silent) {
     var id = O.roomId;
     var uid = O.uid;
+    O.reapBusy = false; O.reapAt = 0;
     // 진행 중인 판은 나가기 전에 이번 판 손익을 내 보유 칩에 정산
     if (App && App.settleLeave) App.settleLeave();
     // v8.2.1 — 나가기 직전 잔고(특히 파산 0원)를 서버·순위표에 바로 남긴다
@@ -2015,6 +2040,21 @@
       if (!App.S.table || App.S.table.phase === 'idle') App.openSettings('게임 설정');
     }
     paintOnline();
+  }
+
+  /* v8.6.1 — 연결이 끊겨 방에서 나감 처리된 사람에게 안내하고 다시 입장/홈으로 갈 수 있게 한다 */
+  function onEvictedFromRoom(code) {
+    var c = String(code || '');
+    if (O.evictedNoticeShown === c && O.phase === 'evicted') return;
+    O.evictedNoticeShown = c;
+    toast('연결이 끊겨 방에서 나감 처리됐어요');
+    leaveRoom(true);
+    O.phase = 'evicted';
+    O.evictedCode = c;
+    O.error = '';
+    try { App.setModeUI('online'); } catch (e) { /* ignore */ }
+    paintOnline();
+    try { App.openModal('onlineModal'); } catch (e) { /* ignore */ }
   }
 
   /* 파산한 참가자: 통장에서 꺼낸 칩으로 '다음 핸드부터 다시 앉기' 요청
@@ -2060,6 +2100,12 @@
       toast(room.closedBy === 'auto' ? '오래 접속이 없던 방이라 정리했어요' : '방장이 방을 닫았어요');
       leaveRoom(true); return;
     }
+    /* v8.6.1 — 방은 살아 있는데 내 좌석이 사라졌다 = 연결 끊김 등으로 나감 처리됨.
+     *  (참가자 목록 정리·방장 교체로 내 자리가 빠진 경우) 깔끔하게 안내하고 다시 입장/홈으로 갈 수 있게 한다. */
+    if (!mine && (O.phase === 'waiting' || O.phase === 'playing')) {
+      onEvictedFromRoom(room.code || O.roomId);
+      return;
+    }
 
     // 방장이 바뀌었다
     if (wasHost && !O.isHost) {
@@ -2069,12 +2115,13 @@
         toast('방장이 ' + (room.hostName || '다른 사람') + '님으로 바뀌었어요');
       }
     }
-    if (!wasHost && O.isHost) adoptHostRole(room);
+    if (!wasHost && O.isHost) { adoptHostRole(room); evictDisconnected(true); }
 
     if (room.status === 'waiting') {
       O.phase = 'waiting';
       $('roomBar').hidden = true;
       if (O.engine && O.isHost) { /* 대기 중에는 테이블을 쓰지 않는다 */ }
+      if (O.isHost) evictDisconnected();
       paintOnline();
       return;
     }
@@ -2094,8 +2141,9 @@
         });
         // 진행 중에 새로 들어온 사람은 '참가 대기' 좌석으로 바로 보여 준다
         showPendingSeats();
-        if (gone.length) { handleLeftSeats(gone); return; }
+        if (gone.length) { handleLeftSeats(gone); evictDisconnected(); return; }
       }
+      evictDisconnected();
       var pa = room.game && room.game.pendingAction;
       if (pa) handlePending();
       paintOnline();
@@ -2120,8 +2168,18 @@
 
   /* 방장 권한을 넘겨받았을 때: 방 상태로 테이블을 다시 만들고 진행을 이어간다 */
   function adoptHostRole(room) {
-    var seats = (room.seats || []).filter(function (s) { return s && !s.left; })
-      .slice().sort(function (a, b) { return a.seat - b.seat; });
+    var now0 = Date.now();
+    var prevH = room.prevHostUid || null;
+    /* v8.6.1 — 방장이 끊겨 이어받은 직후: 끊긴 이전 방장 좌석은 새 테이블에서 뺀다
+     *  (HOST_STALE_MS 기준. 일반 참가자는 하트비트가 AWAY_STALE_MS 만료됐을 때만 뺀다) */
+    var seats = (room.seats || []).filter(function (s) {
+      if (!s || s.left) return false;
+      if (s.uid && s.uid !== O.uid && !s.isBot) {
+        var th = (s.uid === prevH) ? HOST_STALE_MS : AWAY_STALE_MS;
+        if (presenceOfflineIn(room, s.uid, now0, th)) return false;
+      }
+      return true;
+    }).slice().sort(function (a, b) { return a.seat - b.seat; });
     if (!seats.length) return;
     var g = room.game || {};
     var prev = g.seats || [];
@@ -2139,9 +2197,15 @@
     var defs = seats.map(function (s) {
       var at = idxOf(s.seat);
       var src = at >= 0 ? prev[at] : null;
-      var chips = Number(s.chips || 0);
-      // 진행 중이던 판은 이어갈 수 없다(덱을 모른다) → 베팅을 돌려주고 새 판으로
-      if (handLive && src && typeof src.totalBet === 'number') chips += Number(src.totalBet || 0);
+      /* v8.6.1 — 칩 기준은 공개 상태의 좌석 값(현재 판이면 칩+이번 판 베팅을 돌려준 스택).
+       *  방 문서 좌석 칩은 판 시작 시점 값이라 거기에 totalBet 을 또 더하면 칩이 부풀었다.
+       *  공개 상태에 없는 좌석(중도 입장 대기 등)은 방 문서 좌석 칩을 그대로 쓴다. */
+      var chips;
+      if (src && typeof src.chips === 'number') {
+        chips = Number(src.chips || 0) + (handLive ? Number(src.totalBet || 0) : 0);
+      } else {
+        chips = Number(s.chips || 0);
+      }
       return { name: s.name || '플레이어', isBot: !!s.isBot, uid: s.uid || null, chips: Math.max(0, chips), decor: s.decor || null };
     });
     var rsb = normSb(room.sb);
@@ -2235,10 +2299,13 @@
     var roomSeats = (room.seats || []).filter(function (s) { return s && !s.left; });
     var byUid = {};
     var rejoined = [];
+    var reapNow = Date.now(), reapPrev = room.prevHostUid || null;
     st.seats.forEach(function (s) { if (s.uid) byUid[s.uid] = s; });
     var added = [];
     roomSeats.forEach(function (rs) {
       if (!rs.uid) return;                       // AI 좌석은 방장이 직접 추가한다
+      /* v8.6.1 — 이미 연결이 끊긴(하트비트 만료·onDisconnect) 좌석은 다음 핸드에도 앉히지 않는다 */
+      if (rs.uid !== O.uid && !rs.isBot && presenceOfflineIn(room, rs.uid, reapNow, rs.uid === reapPrev ? HOST_STALE_MS : AWAY_STALE_MS)) return;
       var exist = byUid[rs.uid];
       if (exist) {
         exist.name = rs.name || exist.name;
@@ -2290,8 +2357,12 @@
     if (!st || !room || !Array.isArray(room.seats)) return [];
     var have = {};
     st.seats.forEach(function (s) { if (s.uid) have[s.uid] = true; });
+    var now = Date.now(), prevH = room.prevHostUid || null;
     return room.seats.filter(function (s) {
-      return s && s.uid && !s.isBot && !s.left && !have[s.uid];
+      if (!s || !s.uid || s.isBot || s.left || have[s.uid]) return false;
+      /* v8.6.1 — 연결이 끊긴 좌석은 '참가 대기'로도 보여 주지 않는다 */
+      if (s.uid !== O.uid && presenceOfflineIn(room, s.uid, now, s.uid === prevH ? HOST_STALE_MS : AWAY_STALE_MS)) return false;
+      return true;
     }).map(function (s) { return { name: s.name, chips: s.chips }; });
   }
   /* 기다리는 사람을 테이블에 '참가 대기' 좌석으로 보여 준다 (방장 화면) */
@@ -2653,15 +2724,64 @@
     }, '행동 정리');
   }
 
-  // 그 사람이 지금 연결 중인지(하트비트가 살아 있는지)에 따라 제한시간 결정
+  /* v8.6.1 — 턴 제한은 항상 TURN_LIMIT_MS(30초).
+   *  연결이 끊긴 사람은 '복귀 대기 60초' 같은 유예 없이 방장이 즉시 나감 처리한다. */
   function turnLimitFor(seat) {
-    var st = O.engine;
-    var s = st && st.seats[seat];
-    if (!s || !s.uid) return TURN_LIMIT_MS;
-    var presence = (O.room && O.room.presence) || {};
-    var seen = Number(presence[s.uid] || 0);
-    if (!seen) return TURN_LIMIT_MS;
-    return (Date.now() - seen > AWAY_STALE_MS) ? AWAY_LIMIT_MS : TURN_LIMIT_MS;
+    return TURN_LIMIT_MS;
+  }
+
+  /* v8.6.1 — 방 presence 값으로 연결 끊김을 판정한다.
+   *  · 0 → RTDB onDisconnect 가 남긴 즉시 오프라인 신호(창을 닫거나 연결이 끊김)
+   *  · 값이 threshold(기본 AWAY_STALE_MS=22초)보다 오래됨 → 하트비트 만료
+   *  · 값이 아예 없음 → 아직 첫 하트비트 전이므로 판단 보류 */
+  function presenceOfflineIn(room, uid, now, threshold) {
+    if (!room || !uid) return false;
+    var pres = room.presence || {};
+    if (!Object.prototype.hasOwnProperty.call(pres, uid)) return false;
+    var v = pres[uid];
+    if (v === 0 || v === '0' || v === false) return true;
+    var seen = Number(v || 0);
+    if (!(seen > 0)) return false;
+    var limit = (threshold == null) ? AWAY_STALE_MS : threshold;
+    return ((now || Date.now()) - seen) > limit;
+  }
+
+  /* 연결이 끊긴 참가자를 방장이 방 문서에서 즉시 내보낸다(정상 나가기와 같은 결과).
+   *  · 좌석만 지우면 기존 onRoom → handleLeftSeats 가 즉시 폴드·차례 넘김을 처리한다.
+   *  · 남은 사람이 방장뿐이면 방은 그대로 유지하고 좌석만 정리한다(방 종료 아님). */
+  function evictDisconnected(force) {
+    if (!O.isHost || !O.roomId || !O.room || O.reapBusy) return Promise.resolve(false);
+    if (O.room.status !== 'waiting' && O.room.status !== 'playing') return Promise.resolve(false);
+    var now0 = Date.now();
+    if (!force && O.reapAt && (now0 - O.reapAt) < 1500) return Promise.resolve(false);
+    O.reapAt = now0;
+    var rid = O.roomId;
+    O.reapBusy = true;
+    var run = commitRoom(function (data) {
+      if (!data || !Array.isArray(data.seats)) return null;
+      if (data.hostUid !== O.uid) return null;          // 방장만 정리한다
+      var now = Date.now();
+      var prevHost = data.prevHostUid || null;
+      var gone = 0;
+      var seats = data.seats.filter(function (s) {
+        if (!s || s.isBot || !s.uid || s.uid === O.uid) return true;
+        /* 방장 위임 직후 이전 방장은 HOST_STALE_MS, 일반 참가자는 AWAY_STALE_MS 기준 */
+        var th = (s.uid === prevHost) ? HOST_STALE_MS : AWAY_STALE_MS;
+        if (presenceOfflineIn(data, s.uid, now, th)) { gone++; return false; }
+        return true;
+      });
+      if (!gone) return null;
+      var patch = { seats: rtClean(seats), updatedAt: now };
+      if (prevHost) patch.prevHostUid = null;   // 위임 직후 한 번만 이전 방장을 빠르게 정리한다
+      /* 안전장치: 남은 사람이 없을 때만 예전처럼 방을 끝낸다(방장이 있으므로 보통은 해당 없음) */
+      var humans = seats.filter(function (s) { return s && s.uid && !s.isBot; });
+      if (!humans.length) patch.status = 'ended';
+      return patch;
+    }, '연결 끊김 정리');
+    return run.then(function (res) {
+      O.reapBusy = false;
+      return !!(res && res.skipped !== true);
+    }, function () { O.reapBusy = false; return false; });
   }
 
   /* 턴 제한 타이머를 건다. waitMs 를 주면 데드라인을 유지한 채 남은 시간만큼만 다시 건다 */
@@ -2692,18 +2812,19 @@
     if (!O.engine || O.engine.toAct !== seat) return;
     // 시트를 보고 있는 중(모달·홈)이면 조금 더 기다린다
     if (document.querySelector('.modal:not([hidden])') || (window.HoldemApp && !document.getElementById('home').hidden)) { armTurnTimeout(); return; }
-    // 30초를 기다리는 사이 하트비트가 끊겼다면 '복귀 대기 60초'로 연장
-    if (limit < AWAY_LIMIT_MS && turnLimitFor(seat) >= AWAY_LIMIT_MS && (Date.now() - armedAt) < AWAY_LIMIT_MS - 1500) {
-      armTurnTimeout();
+    /* v8.6.1 — 연결이 끊긴 사람은 60초를 더 기다리지 않고 이미 방장이 나감 처리한다.
+     *  혹시 아직 정리 전이라면 여기서 바로 정리한다. */
+    var sNow = O.engine.seats[seat];
+    if (O.isHost && sNow && sNow.uid && presenceOfflineIn(O.room, sNow.uid, Date.now())) {
+      evictDisconnected(true);
       return;
     }
-    var away = limit >= AWAY_LIMIT_MS;
     var la = H.legal(O.engine, seat);
-    var nm = O.engine.seats[seat].name;
+    var nm = sNow ? sNow.name : '플레이어';
     applySeatAction(seat, la.canCheck ? { type: 'check' } : { type: 'fold' });
     O.turnDeadline = null;
     O.turnTimerInfo = null;
-    toast(nm + '님이 ' + (away ? '복귀하지 않아' : '30초 안에 응답하지 않아') + ' 자동 ' + (la.canCheck ? '체크' : '폴드') + '했어요');
+    toast(nm + '님이 30초 안에 응답하지 않아 자동 ' + (la.canCheck ? '체크' : '폴드') + '했어요');
     renderHost(); writePublic(); hostLoop();
   }
 
@@ -2749,9 +2870,10 @@
     else hostLoop();
   }
 
-  /* 하트비트: 내가 아직 접속 중임을 방에 알린다 (끊기면 60초 여유)
+  /* 하트비트: 내가 아직 접속 중임을 방에 알린다 (끊기면 즉시 나감 처리, 유예 없음)
    *  · 같은 하트비트를 아주 짧은 간격으로 중복 전송하지 않는다 (resync 직후 등)
-   *  · 방 문서 쓰기는 writeChain 으로 직렬화되어 게임 상태 쓰기와 동시에 겹치지 않는다 */
+   *  · 방 문서 쓰기는 writeChain 으로 직렬화되어 게임 상태 쓰기와 동시에 겹치지 않는다
+   *  · RTDB 는 rooms/{code}/meta/presence/{uid} 에 onDisconnect 로 0 을 남겨 더 빠르게 끊김을 알린다 */
   function pingPresence(force) {
     if (!O.roomId || !O.uid || !O.backend) return Promise.resolve();
     var now = Date.now();
@@ -2786,15 +2908,28 @@
       return false;
     });
   }
+  function armRoomDisconnect() {
+    if (!rtOn() || !O.roomId || !O.uid) return;
+    try {
+      O.rtdb.ref('rooms/' + O.roomId + '/meta/presence/' + O.uid).onDisconnect().set(0);
+    } catch (e) { /* ignore */ }
+  }
+  function disarmRoomDisconnect() {
+    if (!rtOn() || !O.roomId || !O.uid) return;
+    try { O.rtdb.ref('rooms/' + O.roomId + '/meta/presence/' + O.uid).onDisconnect().cancel(); }
+    catch (e) { /* ignore */ }
+  }
   function startPresence() {
     stopPresence();
     if (!O.roomId || !O.uid) return;
     O.lastPresenceAt = 0;
     pingPresence();
+    armRoomDisconnect();
     O.presenceTimer = setInterval(function () { pingPresence(); }, 8000);
   }
   function stopPresence() {
     if (O.presenceTimer) { clearInterval(O.presenceTimer); O.presenceTimer = null; }
+    disarmRoomDisconnect();
     O.presenceInFlight = false; O.lastPresenceAt = 0;
   }
 
@@ -2829,6 +2964,10 @@
 
   /* 턴 진행이 멈춘 교착 상태를 감지해 자동 복구 */
   function hostWatchdog() {
+    /* v8.6.1 — 연결이 끊긴 참가자는 대기 없이 즉시 나감 처리 (대기실·판 중 모두) */
+    if (O.isHost && O.room && (O.room.status === 'waiting' || O.room.status === 'playing')) {
+      try { evictDisconnected(); } catch (e) { /* ignore */ }
+    }
     var st = O.engine;
     if (!st || !O.isHost) return;
     var now = Date.now();
@@ -3098,8 +3237,11 @@
     // 나 말고도 진행 중에 들어와 다음 핸드를 기다리는 사람 — 모두에게 '참가 대기'로 보인다
     var inGame = {};
     (g.seats || []).forEach(function (x) { if (x && x.uid) inGame[x.uid] = true; });
+    var nowV = Date.now(), prevHV = room.prevHostUid || null;
     (room.seats || []).forEach(function (rs) {
       if (!rs || !rs.uid || rs.isBot || rs.left || inGame[rs.uid]) return;
+      /* v8.6.1 — 연결이 끊긴 좌석은 참가 대기로도 보여 주지 않는다 */
+      if (rs.uid !== O.uid && presenceOfflineIn(room, rs.uid, nowV, rs.uid === prevHV ? HOST_STALE_MS : AWAY_STALE_MS)) return;
       var k = seats.length;
       seats.push({
         i: k, name: rs.name || '플레이어', chips: Number(rs.chips || 0),
@@ -3620,8 +3762,17 @@
     }
     if (O.phase === 'waiting' && O.room) { if (title) title.textContent = '대기실'; renderBody(waitingHtml()); return; }
     if (O.phase === 'playing' && O.room) { if (title) title.textContent = '게임 진행 중'; renderBody(playingHtml()); return; }
+    if (O.phase === 'evicted') { if (title) title.textContent = '연결이 끊겼어요'; renderBody(evictedHtml()); return; }
     if (title) title.textContent = '온라인 방';
     renderBody(lobbyHtml());
+  }
+
+  function evictedHtml() {
+    var code = O.evictedCode || '';
+    return '<div class="warn">⚠ 연결이 끊겨 방에서 나감 처리됐어요.' + (code ? ' <b>' + esc(code) + '</b>' : '') +
+      '<br>다시 입장하면 새 좌석으로 들어가고, 진행 중인 판이었다면 다음 핸드부터 참가해요.</div>' +
+      (code ? '<button class="btn primary block" type="button" data-act="evicted-rejoin">방에 다시 입장</button>' : '') +
+      '<button class="btn ghost block" type="button" data-act="go-home">홈으로</button>';
   }
 
   function rulesBlockHtml() {
@@ -3958,7 +4109,23 @@
       if (act === 'wr-add') { waitAddFriend(b.dataset.name); return; }
       if (act === 'open-account') { openAccount(); return; }
       if (act === 'exchange-all') { exchangeAllHere(); return; }
-      if (act === 'go-home') { App.closeModal('onlineModal'); if (App.openHome) App.openHome(); return; }
+      if (act === 'go-home') {
+        App.closeModal('onlineModal');
+        if (O.phase === 'evicted') {
+          O.phase = 'lobby'; O.evictedCode = '';
+          try { App.setModeUI('single'); } catch (e) { /* ignore */ }
+          if (App.clearTableToHome) App.clearTableToHome();
+          else if (App.openHome) App.openHome();
+          return;
+        }
+        if (App.openHome) App.openHome(); return;
+      }
+      if (act === 'evicted-rejoin') {
+        var ec = O.evictedCode || '';
+        O.evictedCode = ''; O.phase = 'lobby'; O.error = '';
+        if (ec) joinByCode(ec); else paintOnline();
+        return;
+      }
       if (act === 'count') { O.newRoomCount = Number(b.dataset.v); paintOnline(); return; }
       if (act === 'blind') { O.newRoomSb = Number(b.dataset.v); paintOnline(); return; }
       if (act === 'nearby-switch') { O.newRoomNearby = (O.newRoomNearby === false); paintOnline(); return; }
@@ -4099,7 +4266,8 @@
       chatMessages: chatMessages, sendChat: sendChat,
       walletChips: function () { return O.profile ? Math.max(0, Math.floor(O.profile.chips || 0)) : 0; },
       debug: {
-        turnLimitFor: turnLimitFor, armTurnTimeout: armTurnTimeout, TURN: TURN_LIMIT_MS, AWAY: AWAY_LIMIT_MS,
+        turnLimitFor: turnLimitFor, armTurnTimeout: armTurnTimeout, TURN: TURN_LIMIT_MS,
+        AWAY_STALE: AWAY_STALE_MS, presenceOfflineIn: presenceOfflineIn, evictDisconnected: evictDisconnected,
         watchdog: watchdogTick, maybeTakeover: maybeTakeover, hostCandidates: hostCandidates,
         HOST_STALE: HOST_STALE_MS, STALL: STALL_MS, nearbyKm: NEARBY_RADIUS_KM,
         resumeHostClock: resumeHostClock, handleResume: handleResume, fireTurnClock: fireTurnClock,
@@ -4114,7 +4282,7 @@
         publicState: publicState, foldSafeResult: foldSafeResult, buildView: buildView,
         setLimits: function (n, a, stale, hostStale) {
           if (n) TURN_LIMIT_MS = n;
-          if (a) AWAY_LIMIT_MS = a;
+          /* a(예전 복귀 대기 60초)는 v8.6.1 에서 없어졌다 — 호출 호환용으로만 남긴다 */
           if (stale) AWAY_STALE_MS = stale;
           if (hostStale) HOST_STALE_MS = hostStale;
         } }

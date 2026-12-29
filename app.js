@@ -1269,7 +1269,7 @@
           ref.turn.classList.remove('run');
           void ref.turn.offsetWidth;
           ref.turn.classList.add('run');
-          ref.turn.style.setProperty('--turn-ms', ((st.turnLimit || 60) * 1000) + 'ms');
+          ref.turn.style.setProperty('--turn-ms', ((st.turnLimit || 30) * 1000) + 'ms');
         }
       } else {
         ref.turn.classList.remove('run');
@@ -1473,7 +1473,6 @@
     var secs = dl ? Math.max(0, Math.ceil((dl - Date.now()) / 1000)) : null;
     var urgent = secs !== null && secs <= 10;
     var warn = secs !== null && secs <= 15;
-    var awayGrace = !!(st.turnDeadline && (st.turnLimit || 30) >= 60);
     var myTurn = isMyTurnNow(st);
     // 내 차례가 되면: 모바일에서 채팅 시트가 액션 버튼을 가리지 않게 잠시 접는다
     if (S.wasMyTurn !== myTurn) {
@@ -1511,7 +1510,7 @@
         var pct = Math.max(0, Math.min(100, (left / total) * 100));
         bar.style.width = pct.toFixed(1) + '%';
         var numEl = $('turnProgressNum');
-        if (numEl) numEl.textContent = (awayGrace ? '대기 ' : '') + secs + '초';
+        if (numEl) numEl.textContent = secs + '초';
       }
     }
 
@@ -1520,7 +1519,7 @@
       if (!ref || !ref.wait) return;
       var turn = st.toAct === i && st.phase !== 'showdown' && st.phase !== 'handover';
       if (turn && secs !== null) {
-        ref.wait.textContent = (seat.left ? '나감 ' : awayGrace ? '재접속 대기 ' : '남은 시간 ') + secs + '초';
+        ref.wait.textContent = (seat.left ? '나감 ' : '남은 시간 ') + secs + '초';
         ref.wait.classList.add('show');
         ref.wait.classList.toggle('urgent', urgent);
         ref.el.classList.toggle('urgent', urgent);
@@ -1533,7 +1532,7 @@
     if (chip) {
       if (myTurn && secs !== null) {
         chip.hidden = false;
-        chip.innerHTML = '<span>' + (awayGrace ? '재접속 대기' : '남은 시간') + '</span><b>' + secs + '</b><span>초</span>';
+        chip.innerHTML = '<span>남은 시간</span><b>' + secs + '</b><span>초</span>';
         chip.classList.toggle('urgent', urgent);
       } else {
         chip.hidden = true;
@@ -5214,6 +5213,7 @@
       isRunout: function (st) { return runoutSituation(st || S.table); },
       openQr: openQr,
       openLeaveConfirm: function () { openModal('leaveModal'); }, leaveToHome: leaveToHome,
+      clearTableToHome: function () { clearTableForHome(); openHome(); updateLeaveBtn(); },   // v8.6.1 — 연결 끊김 안내에서 홈으로
       toggleLeaveReserve: toggleLeaveReserve, dropLeaveReserve: function () { dropLeaveReserve(); },
       leaveReserveOn: function () { return !!S.leaveReserve; }, handLiveForReserve: handLiveForReserve,
       getStats: function () {
